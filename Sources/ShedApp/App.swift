@@ -13,6 +13,7 @@ import UniformTypeIdentifiers
     withExtendedLifetime(delegate) { app.run() }
   }
   let document = PracticeDocument()
+  let preferences = Preferences()
   func applicationDidFinishLaunching(_ notification: Notification) {
     let main = NSMenu()
     func menu(_ title: String) -> NSMenu {
@@ -22,6 +23,9 @@ import UniformTypeIdentifiers
       return sub
     }
     let app = menu("Shedcraft")
+    app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target =
+      self
+    app.addItem(.separator())
     app.addItem(
       withTitle: "Quit Shedcraft", action: #selector(NSApplication.terminate(_:)),
       keyEquivalent: "q")
@@ -44,7 +48,9 @@ import UniformTypeIdentifiers
     document.makeWindowControllers()
     document.showWindows()
     NSApp.activate(ignoringOtherApps: true)
+    preferences.showNotice()
   }
+  @objc func settings() { preferences.open() }
   @objc func openFile() { document.choose() }
   @objc func saveFile() { document.session?.save() }
   @objc func exportFile() { document.exportSheet() }

@@ -12,6 +12,7 @@
 		08E029241D7BF12817FA61CA /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C72A14F22A86D271685E47 /* App.swift */; };
 		09EAD01AA1EB7AE9CD335816 /* Tuning.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */; };
 		1FCCB808A2BF36B5254EEE7A /* Frames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EFA7E64BA803FCF0891B414 /* Frames.swift */; };
+		2B61B5BF681587864AC587AF /* Telemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9EE0F189C87C3098170192 /* Telemetry.swift */; };
 		407B7D38887284980E7ABDD0 /* PCM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F879FD66053F60CB5D0A169 /* PCM.swift */; };
 		545EEC7E0181557EE22D2606 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6B643075358E70531B73E387 /* AudioToolbox.framework */; };
 		5752E3BB7D12D2B1615A8E70 /* libShedAudio.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FC66E382C5EE82F0BAD71962 /* libShedAudio.a */; };
@@ -19,6 +20,7 @@
 		653586E4391FD6DD6B585770 /* Project.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE60E7725343D7CA1FEF881 /* Project.swift */; };
 		804FF96812D53302BE8CF7B7 /* TimeStretcher.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */; };
 		824397D9C506BFEB19D6D210 /* libShedDSP.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A02597C647A956CB8C13FD56 /* libShedDSP.a */; };
+		83457435C807A45EE8D59464 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D4F39439D46ADD7907EC0C /* Settings.swift */; };
 		88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73D412D6EADF5A50B07D2994 /* Controls.swift */; };
 		A227DB63E44B8D7B0AC09C4E /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */; };
 		A34C424E5534D671ED493C00 /* PackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF970F5CCCAF24391AE34772 /* PackageStore.swift */; };
@@ -102,6 +104,8 @@
 		C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Tuning.cpp; sourceTree = "<group>"; };
 		DF1785F57C20491416272DFC /* libc++.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.tbd"; path = "usr/lib/libc++.tbd"; sourceTree = SDKROOT; };
 		DF970F5CCCAF24391AE34772 /* PackageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackageStore.swift; sourceTree = "<group>"; };
+		DF9EE0F189C87C3098170192 /* Telemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Telemetry.swift; sourceTree = "<group>"; };
+		F1D4F39439D46ADD7907EC0C /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
 		FC66E382C5EE82F0BAD71962 /* libShedAudio.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedAudio.a; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -165,6 +169,7 @@
 				54C72A14F22A86D271685E47 /* App.swift */,
 				73D412D6EADF5A50B07D2994 /* Controls.swift */,
 				86796D2AC32532350812A5F0 /* Session.swift */,
+				F1D4F39439D46ADD7907EC0C /* Settings.swift */,
 				28AACAF832CB8A68401C5661 /* Wave.swift */,
 			);
 			name = ShedApp;
@@ -187,6 +192,7 @@
 				2EFA7E64BA803FCF0891B414 /* Frames.swift */,
 				DF970F5CCCAF24391AE34772 /* PackageStore.swift */,
 				0FE60E7725343D7CA1FEF881 /* Project.swift */,
+				DF9EE0F189C87C3098170192 /* Telemetry.swift */,
 			);
 			name = ShedCore;
 			path = Sources/ShedCore;
@@ -359,6 +365,7 @@
 				08E029241D7BF12817FA61CA /* App.swift in Sources */,
 				88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */,
 				0321E1D64F8ABF9D8343AE97 /* Session.swift in Sources */,
+				83457435C807A45EE8D59464 /* Settings.swift in Sources */,
 				CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -380,6 +387,7 @@
 				1FCCB808A2BF36B5254EEE7A /* Frames.swift in Sources */,
 				A34C424E5534D671ED493C00 /* PackageStore.swift in Sources */,
 				653586E4391FD6DD6B585770 /* Project.swift in Sources */,
+				2B61B5BF681587864AC587AF /* Telemetry.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

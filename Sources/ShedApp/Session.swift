@@ -172,6 +172,7 @@ enum Action: String, CaseIterable {
         try await Task.detached { [project] in
           try Bounce.render(pcm, project, loop: loop).write(url)
         }.value
+        diagnostics.use(.export)
         message = "Exported \(url.lastPathComponent)"
       } catch {
         message = "Export failed"
@@ -189,6 +190,7 @@ enum Action: String, CaseIterable {
     send(frame: k)
   }
   func select(_ a: Int64, _ b: Int64) {
+    diagnostics.use(.loop)
     guard a >= 0, b <= length, b > a else { return }
     edit {
       $0.a = a
@@ -210,6 +212,7 @@ enum Action: String, CaseIterable {
   func perform(_ action: Action, fine: Bool = false) {
     switch action {
     case .play, .pause:
+      diagnostics.use(.playback)
       if playing {
         send(frame: action == .play ? p.anchor : frame, playing: 0)
       } else {
