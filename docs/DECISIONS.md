@@ -1,0 +1,26 @@
+# Shedcraft decisions
+
+Binding product decisions by the owner, Tanner, unless marked otherwise. Where these
+conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments are at the end.
+
+## Founding decisions (2026-12-13)
+
+- Native macOS app first (Apple Silicon, macOS 15+). No Mac App Store build; direct, Developer ID–signed and notarized `.dmg`.
+- Free and open source under Apache-2.0. No paid tier, subscription or accounts.
+- No GPL/AGPL code dependencies; LGPL only if never linked into the app.
+- Original name (Shedcraft) and original UI. Transcribe! is a functional reference, not something to copy.
+- No built-in YouTube *downloader*. A helper may call a yt-dlp the user installed themselves, or link to it.
+- Notation: v1 = chord chart + MIDI/MusicXML/PDF export. A score/tab view synced to the recording is v1.x; a notation editor is v2.
+- Spec acceptance numbers are "measure and report" unless they are hard correctness checks.
+
+## Amendments (2026-12-13, override SPEC.md)
+
+1. **Build straight through M1–M5.** No human gate between milestones; each milestone still ends with green tests and a runnable app. Human acceptance sessions in SPEC.md become a single session after M5.
+2. **Ship no model weights at all.** Every model (Beat This!, Basic Pitch, HTDemucs, BTC, …) is an optional, user-initiated, SHA-256-verified download. The app must open, play, loop, stretch, pitch-shift, mark, export and run DSP chords/sections with zero models installed. Features that need a model show a one-click "Download model" affordance with its license sheet.
+3. **Signing.** Builds are Developer ID signed and notarized from M1. The signing identity and notary credentials come from the owner's keychain / environment at build time and are never committed. Scripts must work unsigned (ad-hoc) when those are absent.
+4. **Dev-phase telemetry (on by default, opt-out).** This replaces "no telemetry" in SPEC.md for pre-1.0 builds only; telemetry is removed before 1.0, which ships privacy-first.
+   - Sent: crashes and hangs, audio overload counts, timings (open, separation, analysis), chosen stretch engine and installed models, feature-use counts, app version, OS and hardware model.
+   - Never sent: audio, file names, paths or titles, YouTube URLs or IDs, mic data, chord/marker content, or anything that identifies a song or a person. A random install ID only, rotatable from Settings.
+   - First-launch notice, a Settings toggle that stops all sending immediately, and a "View pending telemetry" panel showing exact payloads. Batched, sent at most every few minutes, dropped (not queued forever) when offline.
+   - Endpoint: a Cloudflare Worker + D1 in `telemetry/` in this repo (TypeScript strict, parameterized SQL, schema-validated payloads, size and rate limits, no IP storage).
+5. **YouTube mode (M5).** Paste a YouTube link to practice along using YouTube's official embedded player in a WKWebView: play/pause, seek, YouTube's own speed (0.25–2x), A–B loops, markers, count-in and mic auto-restart (loop control only, no stem gating). Pitch shift, stems, drum-lock, beat/chord analysis and the waveform need a local file; the UI says so and points to the yt-dlp helper. Never capture, extract or record YouTube audio or video. Verify early in M5 that the embedded player works from a native app (YouTube may require the embedding app to identify itself); if it does not, report and stop rather than work around it.
