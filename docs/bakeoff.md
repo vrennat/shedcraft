@@ -24,15 +24,15 @@ Revisit on a network-enabled build host. This is an acquisition failure.
 
 Apple Silicon arm64, macOS 27.2, Swift 6.4 release. Run
 `swift run -c release Bakeoff /tmp/baseline --synthetic --signalsmith-only`.
-Three seconds of 440 Hz with decaying 90 Hz pulses, stereo 48 kHz.
+Signalsmith window 160 ms, hop 20 ms. Three seconds of 440 Hz with decaying 90 Hz pulses, stereo 48 kHz.
 Process clock over engine creation, preparation and render divided by rendered
 seconds, excluding file I/O. Percent of one core, n=5 per speed, mean ± sample SD.
 
 | Speed | Signalsmith | AUTimePitch |
 |---|---|---|
-|25%|0.641 ± 0.015%|pending|
-|50%|0.593 ± 0.009%|pending|
-|70%|0.598 ± 0.006%|pending|
+|25%|0.917 ± 0.011%|pending|
+|50%|0.893 ± 0.010%|pending|
+|70%|0.960 ± 0.006%|pending|
 
 The sandbox returned 0 for an all-types AudioComponentCount query and
 AudioComponentFindNext failed for NewTimePitch. The default command fails
