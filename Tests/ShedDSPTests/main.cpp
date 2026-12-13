@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <new>
+#include <initializer_list>
 
 #ifndef RTSAN
 static bool watching = false;
@@ -45,34 +46,46 @@ int main() {
   assert(allocations == 1 && deletions == 1);
   allocations = deletions = 0;
 #endif
-  double total = 0, sumSquares = 0;
-  for (int trial = 0; trial < 5; trial++) {
-    assert(shedSend(graph, s, 0, 1));
-    auto begin = std::clock();
-    for (int i = 0; i < 938; i++) {
-#ifndef RTSAN
-      watching = true;
-#endif
-      shedRender(graph, left, right, 512);
-#ifndef RTSAN
-      watching = false;
-#endif
-      ShedStatus status;
-      assert(shedPoll(graph, &status));
-      assert(std::isfinite(left[511]) && status.frame >= 0 &&
-             status.frame < rate);
-    }
-    double cpu =
-        100. * (std::clock() - begin) * rate / CLOCKS_PER_SEC / (938 * 512);
-    total += cpu;
-    sumSquares += cpu * cpu;
+  for (int i = 0; i < 4; ++i) {
+    assert(shedStage(graph, i, signal, signal, rate));
+    s.voices[i] = {i ? -3.0 : 0.0, .25f, 0};
   }
-  std::printf("DSP CPU n=5 %.3f ± %.3f %%\n", total / 5,
-              std::sqrt((sumSquares - total * total / 5) / 4));
+  s.mask = 15;
+  s.pitch = -3;
+  for (int engine : {ShedSignalsmith, ShedBungee}) {
+    s.engine = engine;
+    double total = 0, sumSquares = 0;
+    for (int trial = 0; trial < 5; trial++) {
+      assert(shedSend(graph, s, 0, 1));
+      auto begin = std::clock();
+      for (int i = 0; i < 938; i++) {
+#ifndef RTSAN
+        watching = true;
+#endif
+        shedRender(graph, left, right, 512);
+#ifndef RTSAN
+        watching = false;
+#endif
+        ShedStatus status;
+        assert(shedPoll(graph, &status));
+        assert(std::isfinite(left[511]) && status.frame >= 0 &&
+               status.frame < rate);
+      }
+      double cpu =
+          100. * (std::clock() - begin) * rate / CLOCKS_PER_SEC / (938 * 512);
+      total += cpu;
+      sumSquares += cpu * cpu;
+    }
+    std::printf("%s four-stem CPU n=5 %.3f ± %.3f %%\n", engine == ShedBungee ? "Bungee" : "Signalsmith", total / 5,
+                std::sqrt((sumSquares - total * total / 5) / 4));
+  }
+  assert(!shedFailed(graph));
   for (int i = 0; i < 50; i++) {
     s.speed = .25 + .25 * (i % 8);
     s.pitch = (i % 25) - 12;
-    assert(shedSend(graph, s, i * 500, 1));
+    s.engine = i % 2 ? ShedSignalsmith : ShedBungee;
+    s.voices[1].pitch = s.pitch + 12.5;
+    assert(shedSend(graph, s, i % 3 ? -1 : i * 500, -1));
 #ifndef RTSAN
     watching = true;
 #endif
@@ -81,6 +94,7 @@ int main() {
     watching = false;
 #endif
   }
+  assert(!shedFailed(graph));
   shedDestroy(graph);
 #ifndef RTSAN
   std::printf("operator new %d, delete %d\n", allocations, deletions);

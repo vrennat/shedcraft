@@ -2,43 +2,137 @@ import Foundation
 import ShedCore
 import ShedDSP
 import Testing
+
 @testable import ShedAudio
 
-@Test func drumLock() async throws {
-  let dir = try temporary()
-  defer { try? FileManager.default.removeItem(at: dir) }
-  let song = fixture(3)
-  var p = try await makeProject(dir, song)
-  let silence = [Float](repeating: 0, count: song.left.count)
-  var clicks = silence
-  for i in stride(from: 24000, through: 120000, by: 24000) {
-    for k in 0..<960 { clicks[i+k] = Float(sin(2 * .pi * 1200 * Double(k) / 48000) * exp(-Double(k)/200)) }
-  }
-  var audio = StemAudio()
-  for kind in StemKind.allCases {
-    let stem = StemTrack(kind: kind, generator: "fixture", source: p.primarySource.sha256, hash: p.primarySource.sha256)
-    p.stems.append(stem)
-    audio[stem.id] = PCM(rate: 48000, left: kind == .drums ? clicks : silence, right: kind == .other ? song.right : silence)
-  }
-  for engine in [StretchEngine.signalsmith, .bungee] {
-    p.engine = engine
-    for speed in [0.5, 1] {
-      p.speedRatio = speed
-      p.semitones = 0
-      let reference = try Bounce.render(song, p, loop: false, audio: audio)
-      p.semitones = -3
-      let shifted = try Bounce.render(song, p, loop: false, audio: audio)
-      let cents = 1200 * log2(frequency(shifted.right)/440)
-      print(engine, speed, cents)
-      #expect(abs(cents + 300) <= 2)
-      #expect(shifted.left == reference.left)
-      for i in stride(from: 24000, through: 120000, by: 24000) {
-        let at = Int(Double(i)/speed)
-        let window = at-4800..<at+4800
-        let a = try #require(reference.left[window].firstIndex { abs($0) > 0.08 })
-        let b = try #require(shifted.left[window].firstIndex { abs($0) > 0.08 })
-        #expect(abs(a-b) <= 48)
+@Suite(.serialized) struct StemTests {
+  @Test func drumLock() async throws {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let song = fixture(3)
+    var p = try await makeProject(dir, song)
+    let silence = [Float](repeating: 0, count: song.left.count)
+    var clicks = silence
+    for i in stride(from: 24000, through: 120000, by: 24000) {
+      for k in 0..<960 {
+        clicks[i + k] = Float(sin(2 * .pi * 1200 * Double(k) / 48000) * exp(-Double(k) / 200))
       }
     }
+    var audio = StemAudio()
+    for kind in StemKind.allCases {
+      let stem = StemTrack(
+        kind: kind, generator: "fixture", source: p.primarySource.sha256,
+        hash: p.primarySource.sha256
+      )
+      p.stems.append(stem)
+      audio[stem.id] = PCM(
+        rate: 48000, left: kind == .drums ? clicks : silence,
+        right: kind == .other ? song.right : silence)
+    }
+    for engine in [StretchEngine.signalsmith, .bungee] {
+      p.engine = engine
+      for speed in [0.5, 1] {
+        p.speedRatio = speed
+        p.semitones = 0
+        let reference = try Bounce.render(song, p, loop: false, audio: audio)
+        p.semitones = -3
+        let shifted = try Bounce.render(song, p, loop: false, audio: audio)
+        let cents = 1200 * log2(frequency(shifted.right) / 440)
+        print(engine, speed, cents)
+        #expect(abs(cents + 300) <= 2)
+        #expect(shifted.left == reference.left)
+        for i in stride(from: 24000, through: 120000, by: 24000) {
+          let at = Int(Double(i) / speed)
+          let window = at - 4800..<at + 4800
+          let a = try #require(reference.left[window].firstIndex { abs($0) > 0.08 })
+          let b = try #require(shifted.left[window].firstIndex { abs($0) > 0.08 })
+          #expect(abs(a - b) <= 48)
+        }
+      }
+    }
+  }
+
+  @Test func legacyAndMixerState() async throws {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let song = fixture(2)
+    var p = try await makeProject(dir, song)
+    var json = try #require(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(p)) as? [String: Any])
+    json.removeValue(forKey: "engine")
+    json.removeValue(forKey: "stems")
+    let old = try JSONDecoder().decode(
+      Project.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(old == p)
+    var audio = StemAudio()
+    for kind in [StemKind.drums, .bass] {
+      let stem = StemTrack(
+        kind: kind, generator: "fixture", source: p.primarySource.sha256,
+        hash: p.primarySource.sha256
+      )
+      p.stems.append(stem)
+      audio[stem.id] = song
+    }
+    p.stems[1].isSoloed = true
+    p.stems[1].gainDB = -6
+    p.stems[1].octaveUpMonitor = true
+    p.a = 24000
+    p.b = 72000
+    let result = try Bounce.render(song, p, loop: true, audio: audio)
+    #expect(result.left.count == 48000)
+    #expect(abs(frequency(result.left) - 880) < 1)
+    #expect((0.21...0.29).contains(result.left[12000..<36000].max()!))
+    p.stems[1].isMuted = true
+    let muted = try Bounce.render(song, p, loop: true, audio: audio)
+    #expect(muted.left.allSatisfy { $0 == 0 })
+    p.originalMix = true
+    let original = try Bounce.render(song, p, loop: false)
+    #expect(original.left == song.left)
+  }
+
+  @Test func liveSwitchKeepsClockAndRamps() throws {
+    let song = fixture(2)
+    let n = Int64(song.left.count)
+    let graph = try #require(shedCreate(48000, song.left, song.right, n))
+    defer { shedDestroy(graph) }
+    var s = ShedSettings()
+    s.speed = 0.5
+    s.pitch = -3
+    s.bpm = 120
+    s.a = 1000
+    s.b = 26000
+    s.loop = true
+    var l = [Float](repeating: 0, count: 512)
+    var r = l
+    var position = ShedStatus()
+    #expect(shedSend(graph, s, 1000, 1))
+    var last: Float = 0
+    for i in 0..<120 {
+      if i == 35 || i == 70 {
+        s.engine = i == 35 ? Int32(ShedBungee) : Int32(ShedSignalsmith)
+        #expect(shedSend(graph, s, -1, -1))
+      }
+      if i == 80 {
+        #expect(shedStage(graph, 0, song.left, song.right, n))
+        s.mask = 1
+        s.voices.0.gain = 1
+        #expect(shedSend(graph, s, -1, -1))
+      }
+      if i == 110 {
+        s.voices.0.gain = 0
+        #expect(shedSend(graph, s, -1, -1))
+      }
+      shedRender(graph, &l, &r, 512)
+      #expect(shedPoll(graph, &position))
+      #expect(position.frame == Int64(1000 + (i + 1) * 256 % 25000))
+      #expect(position.playing && !shedFailed(graph))
+      if [35, 70, 80, 110].contains(i) {
+        #expect(abs(last - l[0]) < 0.08)
+        #expect(l.prefix(240).contains { abs($0) > 0.03 })
+      }
+      if i == 110 { #expect(l.suffix(32).allSatisfy { $0 == 0 }) }
+      last = l.last!
+    }
+    #expect(position.wraps == 1)
   }
 }
