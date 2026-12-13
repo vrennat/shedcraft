@@ -31,6 +31,28 @@ targets:
     platform: macOS
     deploymentTarget: "15.0"
     sources: Sources/ShedApp
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSPrincipalClass: NSApplication
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Shedcraft Project
+            CFBundleTypeRole: Editor
+            LSItemContentTypes: [org.shedcraft.project]
+            LSTypeIsPackage: true
+            LSHandlerRank: Owner
+          - CFBundleTypeName: Recording
+            CFBundleTypeRole: Viewer
+            LSItemContentTypes: [public.audio, public.movie]
+            LSHandlerRank: Alternate
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: org.shedcraft.project
+            UTTypeDescription: Shedcraft Project
+            UTTypeConformsTo: [com.apple.package]
+            UTTypeTagSpecification:
+              public.filename-extension: [shed]
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: org.shedcraft.macos
       PRODUCT_NAME: Shedcraft
@@ -38,7 +60,7 @@ targets:
       SWIFT_VERSION: "6.0"
       SWIFT_STRICT_CONCURRENCY: complete
       CODE_SIGNING_ALLOWED: NO
-      GENERATE_INFOPLIST_FILE: YES
+      GENERATE_INFOPLIST_FILE: NO
       MARKETING_VERSION: 0.1.0
       CURRENT_PROJECT_VERSION: 1
     dependencies:

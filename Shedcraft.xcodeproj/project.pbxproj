@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0321E1D64F8ABF9D8343AE97 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86796D2AC32532350812A5F0 /* Session.swift */; };
 		039A627FD35A2DF138E08C68 /* Pedals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 445F8F2415318F0517DD2ADE /* Pedals.swift */; };
 		08E029241D7BF12817FA61CA /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C72A14F22A86D271685E47 /* App.swift */; };
 		09EAD01AA1EB7AE9CD335816 /* Tuning.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */; };
@@ -18,11 +19,13 @@
 		653586E4391FD6DD6B585770 /* Project.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE60E7725343D7CA1FEF881 /* Project.swift */; };
 		804FF96812D53302BE8CF7B7 /* TimeStretcher.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */; };
 		824397D9C506BFEB19D6D210 /* libShedDSP.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A02597C647A956CB8C13FD56 /* libShedDSP.a */; };
+		88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73D412D6EADF5A50B07D2994 /* Controls.swift */; };
 		A227DB63E44B8D7B0AC09C4E /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */; };
 		A34C424E5534D671ED493C00 /* PackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF970F5CCCAF24391AE34772 /* PackageStore.swift */; };
 		AF6D503FEECA8C66B8240799 /* Graph.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A306FC3128DE829B48AA1AFC /* Graph.cpp */; };
 		B13ADE14DE6B82BBCC442688 /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = DF1785F57C20491416272DFC /* libc++.tbd */; };
 		BB8B16E0443C11E7B650BFA8 /* libShedCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 83035E7EC36F22B13918B1DC /* libShedCore.a */; };
+		CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28AACAF832CB8A68401C5661 /* Wave.swift */; };
 		E1D5B4B36FEC6DA609FC6FA0 /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ED773DA7C84BA879C8E340F /* Track.swift */; };
 		E4C621BD14A71E8C1E22BA63 /* Stretch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 87F03984B22DE30FA14A50F8 /* Stretch.cpp */; };
 /* End PBXBuildFile section */
@@ -80,14 +83,17 @@
 
 /* Begin PBXFileReference section */
 		0FE60E7725343D7CA1FEF881 /* Project.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Project.swift; sourceTree = "<group>"; };
+		28AACAF832CB8A68401C5661 /* Wave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wave.swift; sourceTree = "<group>"; };
 		2EFA7E64BA803FCF0891B414 /* Frames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Frames.swift; sourceTree = "<group>"; };
 		3F879FD66053F60CB5D0A169 /* PCM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCM.swift; sourceTree = "<group>"; };
 		445F8F2415318F0517DD2ADE /* Pedals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pedals.swift; sourceTree = "<group>"; };
 		54C72A14F22A86D271685E47 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		5F241E3D4422BF6FCB3BAC6B /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
 		6B643075358E70531B73E387 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
+		73D412D6EADF5A50B07D2994 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
 		7ED773DA7C84BA879C8E340F /* Track.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Track.swift; sourceTree = "<group>"; };
 		83035E7EC36F22B13918B1DC /* libShedCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		86796D2AC32532350812A5F0 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		87F03984B22DE30FA14A50F8 /* Stretch.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Stretch.cpp; sourceTree = "<group>"; };
 		A02597C647A956CB8C13FD56 /* libShedDSP.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedDSP.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		A306FC3128DE829B48AA1AFC /* Graph.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Graph.cpp; sourceTree = "<group>"; };
@@ -157,6 +163,9 @@
 			isa = PBXGroup;
 			children = (
 				54C72A14F22A86D271685E47 /* App.swift */,
+				73D412D6EADF5A50B07D2994 /* Controls.swift */,
+				86796D2AC32532350812A5F0 /* Session.swift */,
+				28AACAF832CB8A68401C5661 /* Wave.swift */,
 			);
 			name = ShedApp;
 			path = Sources/ShedApp;
@@ -348,6 +357,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				08E029241D7BF12817FA61CA /* App.swift in Sources */,
+				88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */,
+				0321E1D64F8ABF9D8343AE97 /* Session.swift in Sources */,
+				CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -421,7 +433,8 @@
 				CODE_SIGNING_ALLOWED = NO;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				GENERATE_INFOPLIST_FILE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -587,7 +600,8 @@
 				CODE_SIGNING_ALLOWED = NO;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				GENERATE_INFOPLIST_FILE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

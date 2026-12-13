@@ -1,3 +1,174 @@
-import SwiftUI
+import AppKit
 import ShedAudio
-@main struct Shedcraft: App { var body: some Scene { WindowGroup { Text("Shedcraft") } } }
+import ShedCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main @MainActor final class Application: NSObject, NSApplicationDelegate {
+  static func main() {
+    let app = NSApplication.shared
+    let delegate = Application()
+    app.delegate = delegate
+    app.setActivationPolicy(.regular)
+    withExtendedLifetime(delegate) { app.run() }
+  }
+  let document = PracticeDocument()
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    let main = NSMenu()
+    func menu(_ title: String) -> NSMenu {
+      let item = main.addItem(withTitle: title, action: nil, keyEquivalent: "")
+      let sub = NSMenu(title: title)
+      item.submenu = sub
+      return sub
+    }
+    let app = menu("Shedcraft")
+    app.addItem(
+      withTitle: "Quit Shedcraft", action: #selector(NSApplication.terminate(_:)),
+      keyEquivalent: "q")
+    let file = menu("File")
+    file.addItem(withTitle: "Open…", action: #selector(openFile), keyEquivalent: "o").target = self
+    file.addItem(withTitle: "Save Project…", action: #selector(saveFile), keyEquivalent: "s")
+      .target = self
+    file.addItem(withTitle: "Export Audio…", action: #selector(exportFile), keyEquivalent: "e")
+      .target = self
+    let edit = menu("Edit")
+    edit.addItem(withTitle: "Undo", action: #selector(undoEdit), keyEquivalent: "z").target = self
+    edit.addItem(withTitle: "Redo", action: #selector(redoEdit), keyEquivalent: "Z").target = self
+    for (title, key, selector) in [
+      ("Cut", "x", "cut:"), ("Copy", "c", "copy:"), ("Paste", "v", "paste:"),
+      ("Select All", "a", "selectAll:"),
+    ] {
+      edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
+    }
+    NSApp.mainMenu = main
+    document.makeWindowControllers()
+    document.showWindows()
+    NSApp.activate(ignoringOtherApps: true)
+  }
+  @objc func openFile() { document.choose() }
+  @objc func saveFile() { document.session?.save() }
+  @objc func exportFile() { document.exportSheet() }
+  @objc func undoEdit() { document.session?.undo.undo() }
+  @objc func redoEdit() { document.session?.undo.redo() }
+  func application(_ sender: NSApplication, open urls: [URL]) {
+    if let url = urls.first { document.load(url) }
+  }
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    (document.session?.confirmClose() ?? true) ? .terminateNow : .terminateCancel
+  }
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+final class PracticeWindow: NSWindow {
+  weak var session: Session?
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, let session, !(firstResponder is NSTextView),
+      event.modifierFlags.intersection([.command, .control]).isEmpty
+    {
+      let shift = event.modifierFlags.contains(.shift)
+      let fine = event.modifierFlags.contains(.option)
+      let actions: [UInt16: Action] = [
+        49: shift ? .pause : .play, 36: .rewind, 13: .anchor, 33: fine ? .previous : .back,
+        30: fine ? .next : .forward, 34: .start, 31: .end, 37: .loop, 27: .slower, 24: .faster,
+        29: .normal, 41: .down, 39: .up, 42: .reset, 46: shift ? .section : .bar, 11: .beat,
+        40: shift ? .count : .click, 51: .restart,
+      ]
+      if let action = actions[event.keyCode] {
+        session.perform(action, fine: fine)
+        return
+      }
+    }
+    super.sendEvent(event)
+  }
+}
+
+@MainActor final class PracticeDocument: NSDocument, NSWindowDelegate {
+  let window = PracticeWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 1160, height: 740),
+    styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+  var session: Session?
+  var loading = false
+  override func makeWindowControllers() {
+    window.title = "Shedcraft"
+    window.minSize = NSSize(width: 1000, height: 660)
+    window.isReleasedWhenClosed = false
+    window.delegate = self
+    addWindowController(NSWindowController(window: window))
+    welcome()
+    window.center()
+  }
+  func welcome() {
+    window.contentView = NSHostingView(
+      rootView: VStack(spacing: 20) {
+        Image(systemName: "waveform").font(.system(size: 64)).foregroundStyle(.teal)
+        Text("Shedcraft").font(.largeTitle.bold())
+        Text("Open a local recording or a saved practice project.").foregroundStyle(.secondary)
+        Button("Open…") { [weak self] in self?.choose() }.buttonStyle(.borderedProminent)
+          .controlSize(.large)
+      }.frame(maxWidth: .infinity, maxHeight: .infinity))
+  }
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    guard session?.confirmClose() ?? true else { return false }
+    session?.close()
+    session = nil
+    return true
+  }
+  func choose() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [
+      .audio, .movie, UTType(exportedAs: "org.shedcraft.project", conformingTo: .package),
+    ]
+    if panel.runModal() == .OK, let url = panel.url { load(url) }
+  }
+  func load(_ url: URL) {
+    guard !loading, session?.confirmClose() ?? true else { return }
+    loading = true
+    window.title = "Opening \(url.lastPathComponent)…"
+    window.ignoresMouseEvents = true
+    window.session = nil
+    Task {
+      defer {
+        loading = false
+        window.ignoresMouseEvents = false
+        window.session = session
+      }
+      do {
+        let track = try await Task.detached(priority: .userInitiated) { try Track.open(url) }.value
+        let editor = try Session(track, url: url)
+        session?.close()
+        session = editor
+        let split = NSSplitViewController()
+        let sidebar = NSSplitViewItem(
+          sidebarWithViewController: NSHostingController(rootView: Rack(s: editor)))
+        sidebar.minimumThickness = 235
+        sidebar.maximumThickness = 320
+        split.addSplitViewItem(sidebar)
+        split.addSplitViewItem(
+          NSSplitViewItem(viewController: NSHostingController(rootView: Deck(s: editor))))
+        window.contentViewController = split
+        window.title = track.project.primarySource.name + " — Shedcraft"
+      } catch {
+        window.title = "Shedcraft"
+        NSAlert(error: error).runModal()
+      }
+    }
+  }
+  func exportSheet() {
+    guard let session else { return }
+    let alert = NSAlert()
+    alert.messageText = "Export processed audio"
+    alert.informativeText = "The bounce includes speed, pitch, channels and EQ."
+    let options = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 250, height: 30))
+    options.addItems(withTitles: [
+      "Full track · WAV", "A–B loop · WAV", "Full track · M4A", "A–B loop · M4A",
+    ])
+    options.selectItem(at: session.p.loop ? 1 : 0)
+    alert.accessoryView = options
+    alert.addButton(withTitle: "Export…")
+    alert.addButton(withTitle: "Cancel")
+    if alert.runModal() == .alertFirstButtonReturn {
+      session.export(
+        loop: options.indexOfSelectedItem % 2 == 1, aac: options.indexOfSelectedItem >= 2)
+    }
+  }
+}
