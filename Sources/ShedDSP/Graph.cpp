@@ -57,7 +57,8 @@ struct Command {
 
 struct AudioTransportGraph {
   double rate;
-  std::vector<float> left, right, tailL, tailR;
+  std::vector<float> left, right, tailL, tailR, historyL, historyR;
+  int historyIndex = 0;
   shed::Source source;
   std::unique_ptr<shed::TimeStretcher> engine = shed::signalsmithEngine();
   Queue<Command> commands;
@@ -76,6 +77,8 @@ struct AudioTransportGraph {
     fadeSize = int(std::round(rate * .005));
     tailL.resize(fadeSize);
     tailR.resize(fadeSize);
+    historyL.resize(fadeSize);
+    historyR.resize(fadeSize);
     config.settings.bpm = 120;
     config.settings.speed = 1;
     engine->prepare(rate, 2, std::max(512, fadeSize));
@@ -89,12 +92,23 @@ struct AudioTransportGraph {
       }
     } else {
       float *out[] = {l, r};
-      engine->process(source, frame + fraction, out, n);
+      auto bounded = source;
+      if (config.settings.loop)
+        bounded.length = config.settings.b;
+      engine->process(bounded, frame + fraction, out, n);
     }
   }
+  // Mirror the last five milliseconds of rendered audio at the splice. Never
+  // pull input beyond B, even when it contains an unrelated transient.
   void transition() {
     if (playing && countdown <= 0) {
-      voice(tailL.data(), tailR.data(), fadeSize);
+      for (int j = 0; j < fadeSize; j++) {
+        int k = historyIndex - 1 - j;
+        if (k < 0)
+          k += fadeSize;
+        tailL[j] = historyL[k];
+        tailR[j] = historyR[k];
+      }
       fade = fadeSize;
     }
     engine->reset();
@@ -105,11 +119,12 @@ struct AudioTransportGraph {
     bool restart = cmd.playing == 1;
     bool changed = s.speed != old.speed;
     bool jump = cmd.frame >= 0 || (s.loop && (frame < s.a || frame >= s.b));
-    if (jump || cmd.playing >= 0 || changed || s.pitch != old.pitch)
+    const bool boundary = s.loop != old.loop || (s.loop && s.b != old.b);
+    if (jump || cmd.playing >= 0 || changed || s.pitch != old.pitch || boundary)
       transition();
     if (changed || restart || jump || s.passes != old.passes)
       passes = 0;
-    if (changed || restart)
+    if (changed || restart || (old.passes && !s.passes))
       speed = s.speed;
     if (cmd.frame >= 0) {
       frame = std::min(cmd.frame, source.length - 1);
@@ -160,6 +175,10 @@ struct AudioTransportGraph {
           a = a * sin(x) + tailL[j] * cos(x);
           b = b * sin(x) + tailR[j] * cos(x);
         }
+        historyL[historyIndex] = a;
+        historyR[historyIndex] = b;
+        if (++historyIndex == fadeSize)
+          historyIndex = 0;
         switch (s.mode) {
         case 1:
           a = b = (a + b) * .5f;

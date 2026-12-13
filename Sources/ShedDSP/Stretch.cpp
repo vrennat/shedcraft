@@ -44,15 +44,22 @@ class Apple final : public TimeStretcher {
   int64_t cursor = 0, time = 0;
   int latency = 0;
   bool valid = false;
+  std::vector<float> input[2];
   static OSStatus pull(void *context, AudioUnitRenderActionFlags *,
                        const AudioTimeStamp *, UInt32, UInt32 n,
                        AudioBufferList *buffers) {
     auto &self = *static_cast<Apple *>(context);
+    if (buffers->mNumberBuffers != 2 || n > self.input[0].size())
+      return kAudio_ParamError;
     Source::Window window{self.source, self.cursor};
     for (int c = 0; c < 2; ++c) {
       auto *dest = static_cast<float *>(buffers->mBuffers[c].mData);
-      if (!dest)
+      if (!dest) {
+        dest = self.input[c].data();
+        buffers->mBuffers[c].mData = dest;
+      } else if (buffers->mBuffers[c].mDataByteSize < n * sizeof(float))
         return kAudio_ParamError;
+      buffers->mBuffers[c].mDataByteSize = UInt32(n * sizeof(float));
       for (UInt32 i = 0; i < n; ++i)
         dest[i] = window[c][i];
     }
@@ -92,6 +99,8 @@ public:
       if (AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, scope, 0,
                                &fmt, sizeof fmt))
         return false;
+    for (auto &plane : input)
+      plane.resize(std::max(16384, 4 * maxBlock));
     AURenderCallbackStruct callback{pull, this};
     if (AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback,
                              kAudioUnitScope_Input, 0, &callback,
