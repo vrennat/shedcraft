@@ -6,6 +6,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Action: String, CaseIterable {
+  case soloDrums = "Solo drums"
+  case soloBass = "Solo bass"
+  case soloVocals = "Solo vocals"
+  case soloOther = "Solo other"
+  case muteDrums = "Mute drums"
+  case muteBass = "Mute bass"
+  case muteVocals = "Mute vocals"
+  case muteOther = "Mute other"
+  case drumLock = "Drum pitch lock"
+  case bassUp = "Bass +8va"
+  static let solos: [Action] = [.soloDrums, .soloBass, .soloVocals, .soloOther]
+  static let mutes: [Action] = [.muteDrums, .muteBass, .muteVocals, .muteOther]
   case play = "Play / stop"
   case pause = "Pause / resume"
   case rewind = "Rewind"
@@ -35,6 +47,11 @@ enum Action: String, CaseIterable {
   let track: Track
   let player: Player
   let undo = UndoManager()
+  var assets: [UUID: StemAsset]
+  var job: Task<Void, Never>?
+  var phase = ""
+  var stemMessage = ""
+  var fraction = 0.0
   var p: Project
   var saved: Project
   var location: URL?
@@ -60,8 +77,15 @@ enum Action: String, CaseIterable {
   init(_ track: Track, url: URL) throws {
     self.track = track
     player = try Player(track)
-    p = track.project
-    saved = track.diskState ?? track.project
+    assets = track.assets
+    var project = track.project
+    if track.diskState == nil, let value = UserDefaults.standard.string(forKey: "stretchEngine"),
+      let engine = StretchEngine(rawValue: value)
+    {
+      project.engine = engine
+    }
+    p = project
+    saved = track.diskState ?? project
     frame = track.project.anchor
     speed = track.project.speedRatio
     if url.pathExtension.lowercased() == "shed" { location = url }
@@ -72,6 +96,7 @@ enum Action: String, CaseIterable {
     timer = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
         guard let self, let pos = self.player.poll() else { return }
+        if self.player.renderFailed { self.stemMessage = "Render failed. Try another engine." }
         self.frame = pos.frame
         self.playing = pos.playing
         self.speed = pos.speed
@@ -80,6 +105,11 @@ enum Action: String, CaseIterable {
     }
   }
   func close() {
+    suspended = true
+    if let sheet = NSApp.windows.first(where: { $0.isSheet && $0.sheetParent is PracticeWindow }),
+      phase == "Checking model" { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) }
+    job?.cancel()
+    assets.removeAll()
     timer?.invalidate()
     autosave?.cancel()
     pedals = nil
@@ -98,7 +128,9 @@ enum Action: String, CaseIterable {
     }
   }
   func send(frame: Int64 = -1, playing: Int32 = -1) {
-    if !player.send(p, tone: tone, frame: frame, playing: playing) { message = "Transport busy" }
+    if !player.send(monitor, audio: audio, tone: tone, frame: frame, playing: playing) {
+      stemMessage = "Could not start \(p.engine.rawValue). Try another engine."
+    }
   }
   func binding<T>(_ key: WritableKeyPath<Project, T>) -> Binding<T> {
     Binding(get: { self.p[keyPath: key] }, set: { value in self.edit { $0[keyPath: key] = value } })
@@ -109,11 +141,20 @@ enum Action: String, CaseIterable {
     var next = p
     change(&next)
     guard old != next, (try? next.validate()) != nil else { return }
+    if old.engine != next.engine {
+      var candidate = next
+      if missingStems { candidate.stems = [] }
+      guard player.send(candidate, audio: audio, tone: tone) else {
+        stemMessage = "\(next.engine.rawValue) unavailable. Keeping \(old.engine.rawValue)."
+        return
+      }
+      stemMessage = ""
+    }
     undo.registerUndo(withTarget: self) { target in
       MainActor.assumeIsolated { target.edit { $0 = old } }
     }
     p = next
-    send()
+    if old.engine == next.engine { send() }
     autosave?.cancel()
     if location != nil && dirty {
       autosave = Task { [weak self] in
@@ -137,7 +178,7 @@ enum Action: String, CaseIterable {
     }
     guard let url else { return false }
     do {
-      try PackageStore.save(p, to: url, replacing: copy || location == nil ? nil : saved)
+      try track.save(p, to: url, replacing: copy || location == nil ? nil : saved, assets: assets)
       autosave?.cancel()
       saved = p
       location = url
@@ -173,14 +214,15 @@ enum Action: String, CaseIterable {
     panel.nameFieldStringValue =
       (loop ? "Practice loop" : "Practice track") + (aac ? ".m4a" : ".wav")
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    var project = p
+    var project = monitor
+    let stems = audio
     if playing { project.speedRatio = speed }
     let pcm = track.pcm
     message = "Exporting…"
     Task {
       do {
         try await Task.detached { [project] in
-          try Bounce.render(pcm, project, loop: loop).write(url)
+          try Bounce.render(pcm, project, loop: loop, audio: stems).write(url)
         }.value
         diagnostics.use(.export)
         message = "Exported \(url.lastPathComponent)"
@@ -221,6 +263,12 @@ enum Action: String, CaseIterable {
   }
   func perform(_ action: Action, fine: Bool = false) {
     switch action {
+    case .soloDrums, .soloBass, .soloVocals, .soloOther:
+      change(StemKind.allCases[Action.solos.firstIndex(of: action)!]) { $0.isSoloed.toggle() }
+    case .muteDrums, .muteBass, .muteVocals, .muteOther:
+      change(StemKind.allCases[Action.mutes.firstIndex(of: action)!]) { $0.isMuted.toggle() }
+    case .drumLock: change(.drums) { $0.followsGlobalPitch.toggle() }
+    case .bassUp: change(.bass) { $0.octaveUpMonitor.toggle() }
     case .play, .pause:
       diagnostics.use(.playback)
       if playing {

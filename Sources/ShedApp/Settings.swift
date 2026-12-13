@@ -25,16 +25,19 @@ import SwiftUI
 }
 
 struct PrivacySettings: View {
+  @AppStorage("stretchEngine") private var engine = StretchEngine.signalsmith
   @State private var enabled = diagnostics.enabled
   @State private var id = diagnostics.installation
   @State private var showPending = false
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
+      EnginePicker(label: "Engine for new recordings", selection: $engine)
+      Divider()
       Text("Development diagnostics").font(.title2.bold())
       Toggle("Allow development telemetry", isOn: $enabled)
         .onChange(of: enabled) { diagnostics.enabled = enabled }
       Text(
-        "This build has no network sender. Turning this off stops diagnostics and discards pending payloads."
+        "This build has no telemetry sender. Turning this off stops diagnostics and discards pending payloads."
       ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Text("Install ID").font(.headline)
       Text(id.uuidString).font(.system(.body, design: .monospaced)).textSelection(.enabled)

@@ -11,15 +11,20 @@
 		039A627FD35A2DF138E08C68 /* Pedals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 445F8F2415318F0517DD2ADE /* Pedals.swift */; };
 		08E029241D7BF12817FA61CA /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C72A14F22A86D271685E47 /* App.swift */; };
 		09EAD01AA1EB7AE9CD335816 /* Tuning.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */; };
+		0E21BEBCE7CAD0364A23CD57 /* registry.json in Resources */ = {isa = PBXBuildFile; fileRef = F06AED759DAE0F952EA503EB /* registry.json */; };
+		12AD560D6D99A3BA216670AC /* Mixer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 961FA628F67CB2331E3C593E /* Mixer.swift */; };
 		1AA25B1F84DBAEC9E1DDDA9E /* Stretch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 67DA7738B0DD8E92FC3635CF /* Stretch.cpp */; };
 		1FCCB808A2BF36B5254EEE7A /* Frames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EFA7E64BA803FCF0891B414 /* Frames.swift */; };
 		2B61B5BF681587864AC587AF /* Telemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9EE0F189C87C3098170192 /* Telemetry.swift */; };
 		3C8370D8CE98ABE1FC51A9AF /* Partials.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 774CAB8C010C7EBEAECE1C79 /* Partials.cpp */; };
+		3E9956B873D766DFE9916FEC /* Demucs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A2BFDADBE3EA8F890ED6C4C /* Demucs.swift */; };
 		407B7D38887284980E7ABDD0 /* PCM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F879FD66053F60CB5D0A169 /* PCM.swift */; };
 		4979BC2222A10831B9BB5518 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F9003126F19F2DEF4F09C3FB /* Assets.xcassets */; };
 		545EEC7E0181557EE22D2606 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6B643075358E70531B73E387 /* AudioToolbox.framework */; };
+		55FE69B107E675564F2E2990 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 503E40FA23261A06F722F4EF /* Models.swift */; };
 		5752E3BB7D12D2B1615A8E70 /* libShedAudio.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FC66E382C5EE82F0BAD71962 /* libShedAudio.a */; };
 		57C7B230F6B86D046D14999E /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F241E3D4422BF6FCB3BAC6B /* Player.swift */; };
+		5ED461F60561B9951564C835 /* Stems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7156B1187CE51789C262B77C /* Stems.swift */; };
 		653586E4391FD6DD6B585770 /* Project.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE60E7725343D7CA1FEF881 /* Project.swift */; };
 		74119AAAF2A7459C3342B963 /* Stretcher.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AC2BD9C6FAAE4F2C1B84B909 /* Stretcher.cpp */; };
 		7DA017D2D0A0119B2C3E2764 /* Grain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 448023DC27593DA33511A1A0 /* Grain.cpp */; };
@@ -30,8 +35,10 @@
 		8D49FDE11E11D3BBE53BE29A /* Input.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 07747E1818F1E91DD1BB17D9 /* Input.cpp */; };
 		92AB9EDDC1060C08E92AC3E4 /* version.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 72B54C5F2E12D94A8AA4E43A /* version.cpp */; };
 		9A0AEAE273EAF6CCDBE2A110 /* pffft.c in Sources */ = {isa = PBXBuildFile; fileRef = E8A192683270CF108EAA4469 /* pffft.c */; };
+		9B370EA121548B824BB3BEF3 /* Separation.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC68DC3D7D7BB2D8951C12F4 /* Separation.swift */; };
 		A227DB63E44B8D7B0AC09C4E /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */; };
 		A34C424E5534D671ED493C00 /* PackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF970F5CCCAF24391AE34772 /* PackageStore.swift */; };
+		A88662162E8B174BCB3414D0 /* Cache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B1CC717EC3A23F074C28D85 /* Cache.swift */; };
 		AF6D503FEECA8C66B8240799 /* Graph.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A306FC3128DE829B48AA1AFC /* Graph.cpp */; };
 		B13ADE14DE6B82BBCC442688 /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = DF1785F57C20491416272DFC /* libc++.tbd */; };
 		BB8B16E0443C11E7B650BFA8 /* libShedCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 83035E7EC36F22B13918B1DC /* libShedCore.a */; };
@@ -40,9 +47,11 @@
 		C44D933AA8B3FFBCB135D6C9 /* Bungee.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 905BB15E452A68576059F0DD /* Bungee.cpp */; };
 		CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28AACAF832CB8A68401C5661 /* Wave.swift */; };
 		D2DA1382273E6CF61634F18A /* Synthesis.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8337DED356ACD7725883F7DD /* Synthesis.cpp */; };
+		D2E75F3CB869D276A7B7A0E5 /* CoreML.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 84AF0E75E4643C0FFDAA3014 /* CoreML.framework */; };
 		D2F6C154ACCAD1894B723972 /* Instrumentation.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CD35D5E612AC4A3C5D3E7C82 /* Instrumentation.cpp */; };
 		D52C33FAAF7669669B9FCF0A /* Output.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F4548418BE53EC2FA2EA051C /* Output.cpp */; };
 		DCF26058DAFF135ED37C3F8E /* Assert.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2EDAEC2F9D96736204345F5D /* Assert.cpp */; };
+		DFFFEAC009F23F21FAB69A01 /* libShedAnalysis.a in Frameworks */ = {isa = PBXBuildFile; fileRef = EBB8F8E374D44238E9D45D53 /* libShedAnalysis.a */; };
 		E1D5B4B36FEC6DA609FC6FA0 /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ED773DA7C84BA879C8E340F /* Track.swift */; };
 		E4C621BD14A71E8C1E22BA63 /* Stretch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 87F03984B22DE30FA14A50F8 /* Stretch.cpp */; };
 		E612278A3CCEE3248A4B3516 /* Window.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D1CD559FE8ACE21BB4A4A66C /* Window.cpp */; };
@@ -56,6 +65,27 @@
 			proxyType = 1;
 			remoteGlobalIDString = FD3FC4BB416AE9CF1B8A20BA;
 			remoteInfo = ShedDSP;
+		};
+		19A272DED2ADD835D144CB59 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DB79725DED01EEECABAA4FB6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B028A0AED1E44DF7D8295BD4;
+			remoteInfo = ShedCore;
+		};
+		2CF84609DFC84004C9140B70 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DB79725DED01EEECABAA4FB6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 165D582CF531D83DC9C0F0DC;
+			remoteInfo = ShedAnalysis;
+		};
+		36AD02324E3A5B778FE83B36 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DB79725DED01EEECABAA4FB6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1FE3D0EB157FC06CB604EC61;
+			remoteInfo = ShedAudio;
 		};
 		49B5497A38B40E271F1FD426 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -107,24 +137,30 @@
 		28AACAF832CB8A68401C5661 /* Wave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wave.swift; sourceTree = "<group>"; };
 		2EDAEC2F9D96736204345F5D /* Assert.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Assert.cpp; sourceTree = "<group>"; };
 		2EFA7E64BA803FCF0891B414 /* Frames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Frames.swift; sourceTree = "<group>"; };
+		3B1CC717EC3A23F074C28D85 /* Cache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cache.swift; sourceTree = "<group>"; };
 		3F879FD66053F60CB5D0A169 /* PCM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCM.swift; sourceTree = "<group>"; };
 		445F8F2415318F0517DD2ADE /* Pedals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pedals.swift; sourceTree = "<group>"; };
 		448023DC27593DA33511A1A0 /* Grain.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Grain.cpp; sourceTree = "<group>"; };
 		4C677CE0411456CD70846CD4 /* Timing.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Timing.cpp; sourceTree = "<group>"; };
+		503E40FA23261A06F722F4EF /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		52D7C475B29EB8817274E0EF /* Fourier.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Fourier.cpp; sourceTree = "<group>"; };
 		54C72A14F22A86D271685E47 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		5F241E3D4422BF6FCB3BAC6B /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
 		67DA7738B0DD8E92FC3635CF /* Stretch.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Stretch.cpp; sourceTree = "<group>"; };
 		6B643075358E70531B73E387 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
+		7156B1187CE51789C262B77C /* Stems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stems.swift; sourceTree = "<group>"; };
 		72B54C5F2E12D94A8AA4E43A /* version.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = version.cpp; sourceTree = "<group>"; };
 		73D412D6EADF5A50B07D2994 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
 		774CAB8C010C7EBEAECE1C79 /* Partials.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Partials.cpp; sourceTree = "<group>"; };
+		7A2BFDADBE3EA8F890ED6C4C /* Demucs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Demucs.swift; sourceTree = "<group>"; };
 		7ED773DA7C84BA879C8E340F /* Track.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Track.swift; sourceTree = "<group>"; };
 		83035E7EC36F22B13918B1DC /* libShedCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		8337DED356ACD7725883F7DD /* Synthesis.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Synthesis.cpp; sourceTree = "<group>"; };
+		84AF0E75E4643C0FFDAA3014 /* CoreML.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreML.framework; path = System/Library/Frameworks/CoreML.framework; sourceTree = SDKROOT; };
 		86796D2AC32532350812A5F0 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		87F03984B22DE30FA14A50F8 /* Stretch.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Stretch.cpp; sourceTree = "<group>"; };
 		905BB15E452A68576059F0DD /* Bungee.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Bungee.cpp; sourceTree = "<group>"; };
+		961FA628F67CB2331E3C593E /* Mixer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mixer.swift; sourceTree = "<group>"; };
 		A02597C647A956CB8C13FD56 /* libShedDSP.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedDSP.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		A306FC3128DE829B48AA1AFC /* Graph.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Graph.cpp; sourceTree = "<group>"; };
 		AC2BD9C6FAAE4F2C1B84B909 /* Stretcher.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Stretcher.cpp; sourceTree = "<group>"; };
@@ -137,6 +173,9 @@
 		DF970F5CCCAF24391AE34772 /* PackageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackageStore.swift; sourceTree = "<group>"; };
 		DF9EE0F189C87C3098170192 /* Telemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Telemetry.swift; sourceTree = "<group>"; };
 		E8A192683270CF108EAA4469 /* pffft.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = pffft.c; sourceTree = "<group>"; };
+		EBB8F8E374D44238E9D45D53 /* libShedAnalysis.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedAnalysis.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		EC68DC3D7D7BB2D8951C12F4 /* Separation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Separation.swift; sourceTree = "<group>"; };
+		F06AED759DAE0F952EA503EB /* registry.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = registry.json; sourceTree = "<group>"; };
 		F1D4F39439D46ADD7907EC0C /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
 		F4548418BE53EC2FA2EA051C /* Output.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Output.cpp; sourceTree = "<group>"; };
@@ -152,6 +191,8 @@
 				BB8B16E0443C11E7B650BFA8 /* libShedCore.a in Frameworks */,
 				5752E3BB7D12D2B1615A8E70 /* libShedAudio.a in Frameworks */,
 				824397D9C506BFEB19D6D210 /* libShedDSP.a in Frameworks */,
+				DFFFEAC009F23F21FAB69A01 /* libShedAnalysis.a in Frameworks */,
+				D2E75F3CB869D276A7B7A0E5 /* CoreML.framework in Frameworks */,
 				B13ADE14DE6B82BBCC442688 /* libc++.tbd in Frameworks */,
 				A227DB63E44B8D7B0AC09C4E /* Accelerate.framework in Frameworks */,
 				545EEC7E0181557EE22D2606 /* AudioToolbox.framework in Frameworks */,
@@ -164,6 +205,7 @@
 		0B802D6FB9AB368F2AECC497 /* ShedAudio */ = {
 			isa = PBXGroup;
 			children = (
+				3B1CC717EC3A23F074C28D85 /* Cache.swift */,
 				3F879FD66053F60CB5D0A169 /* PCM.swift */,
 				445F8F2415318F0517DD2ADE /* Pedals.swift */,
 				5F241E3D4422BF6FCB3BAC6B /* Player.swift */,
@@ -171,6 +213,17 @@
 			);
 			name = ShedAudio;
 			path = Sources/ShedAudio;
+			sourceTree = "<group>";
+		};
+		3F7236EEC18486CFDAF2BAAE /* ShedAnalysis */ = {
+			isa = PBXGroup;
+			children = (
+				7A2BFDADBE3EA8F890ED6C4C /* Demucs.swift */,
+				503E40FA23261A06F722F4EF /* Models.swift */,
+				EC68DC3D7D7BB2D8951C12F4 /* Separation.swift */,
+			);
+			name = ShedAnalysis;
+			path = Sources/ShedAnalysis;
 			sourceTree = "<group>";
 		};
 		55FE917329DD7A04DF64697B /* Resources */ = {
@@ -206,8 +259,10 @@
 		7B432AED90EE205FFAE48747 = {
 			isa = PBXGroup;
 			children = (
+				88AE432F7FD25EE233C77366 /* Models */,
 				748718D73322944B31D98235 /* pffft */,
 				55FE917329DD7A04DF64697B /* Resources */,
+				3F7236EEC18486CFDAF2BAAE /* ShedAnalysis */,
 				8EC31D9D3F22F833DF1F1279 /* ShedApp */,
 				0B802D6FB9AB368F2AECC497 /* ShedAudio */,
 				A6CFCB2AA33BA1994B519E95 /* ShedCore */,
@@ -216,6 +271,14 @@
 				A0875C4EF20351F45C596B4E /* Frameworks */,
 				DB650CDEFF02D7C361643859 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		88AE432F7FD25EE233C77366 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				F06AED759DAE0F952EA503EB /* registry.json */,
+			);
+			path = Models;
 			sourceTree = "<group>";
 		};
 		8C9DE5DFB13CDA247D2A0E3A /* src */ = {
@@ -245,6 +308,7 @@
 			children = (
 				54C72A14F22A86D271685E47 /* App.swift */,
 				73D412D6EADF5A50B07D2994 /* Controls.swift */,
+				961FA628F67CB2331E3C593E /* Mixer.swift */,
 				86796D2AC32532350812A5F0 /* Session.swift */,
 				F1D4F39439D46ADD7907EC0C /* Settings.swift */,
 				28AACAF832CB8A68401C5661 /* Wave.swift */,
@@ -258,6 +322,7 @@
 			children = (
 				F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */,
 				6B643075358E70531B73E387 /* AudioToolbox.framework */,
+				84AF0E75E4643C0FFDAA3014 /* CoreML.framework */,
 				DF1785F57C20491416272DFC /* libc++.tbd */,
 			);
 			name = Frameworks;
@@ -269,6 +334,7 @@
 				2EFA7E64BA803FCF0891B414 /* Frames.swift */,
 				DF970F5CCCAF24391AE34772 /* PackageStore.swift */,
 				0FE60E7725343D7CA1FEF881 /* Project.swift */,
+				7156B1187CE51789C262B77C /* Stems.swift */,
 				DF9EE0F189C87C3098170192 /* Telemetry.swift */,
 			);
 			name = ShedCore;
@@ -278,6 +344,7 @@
 		DB650CDEFF02D7C361643859 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				EBB8F8E374D44238E9D45D53 /* libShedAnalysis.a */,
 				FC66E382C5EE82F0BAD71962 /* libShedAudio.a */,
 				83035E7EC36F22B13918B1DC /* libShedCore.a */,
 				A02597C647A956CB8C13FD56 /* libShedDSP.a */,
@@ -289,6 +356,26 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		165D582CF531D83DC9C0F0DC /* ShedAnalysis */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1049B204938D1CA2E179DB4A /* Build configuration list for PBXNativeTarget "ShedAnalysis" */;
+			buildPhases = (
+				07E19F94197BCDCED02C5473 /* Sources */,
+				168C9722CF31C727FCDA9C39 /* Copy Swift Objective-C Interface Header */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0555BACDE5D54E9AB55ED5D6 /* PBXTargetDependency */,
+				304E373458A8D21AAD8F4E21 /* PBXTargetDependency */,
+			);
+			name = ShedAnalysis;
+			packageProductDependencies = (
+			);
+			productName = ShedAnalysis;
+			productReference = EBB8F8E374D44238E9D45D53 /* libShedAnalysis.a */;
+			productType = "com.apple.product-type.library.static";
+		};
 		1FE3D0EB157FC06CB604EC61 /* ShedAudio */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 04A661A6B0C505ADF9264C8E /* Build configuration list for PBXNativeTarget "ShedAudio" */;
@@ -341,6 +428,7 @@
 				935E14753F554A377928072A /* PBXTargetDependency */,
 				F97366B610530F410DCBAA84 /* PBXTargetDependency */,
 				4BF96A1A3B9D390C15F14191 /* PBXTargetDependency */,
+				8BDA3DCCD8B1A393646CA929 /* PBXTargetDependency */,
 			);
 			name = ShedApp;
 			packageProductDependencies = (
@@ -395,6 +483,7 @@
 				B028A0AED1E44DF7D8295BD4 /* ShedCore */,
 				FD3FC4BB416AE9CF1B8A20BA /* ShedDSP */,
 				1FE3D0EB157FC06CB604EC61 /* ShedAudio */,
+				165D582CF531D83DC9C0F0DC /* ShedAnalysis */,
 				E37783E7954C11B513D7D744 /* ShedApp */,
 			);
 		};
@@ -406,6 +495,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4979BC2222A10831B9BB5518 /* Assets.xcassets in Resources */,
+				0E21BEBCE7CAD0364A23CD57 /* registry.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -413,6 +503,22 @@
 
 /* Begin PBXShellScriptBuildPhase section */
 		140909E0D7E00FD5DC7CFA07 /* Copy Swift Objective-C Interface Header */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(DERIVED_SOURCES_DIR)/$(SWIFT_OBJC_INTERFACE_HEADER_NAME)",
+			);
+			name = "Copy Swift Objective-C Interface Header";
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/include/$(PRODUCT_MODULE_NAME)/$(SWIFT_OBJC_INTERFACE_HEADER_NAME)",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "ditto \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+		};
+		168C9722CF31C727FCDA9C39 /* Copy Swift Objective-C Interface Header */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -447,12 +553,23 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		07E19F94197BCDCED02C5473 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3E9956B873D766DFE9916FEC /* Demucs.swift in Sources */,
+				55FE69B107E675564F2E2990 /* Models.swift in Sources */,
+				9B370EA121548B824BB3BEF3 /* Separation.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0AE0568829A4340A9D089E2E /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				08E029241D7BF12817FA61CA /* App.swift in Sources */,
 				88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */,
+				12AD560D6D99A3BA216670AC /* Mixer.swift in Sources */,
 				0321E1D64F8ABF9D8343AE97 /* Session.swift in Sources */,
 				83457435C807A45EE8D59464 /* Settings.swift in Sources */,
 				CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */,
@@ -492,6 +609,7 @@
 				1FCCB808A2BF36B5254EEE7A /* Frames.swift in Sources */,
 				A34C424E5534D671ED493C00 /* PackageStore.swift in Sources */,
 				653586E4391FD6DD6B585770 /* Project.swift in Sources */,
+				5ED461F60561B9951564C835 /* Stems.swift in Sources */,
 				2B61B5BF681587864AC587AF /* Telemetry.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -500,6 +618,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A88662162E8B174BCB3414D0 /* Cache.swift in Sources */,
 				407B7D38887284980E7ABDD0 /* PCM.swift in Sources */,
 				039A627FD35A2DF138E08C68 /* Pedals.swift in Sources */,
 				57C7B230F6B86D046D14999E /* Player.swift in Sources */,
@@ -510,6 +629,16 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		0555BACDE5D54E9AB55ED5D6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B028A0AED1E44DF7D8295BD4 /* ShedCore */;
+			targetProxy = 19A272DED2ADD835D144CB59 /* PBXContainerItemProxy */;
+		};
+		304E373458A8D21AAD8F4E21 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1FE3D0EB157FC06CB604EC61 /* ShedAudio */;
+			targetProxy = 36AD02324E3A5B778FE83B36 /* PBXContainerItemProxy */;
+		};
 		4BF96A1A3B9D390C15F14191 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = FD3FC4BB416AE9CF1B8A20BA /* ShedDSP */;
@@ -519,6 +648,11 @@
 			isa = PBXTargetDependency;
 			target = FD3FC4BB416AE9CF1B8A20BA /* ShedDSP */;
 			targetProxy = 648B596647884FC9E134FE36 /* PBXContainerItemProxy */;
+		};
+		8BDA3DCCD8B1A393646CA929 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 165D582CF531D83DC9C0F0DC /* ShedAnalysis */;
+			targetProxy = 2CF84609DFC84004C9140B70 /* PBXContainerItemProxy */;
 		};
 		935E14753F554A377928072A /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -566,6 +700,32 @@
 				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
+		};
+		57B389F3F5A1DD82CEDFD1CE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		5FA33B7C37721B2301E37536 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
 		};
 		611341FBBC52799FCF2897BE /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -813,6 +973,15 @@
 			buildConfigurations = (
 				A62C02051734DCFD1FBA6C73 /* Debug */,
 				80ED6F3F0F8CAE203A64A12B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		1049B204938D1CA2E179DB4A /* Build configuration list for PBXNativeTarget "ShedAnalysis" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				57B389F3F5A1DD82CEDFD1CE /* Debug */,
+				5FA33B7C37721B2301E37536 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

@@ -63,7 +63,16 @@ import UniformTypeIdentifiers
     if let url = urls.first { document.load(url) }
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    (document.session?.confirmClose() ?? true) ? .terminateNow : .terminateCancel
+    guard let session = document.session else { return .terminateNow }
+    guard session.confirmClose() else { return .terminateCancel }
+    let pending = session.job
+    session.close()
+    guard let pending else { return .terminateNow }
+    Task {
+      await pending.value
+      sender.reply(toApplicationShouldTerminate: true)
+    }
+    return .terminateLater
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
@@ -71,6 +80,22 @@ import UniformTypeIdentifiers
 final class PracticeWindow: NSWindow {
   weak var session: Session?
   override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, let session, !(firstResponder is NSTextView) {
+      let mods = event.modifierFlags.intersection([.command, .option, .shift, .control])
+      let numbers: [UInt16] = [18, 19, 20, 21]
+      if let slot = numbers.firstIndex(of: event.keyCode), mods == .command || mods == .option {
+        session.perform(mods == .command ? Action.solos[slot] : Action.mutes[slot])
+        return
+      }
+      if mods == [.command, .shift], event.keyCode == 2 {
+        session.perform(.drumLock)
+        return
+      }
+      if mods == .command, event.keyCode == 28 {
+        session.perform(.bassUp)
+        return
+      }
+    }
     if event.type == .keyDown, let session, !(firstResponder is NSTextView),
       event.modifierFlags.intersection([.command, .control]).isEmpty
     {
@@ -118,7 +143,17 @@ final class PracticeWindow: NSWindow {
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     guard !loading, session?.confirmClose() ?? true else { return false }
+    let pending = session?.job
     session?.close()
+    if let pending {
+      loading = true
+      Task {
+        await pending.value
+        session = nil
+        window.close()
+      }
+      return false
+    }
     session = nil
     return true
   }
@@ -132,6 +167,7 @@ final class PracticeWindow: NSWindow {
   func load(_ url: URL) {
     guard !loading, session?.confirmClose() ?? true else { return }
     loading = true
+    session?.job?.cancel()
     session?.suspended = true
     window.title = "Opening \(url.lastPathComponent)…"
     window.ignoresMouseEvents = true
@@ -143,6 +179,7 @@ final class PracticeWindow: NSWindow {
         window.ignoresMouseEvents = false
         window.session = session
       }
+      await session?.job?.value
       do {
         let track = try await Task.detached(priority: .userInitiated) { try await Track.open(url) }
           .value
@@ -169,7 +206,7 @@ final class PracticeWindow: NSWindow {
     guard let session else { return }
     let alert = NSAlert()
     alert.messageText = "Export processed audio"
-    alert.informativeText = "The bounce includes speed, pitch, channels and EQ."
+    alert.informativeText = "The bounce includes speed, pitch, stem mix, channels and EQ."
     let options = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 250, height: 30))
     options.addItems(withTitles: [
       "Full track · WAV", "A–B loop · WAV", "Full track · M4A", "A–B loop · M4A",

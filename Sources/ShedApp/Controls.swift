@@ -6,6 +6,8 @@ struct Rack: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
+        Mixer(s: s)
+        Divider()
         Text("Monitor").font(.title2.bold())
         Picker("Channels", selection: s.binding(\.mode)) {
           ForEach(ChannelMode.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -37,7 +39,7 @@ struct Rack: View {
         }
         if let action = s.learning { Text("Press a note or CC for \(action.rawValue).") }
         Text(s.message).font(.callout).foregroundStyle(.secondary)
-      }.padding(18)
+      }.padding(18).tint(Color("AccentColor"))
     }.frame(minWidth: 230, idealWidth: 255)
   }
 }
@@ -139,6 +141,6 @@ struct Deck: View {
         }
         Button(s.dirty ? "Save project •" : "Save project") { s.save() }
       }
-    }.padding(22).frame(minWidth: 740, minHeight: 590).tint(Color(nsColor: .controlAccentColor))
+    }.padding(22).frame(minWidth: 740, minHeight: 590).tint(Color("AccentColor"))
   }
 }
