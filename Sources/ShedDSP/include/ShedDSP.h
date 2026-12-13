@@ -1,6 +1,9 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#ifdef __OBJC__
+@class AVAudioSourceNode, AVAudioFormat;
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -33,6 +36,10 @@ typedef struct {
 } ShedStatus;
 AudioTransportGraph *shedCreate(double rate, const float *l, const float *r,
                                 int64_t frames);
+#ifdef __OBJC__
+AVAudioSourceNode *shedSourceNode(AudioTransportGraph *, AVAudioFormat *)
+    __attribute__((ns_returns_retained));
+#endif
 // Stage a copy on the producer thread. The next send publishes all changes.
 bool shedStage(AudioTransportGraph *, int slot, const float *l, const float *r, int64_t n);
 bool shedFailed(AudioTransportGraph *);

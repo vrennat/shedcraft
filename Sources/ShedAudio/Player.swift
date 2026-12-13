@@ -41,20 +41,6 @@ extension Project {
   }
 }
 
-private func sourceNode(rate: Double, address: UInt) -> AVAudioSourceNode {
-  let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
-  return AVAudioSourceNode(format: format) { _, _, frames, list in
-    let buffers = UnsafeMutableAudioBufferListPointer(list)
-    guard buffers.count == 2, let left = buffers[0].mData, let right = buffers[1].mData else {
-      return kAudio_ParamError
-    }
-    shedRender(
-      OpaquePointer(bitPattern: address), left.assumingMemoryBound(to: Float.self),
-      right.assumingMemoryBound(to: Float.self), Int32(frames))
-    return noErr
-  }
-}
-
 public struct Position: Sendable {
   public let frame: Int64, playing: Bool, speed: Double, count: Int
 }
@@ -86,7 +72,13 @@ public final class Player {
       throw CocoaError(.featureUnsupported)
     }
     graph = ptr
-    node = sourceNode(rate: pcm.rate, address: UInt(bitPattern: ptr))
+    guard let format = AVAudioFormat(standardFormatWithSampleRate: pcm.rate, channels: 2),
+      let source = shedSourceNode(ptr, format)
+    else {
+      shedDestroy(ptr)
+      throw CocoaError(.featureUnsupported)
+    }
+    node = source
     engine.attach(node)
     engine.connect(node, to: engine.mainMixerNode, format: node.outputFormat(forBus: 0))
     engine.prepare()

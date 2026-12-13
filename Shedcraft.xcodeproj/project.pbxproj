@@ -55,6 +55,7 @@
 		E1D5B4B36FEC6DA609FC6FA0 /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ED773DA7C84BA879C8E340F /* Track.swift */; };
 		E4C621BD14A71E8C1E22BA63 /* Stretch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 87F03984B22DE30FA14A50F8 /* Stretch.cpp */; };
 		E612278A3CCEE3248A4B3516 /* Window.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D1CD559FE8ACE21BB4A4A66C /* Window.cpp */; };
+		F7313B2C8B55A7188A4472C0 /* Render.mm in Sources */ = {isa = PBXBuildFile; fileRef = 305232125475F16ED2674261 /* Render.mm */; };
 		FF8B914625739E86AA222769 /* Timing.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4C677CE0411456CD70846CD4 /* Timing.cpp */; };
 /* End PBXBuildFile section */
 
@@ -137,6 +138,7 @@
 		28AACAF832CB8A68401C5661 /* Wave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wave.swift; sourceTree = "<group>"; };
 		2EDAEC2F9D96736204345F5D /* Assert.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Assert.cpp; sourceTree = "<group>"; };
 		2EFA7E64BA803FCF0891B414 /* Frames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Frames.swift; sourceTree = "<group>"; };
+		305232125475F16ED2674261 /* Render.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = Render.mm; sourceTree = "<group>"; };
 		3B1CC717EC3A23F074C28D85 /* Cache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cache.swift; sourceTree = "<group>"; };
 		3F879FD66053F60CB5D0A169 /* PCM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCM.swift; sourceTree = "<group>"; };
 		445F8F2415318F0517DD2ADE /* Pedals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pedals.swift; sourceTree = "<group>"; };
@@ -239,6 +241,7 @@
 			children = (
 				905BB15E452A68576059F0DD /* Bungee.cpp */,
 				A306FC3128DE829B48AA1AFC /* Graph.cpp */,
+				305232125475F16ED2674261 /* Render.mm */,
 				87F03984B22DE30FA14A50F8 /* Stretch.cpp */,
 				BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */,
 				C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */,
@@ -590,6 +593,7 @@
 				D2F6C154ACCAD1894B723972 /* Instrumentation.cpp in Sources */,
 				D52C33FAAF7669669B9FCF0A /* Output.cpp in Sources */,
 				3C8370D8CE98ABE1FC51A9AF /* Partials.cpp in Sources */,
+				F7313B2C8B55A7188A4472C0 /* Render.mm in Sources */,
 				E4C621BD14A71E8C1E22BA63 /* Stretch.cpp in Sources */,
 				1AA25B1F84DBAEC9E1DDDA9E /* Stretch.cpp in Sources */,
 				74119AAAF2A7459C3342B963 /* Stretcher.cpp in Sources */,
