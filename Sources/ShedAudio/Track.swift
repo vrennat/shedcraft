@@ -18,11 +18,21 @@ public struct Track: Sendable {
     while let data = try file.read(upToCount: 1 << 20), !data.isEmpty { hash.update(data: data) }
     return hash.finalize().map { String(format: "%02x", $0) }.joined()
   }
-  public static func open(_ url: URL) async throws -> Track {
+  public static func open(_ url: URL, reselecting source: URL? = nil) async throws -> Track {
     if url.pathExtension.lowercased() == "shed" {
       let project = try PackageStore.read(url)
-      return try await project.primarySource.withSource {
-        try await load($0, project, refresh: $1, root: url)
+      if let source {
+        // load verifies the recording hash and format before adopting the new bookmark.
+        return try await load(source, project, refresh: true, root: url)
+      }
+      do {
+        return try await project.primarySource.withSource {
+          try await load($0, project, refresh: $1, root: url)
+        }
+      } catch let error as CocoaError
+        where [.fileReadNoPermission, .fileReadNoSuchFile, .fileNoSuchFile].contains(error.code)
+      {
+        throw SourceAccessError.reselect
       }
     }
     return try await load(url, nil, refresh: false)

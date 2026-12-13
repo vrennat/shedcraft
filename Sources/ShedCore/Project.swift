@@ -1,5 +1,9 @@
 import Foundation
 
+public enum SourceAccessError: Error {
+  case reselect
+}
+
 public struct AudioSourceRef: Codable, Equatable, Sendable {
   public var name: String
   public var bookmark: Data
@@ -9,15 +13,23 @@ public struct AudioSourceRef: Codable, Equatable, Sendable {
   public var frameCount: Int64
   public var detectedTuningCents: Double
   public init(url: URL, hash: String, rate: Double, frames: Int64, tuning: Double) throws {
+    try self.init(url: url, hash: hash, rate: rate, frames: frames, tuning: tuning) {
+      try url.bookmarkData(options: $0)
+    }
+  }
+
+  init(
+    url: URL, hash: String, rate: Double, frames: Int64, tuning: Double,
+    create: (URL.BookmarkCreationOptions) throws -> Data
+  ) throws {
     name = url.lastPathComponent
     do {
-      bookmark = try url.bookmarkData(options: [
+      bookmark = try create([
         .withSecurityScope, .securityScopeAllowOnlyReadAccess,
       ])
       securityScoped = true
     } catch {
-      // Direct distribution can retain a standard bookmark if the scope service is unavailable.
-      bookmark = try url.bookmarkData(options: [])
+      bookmark = try create(.withoutImplicitSecurityScope)
       securityScoped = false
     }
     sha256 = hash
@@ -27,14 +39,19 @@ public struct AudioSourceRef: Codable, Equatable, Sendable {
   }
   public func withSource<T>(_ body: (URL, Bool) async throws -> T) async throws -> T {
     var stale = false
-    let url = try URL(
-      resolvingBookmarkData: bookmark,
-      options: securityScoped
-        ? [.withSecurityScope, .withoutUI, .withoutMounting] : [.withoutUI, .withoutMounting],
-      relativeTo: nil, bookmarkDataIsStale: &stale)
-    guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
-    let accessed = url.startAccessingSecurityScopedResource()
+    let options: URL.BookmarkResolutionOptions =
+      securityScoped
+      ? [.withSecurityScope, .withoutUI, .withoutMounting]
+      : [.withoutImplicitStartAccessing, .withoutUI, .withoutMounting]
+    guard
+      let url = try? URL(
+        resolvingBookmarkData: bookmark, options: options,
+        relativeTo: nil, bookmarkDataIsStale: &stale), url.isFileURL
+    else { throw SourceAccessError.reselect }
+    let accessed = securityScoped && url.startAccessingSecurityScopedResource()
     defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+    guard !securityScoped || accessed, FileManager.default.isReadableFile(atPath: url.path)
+    else { throw SourceAccessError.reselect }
     return try await body(url, stale)
   }
 }
@@ -119,7 +136,8 @@ public struct Project: Codable, Equatable, Sendable {
       (20...400).contains(bpm), (0...4).contains(countIn), (1...10).contains(step),
       (1...100).contains(passes), (25...200).contains(target),
       eq.count == 5, eq.allSatisfy({ (-15...15).contains($0) }),
-      markers.allSatisfy({ valid($0.sourceFrame, n) }), savedLoops.allSatisfy({ validLoop($0.a, $0.b) })
+      markers.allSatisfy({ valid($0.sourceFrame, n) }),
+      savedLoops.allSatisfy({ validLoop($0.a, $0.b) })
     else { throw CocoaError(.fileReadCorruptFile) }
   }
 }

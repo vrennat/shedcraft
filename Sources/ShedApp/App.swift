@@ -181,8 +181,19 @@ final class PracticeWindow: NSWindow {
       }
       await session?.job?.value
       do {
-        let track = try await Task.detached(priority: .userInitiated) { try await Track.open(url) }
-          .value
+        let track: Track
+        do {
+          track = try await Track.open(url)
+        } catch SourceAccessError.reselect {
+          let panel = NSOpenPanel()
+          panel.message = "Select the original recording to restore access to this project."
+          panel.allowedContentTypes = [.audio, .movie]
+          guard panel.runModal() == .OK, let file = panel.url else {
+            window.title = session?.p.primarySource.name ?? "Shedcraft"
+            return
+          }
+          track = try await Track.open(url, reselecting: file)
+        }
         let editor = try Session(track, url: url)
         session?.close()
         session = editor
