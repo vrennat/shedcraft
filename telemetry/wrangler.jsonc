@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "shedcraft-telemetry",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-07",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "shedcraft-telemetry",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "secrets": { "required": ["SUMMARY_TOKEN"] },
+  "triggers": { "crons": ["17 3 * * *"] },
+  "observability": { "enabled": false, "logs": { "enabled": false }, "traces": { "enabled": false } }
+}
