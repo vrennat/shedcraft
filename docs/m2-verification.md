@@ -1,7 +1,7 @@
 # M2 verification · 2026-12-13
 
 The unsigned arm64 Release app builds headlessly on macOS 27.2 with Swift
-6.4. No GUI or audio device was opened. The model and hardware gates remain
+6.4. No GUI or audio device was opened. Real inference is verified below. Hardware and reference comparisons remain
 open. Use the [M1 sandbox build flags](m1-verification.md) when dSYM or macro
 sandbox creation is blocked.
 
@@ -23,7 +23,7 @@ sandbox creation is blocked.
 - Local file fixtures exercise successful range transfer, interrupted retry,
   oversized partial recovery, cancel, bad digest, tampering after install,
   path escape and redirect rejection. A generated ZIP tests extraction to
-  fixed paths. The network transport and Core ML graph need a real run.
+  fixed paths. Live network transport still needs a real run.
 - The split fixture substitutes a deterministic stereo copy for each model
   output pair. The 8.123-second 48 kHz test crosses the model window boundary,
   converts to 44.1 kHz and back, writes four 24-bit WAVs and checks each
@@ -68,14 +68,48 @@ predictor, overlap mixing and four WAV writes, hashes and readbacks took
 maximum **1149.453 MiB**. Both are n=5, mean ± sample SD. RSS includes the
 test runner and fixture creation. These numbers exclude neural inference.
 
+## Installed HTDemucs · 30 seconds
+
+The [pinned zoo index](https://huggingface.co/mlboydaisuke/coreml-zoo/blob/0ec3e8810048ca0c5f86ef598942634306a9e2f3/models.json)
+matches the installed 79,076,395-byte ZIP and registry SHA-256. Its FP32
+label and the [single-input conversion script](https://github.com/john-rocky/CoreML-Models/blob/master/conversion_scripts/convert_htdemucs.py)
+do not describe this file. The archive and live runtime expose Float16
+(type 65552). The original runner failed on the missing spectral input.
+The graph computes and reverses separate mean/std normalization for both
+branches. Following [HTDemucs](https://github.com/facebookresearch/demucs/blob/main/demucs/htdemucs.py)
+and [its FFT helper](https://github.com/facebookresearch/demucs/blob/main/demucs/spec.py),
+we pass waveform and unitary complex STFT (periodic Hann, 4096/1024,
+reflection, L real/imag then R real/imag). The inverse restores zero
+Nyquist and two zero frames at each end. Add the time branch in model
+order drums, bass, other, vocals before the 25% segment overlap blend.
+The app still maps its mixer slots by kind.
+
+Run `scripts/measure-split.sh /absolute/path/to/mix.wav`. In this sandbox
+set TMPDIR to a writable directory under .build for Core ML compilation.
+The supplied CC0 stereo WAV has 1,323,000 frames at 44.1 kHz and SHA-256
+`7b57bbe48e5c4a286e5b6926dd63d52f5d9b1ba8825b9996e50ec41532aeda88`.
+Three fresh optimized test processes on this arm64 Mac, CPU only.
+Figures are mean ± sample SD, n=3.
+
+| Metric | Trial 1 | Trial 2 | Trial 3 | Mean ± SD |
+|---|---:|---:|---:|---:|
+| Five synchronous predictions (s) | 12.770 | 13.139 | 12.946 | 12.951 ± 0.185 |
+| Whole split (s) | 15.057 | 15.372 | 15.217 | 15.215 ± 0.157 |
+| Peak RSS (MiB) | 6681.594 | 6735.031 | 6723.547 | 6713.391 ± 28.129 |
+
+Whole split includes unpack, compile, load, transforms, blending and
+four WAV writes and readbacks. RSS includes the runner and input.
+The summed WAVs had relative RMS error of 2.60% left and 2.76% right
+on the first trial. The installed-model test uses a four-second generated
+stereo phrase (3.61% and 2.58%, limit 10%). A separate two-second
+110/440 Hz hard-panned sine pair gave 28.49% and 34.06%. The network
+does not guarantee mixture consistency. No residual was redistributed.
+Reconstruction alone cannot establish source identity or separation quality.
+
 ## Connected Mac and hardware gates
 
-1. Verify the [pinned archive metadata](https://huggingface.co/mlboydaisuke/coreml-zoo/blob/0ec3e8810048ca0c5f86ef598942634306a9e2f3/models.json)
-   against downloaded bytes, redirect and range responses, archive layout
-   and license. Check [conversion inputs and output order](https://github.com/john-rocky/CoreML-Models/blob/master/conversion_scripts/convert_htdemucs.py)
-   with isolated sources. The index and conversion disagree on vocals and
-   other. The runner follows the conversion, accepts flattened or 4D FP32
-   output and uses CPU only. Confirm with the exact pinned model.
+1. Check redirects, range responses, weight rights and isolated stem identity
+   against PyTorch. The index lists vocals before other, unlike HTDemucs.
 2. Exercise download, interruption, cancel and separation while playing.
    Run `scripts/measure-split.sh /absolute/path/to/song.wav` after installation.
    Use three 3–5 minute songs including a five-minute fixture. Also run

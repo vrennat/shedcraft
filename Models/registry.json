@@ -9,6 +9,6 @@
     "codeLicense": "MIT",
     "weightsLicenseSummary": "The conversion is labeled MIT. Upstream weight rights are unclear. Training includes MUSDB18-HQ with research and noncommercial restrictions. Download only for personal research if permitted. No audio is uploaded.",
     "upstreamURL": "https://github.com/adefossez/demucs",
-    "steward": "TODO: Verify the revision URL, byte count and SHA-256 against the real archive outside the sandbox. Confirm rights, tensor layout and other/vocals ordering against PyTorch before release."
+    "steward": "Installed archive digest, byte count and two-branch Float16 layout verified. Confirm rights and isolated stem identity against PyTorch before release."
   }]
 }

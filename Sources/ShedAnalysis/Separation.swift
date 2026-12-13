@@ -199,6 +199,6 @@ enum SegmentPipeline {
       progress(0.8 + 0.05 * Double(i + 1))
     }
     try Task.checkCancellation()
-    return assets.sorted { $0.track.kind.slot < $1.track.kind.slot }
+    return assets
   }
 }

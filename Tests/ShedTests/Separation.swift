@@ -1,3 +1,4 @@
+import CoreML
 import Foundation
 import ShedAudio
 import ShedCore
@@ -36,7 +37,87 @@ private func fixtureSplit(_ song: PCM, _ p: Project, _ progress: ProgressHandler
   }
 }
 
+private var installedArchiveExists: Bool {
+  guard let model = try? Model.read(registry) else { return true }
+  let path = URL.applicationSupportDirectory
+    .appendingPathComponent("Shedcraft/Models/\(model.id)/\(model.sha256).zip")
+  return FileManager.default.fileExists(atPath: path.path)
+}
+
+private func checkReconstruction(_ song: PCM, _ assets: [StemAsset]) {
+  for key in [\PCM.left, \PCM.right] {
+    let mix = song[keyPath: key]
+    var residual = mix
+    for asset in assets {
+      let stem = asset.pcm[keyPath: key]
+      for i in mix.indices { residual[i] -= stem[i] }
+    }
+    func energy(_ x: [Float]) -> Double { x.reduce(0.0) { $0 + Double($1 * $1) } }
+    let relative = sqrt(energy(residual) / energy(mix))
+    print("Relative RMS residual", relative)
+    #expect(relative < 0.1)
+  }
+}
+
 extension StemTests {
+  @Test(.enabled(if: installedArchiveExists))
+  func installedDemucs() async throws {
+    let manager = try ModelDownloadManager(registry: registry)
+    let archive = try #require(try manager.installed())
+    let model = try Demucs(model: manager.model, archive: archive)
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    // A short stereo phrase with shared bass, panned notes and kick transients.
+    var left = [Float]()
+    var right = [Float]()
+    for note in [110.0, 146.83, 164.81, 130.81, 110, 98, 146.83, 110] {
+      for i in 0..<22050 {
+        let t = Double(i) / 44100
+        let phase = 2 * Double.pi * note * t
+        let bass = 0.22 * sin(phase) * exp(-6 * t)
+        let kick = 0.24 * sin(t * 360 + 6 * (1 - exp(-50 * t))) * exp(-24 * t)
+        let chord = 0.08 * (sin(3 * phase) + sin(4 * phase)) * exp(-8 * t)
+        left.append(Float(bass + kick + chord))
+        right.append(Float(bass + kick + 0.6 * chord))
+      }
+    }
+    let song = PCM(rate: 44100, left: left, right: right)
+    let p = try await makeProject(dir, song)
+    let assets = try await model.split(song, source: p.primarySource) { _ in }
+    try #require(assets.map(\.track.kind) == [.drums, .bass, .other, .vocals])
+    try #require(
+      assets.allSatisfy {
+        $0.pcm.rate == song.rate && $0.pcm.left.count == left.count
+          && $0.pcm.right.count == right.count
+      })
+    checkReconstruction(song, assets)
+  }
+
+  @Test func complexSpectrum() throws {
+    let n = SegmentPipeline.length
+    let transform = try DemucsSpectrum()
+    let spectrum = try MLMultiArray(shape: [1, 4, 2048, 336], dataType: .float32)
+    let wave = try MLMultiArray(shape: [1, 2, NSNumber(value: n)], dataType: .float32)
+    wave.withUnsafeMutableBufferPointer(ofType: Float.self) { samples, _ in
+      samples.update(repeating: 0.125)
+    }
+    let block = (0..<n * 2).map { i -> Float in
+      let phase = Double(i % n) * .pi / 16
+      return Float(i < n ? cos(phase) : sin(phase))
+    }
+    try transform.encode(block, into: spectrum)
+    // A bin-centered sinusoid yields 4096 / (2 * 2 * sqrt(4096)).
+    for (c, value) in [16.0, 0, 0, -16].enumerated() {
+      let bin = spectrum[[0, NSNumber(value: c), 128, 10]].doubleValue
+      #expect(abs(bin - value) < 0.0001)
+    }
+    let result = try transform.decode(spectrum, adding: wave)
+    for c in 0..<2 {
+      let error = (2048..<n - 2048).map { abs(result[c][$0] - block[c * n + $0] - 0.125) }
+      #expect(error.max()! < 0.00001)
+    }
+  }
+
   @Test func downloadResumeAndReverify() async throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -118,7 +199,7 @@ extension StemTests {
     let assets = try fixtureSplit(song, p) { f in updates.withLock { $0.append(f) } }
     #expect(updates.withLock { $0.count >= 6 && $0.last == 1 })
     p.stems = assets.map(\.track)
-    #expect(p.stems.map(\.kind) == StemKind.allCases)
+    #expect(p.stems.map(\.kind) == SegmentPipeline.order)
     p.stems[1].gainDB = 3
     p.stems[1].octaveUpMonitor = true
     p.stems[2].isSoloed = true
@@ -253,7 +334,11 @@ extension StemTests {
       let start = ProcessInfo.processInfo.systemUptime
       let stems: [StemAsset]
       if let separator {
-        stems = try await separator.split(song, source: project.primarySource) { _ in }
+        var inference = 0.0
+        stems = try await separator.split(song, source: project.primarySource, progress: { _ in }) {
+          inference += $0
+        }
+        print("Trial prediction", inference)
       } else {
         stems = try fixtureSplit(song, project) { _ in }
       }
@@ -261,6 +346,7 @@ extension StemTests {
       var usage = rusage()
       try #require(getrusage(RUSAGE_SELF, &usage) == 0)
       memory.append(Double(usage.ru_maxrss) / 1_048_576)
+      if separator != nil { checkReconstruction(song, stems) }
       #expect(
         stems.count == 4
           && stems.allSatisfy { $0.pcm.left.count == song.left.count && $0.pcm.rate == song.rate })
