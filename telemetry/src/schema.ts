@@ -2,7 +2,8 @@ import { z } from "zod";
 
 export const installId = z.uuidv4().toLowerCase();
 
-const count = z.int().min(1).max(1_000_000);
+const maxOccurrences = 1_000;
+const count = z.int().min(1).max(maxOccurrences);
 const durationMs = z.int().min(0).max(86_400_000);
 const model = z.enum(["beat_this_small0", "basic_pitch", "htdemucs_v4_4stem", "btc", "roformer"]);
 
@@ -48,7 +49,10 @@ export const batch = z.strictObject({
   appVersion: z.string().regex(/^0\.\d{1,4}(?:\.\d{1,4})?$/),
   osVersion: z.string().regex(/^\d{1,2}\.\d{1,2}(?:\.\d{1,2})?$/),
   hardwareModel: z.string().regex(/^(?:Mac|MacBookAir|MacBookPro|Macmini|MacPro|iMac)\d{1,2},\d{1,2}$/),
-  events: boundedArray(event, 50).refine(events => events.length > 0),
+  events: boundedArray(event, 50).refine(events =>
+    events.length > 0 &&
+    events.reduce((sum, e) => sum + ("count" in e ? e.count : 1), 0) <= maxOccurrences
+  ),
 });
 
 export type Batch = z.infer<typeof batch>;

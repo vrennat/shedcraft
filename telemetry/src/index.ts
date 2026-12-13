@@ -125,6 +125,15 @@ export default {
 
   async scheduled(controller, env) {
     const cutoff = Math.floor(controller.scheduledTime / 1000) - retentionSeconds;
-    await env.DB.prepare("DELETE FROM batches WHERE received_at < ?1").bind(cutoff).run();
+    const chunkSize = 500;
+    const prune = env.DB.prepare(`
+      DELETE FROM batches WHERE rowid IN (
+        SELECT rowid FROM batches WHERE received_at < ?1 ORDER BY received_at LIMIT ?2
+      )
+    `).bind(cutoff, chunkSize);
+    // More than three full days of admissions per run, with bounded D1 work.
+    for (let chunk = 0; chunk < 20; chunk++) {
+      if ((await prune.run()).meta.changes < chunkSize) break;
+    }
   },
 } satisfies ExportedHandler<Env>;

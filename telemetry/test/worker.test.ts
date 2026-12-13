@@ -126,6 +126,15 @@ it.each([
   expect(await rows()).toHaveLength(0);
 });
 
+it("caps total occurrences including events without a count", async () => {
+  const counted = { name: "audio_overload", count: 999 };
+  const single = { name: "installed_models", models: [] };
+  expect((await post({ events: [counted, single] })).status).toBe(204);
+  expect((await post({ events: [counted, single, single] })).status).toBe(400);
+  expect((await post({ events: Array(50).fill({ ...counted, count: 1_000_000 }) })).status).toBe(400);
+  expect(await rows()).toHaveLength(1);
+});
+
 it("rejects malformed JSON and non-JSON media types", async () => {
   expect((await send("{")).status).toBe(400);
   expect((await send("{}", { "Content-Type": "text/plain" })).status).toBe(415);
@@ -237,6 +246,18 @@ it("cron removes only batches strictly older than 90 days", async () => {
   expect(await rows()).toHaveLength(2);
   await (await mf.getWorker()).scheduled({ scheduledTime, cron: "17 3 * * *" });
   expect(await rows()).toEqual([expect.objectContaining({ received_at: cutoff })]);
+});
+
+it("bounds cron work on a backlog and resumes on the next run", async () => {
+  await db.prepare(`
+    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM n WHERE i < 10001)
+    INSERT INTO batches SELECT ?1, 0, 1, '0.1', '15.1', 'Mac16,1', '[]' FROM n
+  `).bind(tag(id)).run();
+  const worker = await mf.getWorker();
+  await worker.scheduled({ scheduledTime: new Date(), cron: "17 3 * * *" });
+  expect(await rows()).toHaveLength(1);
+  await worker.scheduled({ scheduledTime: new Date(), cron: "17 3 * * *" });
+  expect(await rows()).toHaveLength(0);
 });
 
 it("requires a configured secret and the correct bearer token", async () => {
