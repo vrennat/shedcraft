@@ -21,7 +21,7 @@ or adding source files regenerate with XcodeGen 2.49 (`xcodegen generate`).
 ## Practice
 
 Open a local recording with Command-O. Click either waveform to move the tape
-anchor. Drag to create a loop, drag its edges to adjust it, or Shift-drag to scrub.
+anchor. Drag to create a loop of at least 50 ms, drag its edges to adjust it, or Shift-drag to scrub.
 Pinch the main waveform or use the zoom slider. Space plays or stops at the
 anchor. Shift-Space pauses in place. I and O set loop points, L toggles looping,
 and Backspace restarts with the selected count-in. B taps the tempo and adds
@@ -34,8 +34,11 @@ press a note or controller. Bindings persist across projects. They stay active
 during text entry. Keyboard shortcuts yield to the text editor.
 
 Command-S creates a new .shed package and enables autosave after three seconds
-of inactivity. Keep the source recording. Reopening checks its SHA-256 and
-decoded format. Save a Copy preserves a separate project after a conflict.
+of inactivity. Edits also create a recovery copy before the first save
+and between autosaves. After a crash, choose Recover on launch and save
+the recovered copy as a new project. Keep the source recording. If access
+is lost, select it again. Shedcraft checks its SHA-256 and decoded format.
+Save a Copy preserves a separate project after a conflict.
 Command-E exports to a **new** WAV or M4A path. The active trainer speed applies
 during playback. The click, count-in and reference tone are monitor-only.
 
@@ -53,9 +56,9 @@ the selected mix, including the bass octave and pitch locks.
 
 **Separate Stems** uses an optional HTDemucs download. Review the license
 sheet before downloading. A retry after a network interruption resumes at
-the last complete range. Cancel discards the partial download. The real Core
-ML archive still needs validation on a connected Mac. No weights ship in the
-app. Imported parts and the practice player work without a model.
+the last complete range. Cancel discards the partial download. See the
+[installed-model measurements](docs/m2-verification.md) for timing and
+memory use. No weights ship in the app. Imported parts and the practice player work without a model.
 
 | Shortcut | Action |
 |---|---|

@@ -1,11 +1,51 @@
 # M2 verification · 2026-12-13
 
 The unsigned arm64 Release app builds headlessly on macOS 27.2 with Swift
-6.4. No GUI or audio device was opened. Real inference is verified below. Hardware and reference comparisons remain
-open. Use the [M1 sandbox build flags](m1-verification.md) when dSYM or macro
+6.4. No GUI or audio device was opened. Real inference is verified
+below. Hardware and reference comparisons remain open. Use the [M1 sandbox build flags](m1-verification.md) when dSYM or macro
 sandbox creation is blocked.
 
-## Checks
+## M2 follow-up
+
+The unsigned Release app and the Release render-block inspection passed.
+SwiftPM Release passed with `-debug-info-format none` after the sandbox
+denied dSYM generation.
+The serial Swift run discovered 43 tests. **40 passed, two opt-in benchmarks
+skipped and one failed**. The drum-lock test passed its Signalsmith and Bungee
+checks, then AudioComponentFindNext returned no AUTimePitch component in the
+sandbox. The Apple case remains enabled for a desktop run. The real archive
+test ran. A missing archive skips only that test. The license gate passed.
+
+- `scripts/check-render.sh` rejected the original arm64 Player.o thunk
+  (Swift retain at 0x1a74, release at 0x1a98). The Release Objective-C++
+  source block has one direct call to shedRender and no indirect calls.
+- A counting stretcher in `scripts/test-dsp.sh` measured four pre-rolls
+  before and one after in a single 4,800-frame pull at 48 kHz, 200% speed,
+  four 50 ms wraps. The original 12-frame loop exceeded 4.85 peak with a
+  0.25 constant input during a sequence of short selections. Tests now
+  reject 2–2,399 frame examples at 48 kHz, limit the 2,400-frame splice
+  to 0.25001 and clip a −1.5 input at −1. The trainer retains its speed
+  and partial pass count across pause and resume.
+- A 10 ms Signalsmith hop replaces 20 ms. Before, +7 st on 440 Hz missed
+  by 1.82 and 1.54 cents at 25% and 50%. Both ±7 st are now within one
+  cent at 25%, 50% and 100% in this fixture. The four-voice CPU cost
+  increased from 3.584 ± 0.028% to 6.285 ± 0.101% of a core (n=5 each).
+  Right-only tuning and MIDI CC press/release tests also failed before
+  the changes and pass now.
+- Headless Session tests use a transport spy. They failed on seek undo
+  and missing snapshots for a loop and 12 rapid marker edits in both
+  untitled and saved sessions. They now reopen the snapshot before the
+  three-second autosave, check unsaved stem recovery after releasing
+  the editor without close, and verify cleanup and conflict handling.
+  A separate review prompted active-session locking, deferral during a
+  Finder open and a legacy no-edit round trip. The launch prompt and a
+  forced process crash have not been exercised interactively.
+- Injected failure of scoped bookmark creation caught the original empty
+  fallback options. Lost-source tests verify reselection, rejection of a
+  different recording and reopening after saving a replacement bookmark.
+  Live scoped access still requires a desktop test.
+
+## Earlier M2 checks
 
 - `scripts/test-offline.sh --already-restricted` observed EPERM on the
   loopback socket control. Swift Testing discovered 29 tests, 27 passed,
@@ -45,15 +85,15 @@ These are deterministic checks.
 
 | Speed | Signalsmith shift | Bungee shift | Maximum onset difference |
 |---|---:|---:|---:|
-|50%|−299.854 cents|−300.005 cents|0 frames|
-|100%|−300.042 cents|−299.999 cents|0 frames|
+|50%|−299.887 cents|−300.005 cents|0 frames|
+|100%|−299.984 cents|−299.999 cents|0 frames|
 
 The switch test checks the cursor after 120 consecutive 512-frame pulls,
 including changes of engine, source mix, a mute ramp and one wrap. The C++
 probe measures process clock per rendered second, 938 × 512 stereo frames per
 trial at 48 kHz, 50% speed, −3 st on three parts, drums locked, one EQ band.
-The final offline run measured **3.584 ± 0.028%** of one core for
-Signalsmith and **1.770 ± 0.016%** for Bungee, n=5 per engine, mean ±
+The follow-up run measured **6.285 ± 0.101%** of one core for
+Signalsmith and **1.739 ± 0.007%** for Bungee, n=5 per engine, mean ±
 sample SD. The scalar new/delete control counted one of each before the
 probe. It counted zero of either during the instrumented pulls, including
 50 additional switch and seek iterations. This does not cover malloc,
