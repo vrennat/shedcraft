@@ -33,6 +33,8 @@ import UniformTypeIdentifiers
     file.addItem(withTitle: "Open…", action: #selector(openFile), keyEquivalent: "o").target = self
     file.addItem(withTitle: "Save Project…", action: #selector(saveFile), keyEquivalent: "s")
       .target = self
+    file.addItem(withTitle: "Save a Copy…", action: #selector(copyProject), keyEquivalent: "S")
+      .target = self
     file.addItem(withTitle: "Export Audio…", action: #selector(exportFile), keyEquivalent: "e")
       .target = self
     let edit = menu("Edit")
@@ -52,10 +54,11 @@ import UniformTypeIdentifiers
   }
   @objc func settings() { preferences.open() }
   @objc func openFile() { document.choose() }
+  @objc func copyProject() { document.session?.save(copy: true) }
   @objc func saveFile() { document.session?.save() }
   @objc func exportFile() { document.exportSheet() }
-  @objc func undoEdit() { document.session?.undo.undo() }
-  @objc func redoEdit() { document.session?.undo.redo() }
+  @objc func undoEdit() { if !document.loading { document.session?.undo.undo() } }
+  @objc func redoEdit() { if !document.loading { document.session?.undo.redo() } }
   func application(_ sender: NSApplication, open urls: [URL]) {
     if let url = urls.first { document.load(url) }
   }
@@ -114,7 +117,7 @@ final class PracticeWindow: NSWindow {
       }.frame(maxWidth: .infinity, maxHeight: .infinity))
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    guard session?.confirmClose() ?? true else { return false }
+    guard !loading, session?.confirmClose() ?? true else { return false }
     session?.close()
     session = nil
     return true
@@ -129,17 +132,20 @@ final class PracticeWindow: NSWindow {
   func load(_ url: URL) {
     guard !loading, session?.confirmClose() ?? true else { return }
     loading = true
+    session?.suspended = true
     window.title = "Opening \(url.lastPathComponent)…"
     window.ignoresMouseEvents = true
     window.session = nil
     Task {
       defer {
         loading = false
+        session?.suspended = false
         window.ignoresMouseEvents = false
         window.session = session
       }
       do {
-        let track = try await Task.detached(priority: .userInitiated) { try Track.open(url) }.value
+        let track = try await Task.detached(priority: .userInitiated) { try await Track.open(url) }
+          .value
         let editor = try Session(track, url: url)
         session?.close()
         session = editor

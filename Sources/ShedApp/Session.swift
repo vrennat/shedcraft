@@ -45,6 +45,7 @@ enum Action: String, CaseIterable {
   var count = 0
   var zoom = 4.0
   var loopName = ""
+  var suspended = false
   var learning: Action?
   var message = ""
   var tempo = TapTempo()
@@ -60,7 +61,7 @@ enum Action: String, CaseIterable {
     self.track = track
     player = try Player(track)
     p = track.project
-    saved = track.project
+    saved = track.diskState ?? track.project
     frame = track.project.anchor
     speed = track.project.speedRatio
     if url.pathExtension.lowercased() == "shed" { location = url }
@@ -85,6 +86,7 @@ enum Action: String, CaseIterable {
     undo.removeAllActions()
   }
   func receive(_ pedal: Pedal) {
+    guard !suspended else { return }
     let key = "pedal." + pedal.key
     if let learning {
       UserDefaults.standard.set(learning.rawValue, forKey: key)
@@ -103,6 +105,7 @@ enum Action: String, CaseIterable {
     Binding(get: { self.p[keyPath: key] }, set: { value in self.edit { $0[keyPath: key] = value } })
   }
   func edit(_ change: (inout Project) -> Void) {
+    guard !suspended else { return }
     let old = p
     var next = p
     change(&next)
@@ -120,8 +123,9 @@ enum Action: String, CaseIterable {
       }
     }
   }
-  @discardableResult func save() -> Bool {
-    var url = location
+  @discardableResult func save(copy: Bool = false) -> Bool {
+    guard !suspended else { return false }
+    var url = copy ? nil : location
     if url == nil {
       let panel = NSSavePanel()
       panel.nameFieldStringValue =
@@ -134,7 +138,8 @@ enum Action: String, CaseIterable {
     }
     guard let url else { return false }
     do {
-      try PackageStore.save(p, to: url, replacing: location == nil ? nil : saved)
+      try PackageStore.save(p, to: url, replacing: copy || location == nil ? nil : saved)
+      autosave?.cancel()
       saved = p
       location = url
       message = "Saved \(url.lastPathComponent)"
@@ -146,13 +151,19 @@ enum Action: String, CaseIterable {
   }
   func confirmClose() -> Bool {
     if !dirty { return true }
-    if location != nil { return save() }
+    if location != nil && save() { return true }
     let alert = NSAlert()
     alert.messageText = "Save this practice project?"
     alert.informativeText = "Keep your loops, markers and playback settings in a .shed file."
-    for title in ["Save…", "Discard", "Cancel"] { alert.addButton(withTitle: title) }
+    if location != nil {
+      alert.informativeText =
+        "The original could not be updated. Keep your edits in a new project or discard them."
+    }
+    for title in [location == nil ? "Save…" : "Save a Copy…", "Discard", "Cancel"] {
+      alert.addButton(withTitle: title)
+    }
     switch alert.runModal() {
-    case .alertFirstButtonReturn: return save()
+    case .alertFirstButtonReturn: return save(copy: location != nil)
     case .alertSecondButtonReturn: return true
     default: return false
     }

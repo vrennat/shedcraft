@@ -17,7 +17,7 @@ func temporary() throws -> URL {
   try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
   return url
 }
-@Test func roundTrip() throws {
+@Test func roundTrip() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let file = dir.appendingPathComponent("music.wav")
@@ -26,7 +26,7 @@ func temporary() throws -> URL {
   let before = try Track.digest(file)
   let mtime = try file.resourceValues(forKeys: [.contentModificationDateKey])
     .contentModificationDate
-  var p = try Track.open(file).project
+  var p = try await Track.open(file).project
   p.markers.append(Marker(.section, "Intro", 124))
   p.savedLoops.append(SavedLoop("Bar", 100, 3000))
   try PackageStore.save(p, to: root)
@@ -36,7 +36,7 @@ func temporary() throws -> URL {
   p.eq[2] = 8
   try PackageStore.save(p, to: root, replacing: original)
   #expect(throws: Error.self) { try PackageStore.save(original, to: root, replacing: original) }
-  let loaded = try Track.open(root)
+  let loaded = try await Track.open(root)
   #expect(loaded.project == p)
   #expect(loaded.project.markers.first?.sourceFrame == 124)
   #expect(try Track.digest(file) == before)
@@ -52,10 +52,10 @@ func temporary() throws -> URL {
   #expect(result == 120)
 }
 
-func makeProject(_ dir: URL, _ pcm: PCM) throws -> Project {
+func makeProject(_ dir: URL, _ pcm: PCM) async throws -> Project {
   let file = dir.appendingPathComponent("test.wav")
   try pcm.write(file)
-  return try Track.open(file).project
+  return try await Track.open(file).project
 }
 func frequency(_ samples: [Float]) -> Double {
   let crossings = (12000..<(samples.count - 12000)).filter {
@@ -64,11 +64,11 @@ func frequency(_ samples: [Float]) -> Double {
   guard crossings.count > 1 else { return 0 }
   return 48000 * Double(crossings.count - 1) / Double(crossings.last! - crossings.first!)
 }
-@Test func pitchAndDuration() throws {
+@Test func pitchAndDuration() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let pcm = fixture(2)
-  var p = try makeProject(dir, pcm)
+  var p = try await makeProject(dir, pcm)
   for speed in [0.25, 0.5, 1.5] {
     p.speedRatio = speed
     let result = try Bounce.render(pcm, p, loop: false)
@@ -83,23 +83,23 @@ func frequency(_ samples: [Float]) -> Double {
     #expect(abs(error) <= 1)
   }
 }
-@Test func tuningAndSnap() throws {
+@Test func tuningAndSnap() async throws {
   for detune in [-35.0, -12, 15, 42] {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }
     let pcm = fixture(2, detune)
-    var p = try makeProject(dir, pcm)
+    var p = try await makeProject(dir, pcm)
     #expect(abs(p.primarySource.detectedTuningCents - detune) < 5)
     p.snap = true
     let actual = frequency(try Bounce.render(pcm, p, loop: false).left)
     #expect(abs(1200 * log2(actual / 440)) < 5)
   }
 }
-@Test func loopExport() throws {
+@Test func loopExport() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let pcm = fixture(11)
-  var p = try makeProject(dir, pcm)
+  var p = try await makeProject(dir, pcm)
   p.a = 24000
   p.b = 504000
   p.speedRatio = 0.5
@@ -108,16 +108,16 @@ func frequency(_ samples: [Float]) -> Double {
   {
     let url = dir.appendingPathComponent("test-out." + ext)
     try result.write(url)
-    let decoded = try PCM.read(url)
+    let decoded = try await PCM.decode(url)
     #expect(abs(Double(decoded.left.count) / decoded.rate - 20) < 0.05)
     #expect(decoded.left.contains { abs($0) > 0.1 })
   }
 }
-@Test func matrixAndEQ() throws {
+@Test func matrixAndEQ() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let pcm = fixture()
-  var p = try makeProject(dir, pcm)
+  var p = try await makeProject(dir, pcm)
   p.mode = .side
   let side = try Bounce.render(pcm, p, loop: false)
   #expect(side.left.allSatisfy { abs($0) < 0.0001 })
@@ -155,7 +155,7 @@ func frequency(_ samples: [Float]) -> Double {
   #expect(render(4571).speed == 1.05)
   #expect(render(1).speed == 1.08)
 }
-@Test func repeatedSeek() throws {
+@Test func repeatedSeek() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let wav = dir.appendingPathComponent("music.wav")
@@ -172,7 +172,7 @@ func frequency(_ samples: [Float]) -> Double {
     urls.append(mp3)
   }
   for url in urls {
-    let pcm = try PCM.read(url)
+    let pcm = try await PCM.decode(url)
     let g = try #require(shedCreate(pcm.rate, pcm.left, pcm.right, Int64(pcm.left.count)))
     defer { shedDestroy(g) }
     var s = ShedSettings()
@@ -215,4 +215,91 @@ func frequency(_ samples: [Float]) -> Double {
   subject.rotate()
   #expect(subject.installation != id)
   #expect(!stub.enabled)
+}
+
+@Test func wrapDoesNotLeakFollowingAudio() throws {
+  var x = [Float](repeating: -0.75, count: 4800)
+  for i in 0..<2400 { x[i] = Float(i) / 48000 }
+  let g = try #require(shedCreate(48000, x, x, 4800))
+  defer { shedDestroy(g) }
+  var s = ShedSettings()
+  s.speed = 1
+  s.bpm = 120
+  s.loop = true
+  s.b = 2400
+  #expect(shedSend(g, s, 0, 1))
+  var l = [Float](repeating: 0, count: 3000)
+  var r = l
+  shedRender(g, &l, &r, 3000)
+  let step = (2400..<2641).map { abs(l[$0] - l[$0 - 1]) }.max()!
+  #expect(step < 0.001)
+}
+
+@Test func rejectUnownedPackageAndSymlinks() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let p = try await makeProject(dir, fixture())
+  let fm = FileManager.default
+  let root = dir.appendingPathComponent("Existing.shed")
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  #expect(throws: Error.self) { try PackageStore.save(p, to: root) }
+  let own = dir.appendingPathComponent("Own.shed")
+  try PackageStore.save(p, to: own)
+  let cache = own.appendingPathComponent("cache")
+  try fm.removeItem(at: cache)
+  try fm.createSymbolicLink(at: cache, withDestinationURL: dir)
+  #expect(throws: Error.self) { try PackageStore.save(p, to: own, replacing: p) }
+  var bad = p
+  bad.eq = []
+  #expect(throws: Error.self) { try bad.validate() }
+  let file = dir.appendingPathComponent("test.wav")
+  let before = try Track.digest(file)
+  let alias = dir.appendingPathComponent("alias.wav")
+  try fm.createSymbolicLink(at: alias, withDestinationURL: file)
+  #expect(throws: Error.self) { try fixture(0.5).write(alias) }
+  #expect(try Track.digest(file) == before)
+}
+
+@Test func countInAndReference() throws {
+  let silence = [Float](repeating: 0, count: 48000)
+  let g = try #require(shedCreate(48000, silence, silence, 48000))
+  defer { shedDestroy(g) }
+  var s = ShedSettings()
+  s.speed = 1
+  s.bpm = 120
+  s.countIn = 2
+  var l = silence
+  var r = silence
+  #expect(shedSend(g, s, 1200, 1))
+  shedRender(g, &l, &r, 48000)
+  var status = ShedStatus()
+  #expect(shedPoll(g, &status))
+  #expect(status.frame == 1200 && status.count == 0)
+  #expect(abs(l[12]) > 0.1 && abs(l[24012]) > 0.1 && l[12000] == 0)
+  s.tone = true
+  #expect(shedSend(g, s, 1200, 0))
+  shedRender(g, &l, &r, 48000)
+  #expect(abs(frequency(l) - 440) < 0.1)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_TEST_FLAC"] != nil))
+func openFiveMinutes() async throws {
+  let url = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHED_TEST_FLAC"]!)
+  var times = [Double]()
+  for _ in 0..<5 {
+    let begin = ProcessInfo.processInfo.systemUptime
+    let track = try await Track.open(url)
+    let pcm = track.pcm
+    #expect(abs(Double(pcm.left.count) / pcm.rate - 300) < 0.05)
+    let g = try #require(shedCreate(pcm.rate, pcm.left, pcm.right, Int64(pcm.left.count)))
+    defer { shedDestroy(g) }
+    #expect(shedSend(g, track.project.settings(), 0, 1))
+    var l = [Float](repeating: 0, count: 512)
+    var r = l
+    shedRender(g, &l, &r, 512)
+    times.append(1000 * (ProcessInfo.processInfo.systemUptime - begin))
+  }
+  let mean = times.reduce(0, +) / 5
+  let sd = sqrt(times.map { pow($0 - mean, 2) }.reduce(0, +) / 4)
+  print("FLAC to first offline block, n=5, \(mean) ± \(sd) ms")
 }

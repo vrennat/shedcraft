@@ -76,3 +76,60 @@ public struct PCM: Sendable {
     }
   }
 }
+
+extension PCM {
+  public static func decode(_ url: URL) async throws -> PCM {
+    guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+    if !["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) {
+      do { return try read(url) } catch {
+        guard ["mp3", "m4a", "flac"].contains(url.pathExtension.lowercased()) else { throw error }
+      }
+    }
+    let asset = AVURLAsset(
+      url: url,
+      options: [AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue]
+    )
+    guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    let reader = try AVAssetReader(asset: asset)
+    let output = AVAssetReaderTrackOutput(
+      track: track,
+      outputSettings: [
+        AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMIsFloatKey: true,
+        AVLinearPCMBitDepthKey: 32, AVLinearPCMIsNonInterleaved: false,
+        AVLinearPCMIsBigEndianKey: false,
+      ])
+    guard reader.canAdd(output) else { throw CocoaError(.featureUnsupported) }
+    reader.add(output)
+    guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadCorruptFile) }
+    var left = [Float]()
+    var right = [Float]()
+    var rate: Double?
+    while let sample = output.copyNextSampleBuffer() {
+      guard let description = sample.formatDescription,
+        let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
+        let block = sample.dataBuffer, asbd.mChannelsPerFrame > 0,
+        rate == nil || rate == asbd.mSampleRate
+      else { throw CocoaError(.fileReadCorruptFile) }
+      rate = asbd.mSampleRate
+      let channels = Int(asbd.mChannelsPerFrame)
+      let size = CMBlockBufferGetDataLength(block)
+      guard size > 0, size % (4 * channels) == 0 else { throw CocoaError(.fileReadCorruptFile) }
+      var values = [Float](repeating: 0, count: size / 4)
+      let status = values.withUnsafeMutableBytes {
+        CMBlockBufferCopyDataBytes(
+          block, atOffset: 0, dataLength: size, destination: $0.baseAddress!)
+      }
+      guard status == noErr else { throw CocoaError(.fileReadCorruptFile) }
+      for i in stride(from: 0, to: values.count, by: channels) {
+        left.append(values[i])
+        right.append(values[i + min(1, channels - 1)])
+      }
+    }
+    guard reader.status == .completed, let rate, !left.isEmpty else {
+      throw reader.error ?? CocoaError(.fileReadCorruptFile)
+    }
+    return PCM(rate: rate, left: left, right: right)
+  }
+}

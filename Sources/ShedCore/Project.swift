@@ -25,7 +25,7 @@ public struct AudioSourceRef: Codable, Equatable, Sendable {
     frameCount = frames
     detectedTuningCents = tuning
   }
-  public func withSource<T>(_ body: (URL) throws -> T) throws -> T {
+  public func withSource<T>(_ body: (URL, Bool) async throws -> T) async throws -> T {
     var stale = false
     let url = try URL(
       resolvingBookmarkData: bookmark,
@@ -35,7 +35,7 @@ public struct AudioSourceRef: Codable, Equatable, Sendable {
     guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
     let accessed = url.startAccessingSecurityScopedResource()
     defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-    return try body(url)
+    return try await body(url, stale)
   }
 }
 

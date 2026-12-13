@@ -18,7 +18,7 @@ func render(_ source: PCM, speed: Double, apple: Bool) throws -> (PCM, Double) {
   return (PCM(rate: source.rate, left: l, right: r), cpu)
 }
 
-func run() throws {
+func run() async throws {
   let single = CommandLine.arguments.contains("--signalsmith-only")
   let args = CommandLine.arguments.filter { $0 != "--signalsmith-only" }
   guard args.count >= 3 else {
@@ -40,7 +40,7 @@ func run() throws {
       }
       source = PCM(rate: 48000, left: samples, right: samples)
     } else {
-      source = try PCM.read(URL(fileURLWithPath: path))
+      source = try await PCM.decode(URL(fileURLWithPath: path))
     }
     for percent in [25, 50, 70] {
       let id = "\(index+1)-\(percent)"
@@ -73,7 +73,7 @@ func run() throws {
     to: dir.appendingPathComponent("reveal.txt"), atomically: true, encoding: .utf8)
   print(stats)
 }
-do { try run() } catch {
+do { try await run() } catch {
   print(error)
   exit(1)
 }
