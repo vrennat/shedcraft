@@ -47,7 +47,87 @@ struct Biquad {
     return float(o);
   }
 };
+struct Stereo {
+  std::vector<float> l, r;
+  Stereo(const float *left, const float *right, int64_t n)
+      : l(left, left + n), r(right, right + n) {}
+};
+struct Voice {
+  std::shared_ptr<const Stereo> audio;
+  std::unique_ptr<shed::TimeStretcher> engine;
+  double pitch = 0;
+  float gain = 0, target = 0, step = 0;
+  int remaining = 0;
+  int64_t offset = 0;
+
+  void configure(double speed, ShedVoice v, int ramp) {
+    if (v.pitch != pitch || v.offset != offset)
+      engine->reset();
+    pitch = v.pitch;
+    offset = v.offset;
+    engine->setSpeedAndPitch(speed, pitch, false);
+    if (!ramp) {
+      target = gain = v.gain;
+      remaining = 0;
+    } else if (target != v.gain) {
+      remaining = ramp;
+      target = v.gain;
+      step = (target - gain) / ramp;
+    }
+  }
+};
+
+// The producer owns all storage. A bank crosses the command queue once and
+// stays live until the callback releases it after the last crossfade sample.
+struct Bank {
+  std::atomic<bool> retired{false};
+  Voice voices[4];
+  int mask = 0, kind = 0;
+  void reset() {
+    for (auto &v : voices)
+      if (v.engine)
+        v.engine->reset();
+  }
+  void configure(const ShedSettings &s, double speed, int ramp) {
+    for (int i = 0; i < 4; ++i)
+      if (voices[i].engine)
+        voices[i].configure(speed, mask ? s.voices[i] : ShedVoice{s.pitch, 1, 0}, ramp);
+  }
+  bool mix(double pos, double speed, int64_t begin, int64_t end,
+           float *l, float *r, int n) {
+    std::fill_n(l, n, 0);
+    std::fill_n(r, n, 0);
+    float a[512], b[512];
+    float *out[] = {a, b};
+    for (auto &v : voices) {
+      if (!v.engine)
+        continue;
+      auto &pcm = *v.audio;
+      shed::Source src{{pcm.l.data(), pcm.r.data()},
+                       std::min<int64_t>(end - v.offset, pcm.l.size()),
+                       std::max<int64_t>(0, begin - v.offset)};
+      if (!mask && speed == 1 && v.pitch == 0) {
+        std::copy_n(pcm.l.data() + int64_t(pos), n, l);
+        std::copy_n(pcm.r.data() + int64_t(pos), n, r);
+        return true;
+      }
+      if (!v.engine->process(src, pos - v.offset, out, n))
+        return false;
+      for (int i = 0; i < n; ++i) {
+        if (v.remaining) {
+          v.gain += v.step;
+          if (!--v.remaining)
+            v.gain = v.target;
+        }
+        l[i] += a[i] * v.gain;
+        r[i] += b[i] * v.gain;
+      }
+    }
+    return true;
+  }
+};
 struct Command {
+  Bank *bank;
   ShedSettings settings;
   int64_t frame;
   int playing;
@@ -57,10 +137,10 @@ struct Command {
 
 struct AudioTransportGraph {
   double rate;
-  std::vector<float> left, right, tailL, tailR, historyL, historyR;
+  std::vector<float> tailL, tailR, historyL, historyR;
   int historyIndex = 0;
-  shed::Source source;
-  std::unique_ptr<shed::TimeStretcher> engine = shed::signalsmithEngine();
+  int64_t length;
+  std::atomic<bool> failed{false};
   Queue<Command> commands;
   Queue<ShedStatus> statuses;
   Command config{};
@@ -72,8 +152,7 @@ struct AudioTransportGraph {
   bool playing = false;
   uint64_t wraps = 0;
   AudioTransportGraph(double sr, const float *l, const float *r, int64_t n)
-      : rate(sr), left(l, l + n), right(r, r + n),
-        source{{left.data(), right.data()}, n} {
+      : rate(sr), length(n), master(std::make_shared<Stereo>(l, r, n)) {
     fadeSize = int(std::round(rate * .005));
     tailL.resize(fadeSize);
     tailR.resize(fadeSize);
@@ -81,21 +160,69 @@ struct AudioTransportGraph {
     historyR.resize(fadeSize);
     config.settings.bpm = 120;
     config.settings.speed = 1;
-    engine->prepare(rate, 2, std::max(512, fadeSize));
+  }
+  // Producer-only state. Reclaim retired banks and build replacements here,
+  // never on the render thread.
+  std::shared_ptr<Stereo> master, stems[4];
+  std::vector<std::unique_ptr<Bank>> banks;
+  Bank *submitted = nullptr;
+  bool modified = false;
+  bool submit(Command cmd) {
+    const auto &s = cmd.settings;
+    std::erase_if(banks, [](auto &p) { return p->retired.load(std::memory_order_acquire); });
+    if (!submitted || modified || submitted->mask != s.mask || submitted->kind != s.engine) {
+      auto next = std::make_unique<Bank>();
+      next->mask = s.mask;
+      next->kind = s.engine;
+      for (int i = 0; i < 4; ++i) {
+        if (!((s.mask ? s.mask : 1) & (1 << i)))
+          continue;
+        auto &v = next->voices[i];
+        v.audio = s.mask ? stems[i] : master;
+        v.engine = shed::makeEngine(s.engine);
+        if (!v.audio || !v.engine || !v.engine->prepare(rate, 2, 512))
+          return false;
+      }
+      cmd.bank = next.get();
+      banks.push_back(std::move(next));
+      if (!commands.push(cmd)) {
+        banks.pop_back();
+        return false;
+      }
+      submitted = cmd.bank;
+      modified = false;
+      return true;
+    }
+    return commands.push(cmd);
+  }
+
+  Bank *current = nullptr, *previous = nullptr;
+  int blend = 0;
+  void releasePrevious() {
+    if (previous)
+      previous->retired.store(true, std::memory_order_release);
+    previous = nullptr;
+    blend = 0;
   }
   void voice(float *l, float *r, int n) {
-    if (speed == 1 && config.settings.pitch == 0) {
-      for (int i = 0; i < n; i++) {
-        auto k = std::min(frame + i, source.length - 1);
-        l[i] = left[k];
-        r[i] = right[k];
+    const auto &s = config.settings;
+    auto mix = [&](Bank *bank, float *a, float *b, int count) {
+      if (!bank->mix(frame + fraction, speed, s.loop ? s.a : 0,
+                     s.loop ? s.b : length, a, b, count))
+        failed.store(true, std::memory_order_relaxed);
+    };
+    mix(current, l, r, n);
+    if (previous) {
+      float a[512], b[512];
+      int count = std::min(blend, n);
+      mix(previous, a, b, count);
+      for (int i = 0; i < count; ++i) {
+        float x = float(fadeSize - blend--) / (fadeSize - 1);
+        l[i] = a[i] + x * (l[i] - a[i]);
+        r[i] = b[i] + x * (r[i] - b[i]);
       }
-    } else {
-      float *out[] = {l, r};
-      auto bounded = source;
-      if (config.settings.loop)
-        bounded.length = config.settings.b;
-      engine->process(bounded, frame + fraction, out, n);
+      if (!blend)
+        releasePrevious();
     }
   }
   // Mirror the last five milliseconds of rendered audio at the splice. Never
@@ -111,7 +238,8 @@ struct AudioTransportGraph {
       }
       fade = fadeSize;
     }
-    engine->reset();
+    releasePrevious();
+    if (current) current->reset();
   }
   void apply(Command cmd) {
     const auto &s = cmd.settings;
@@ -127,7 +255,7 @@ struct AudioTransportGraph {
     if (changed || restart || (old.passes && !s.passes))
       speed = s.speed;
     if (cmd.frame >= 0) {
-      frame = std::min(cmd.frame, source.length - 1);
+      frame = std::min(cmd.frame, length - 1);
       fraction = 0;
     }
     if (s.loop && (frame < s.a || frame >= s.b)) {
@@ -139,7 +267,23 @@ struct AudioTransportGraph {
       beatLength = rate * 60 / s.bpm / speed;
       countdown = restart ? std::round(beatLength * s.countIn) : 0;
     }
-    engine->setSpeedAndPitch(speed, s.pitch, false);
+    if (cmd.bank) {
+      releasePrevious();
+      previous = current;
+      current = cmd.bank;
+      if (previous && playing && !restart && countdown <= 0)
+        blend = fadeSize;
+      else
+        releasePrevious();
+    } else if (s.mask) {
+      for (int i = 0; i < 4; ++i)
+        if (s.voices[i].pitch != old.voices[i].pitch ||
+            s.voices[i].offset != old.voices[i].offset) {
+          transition();
+          break;
+        }
+    }
+    current->configure(s, speed, cmd.bank || !playing || restart ? 0 : int(rate * .01));
     config = cmd;
   }
   float click(double t) {
@@ -155,7 +299,7 @@ struct AudioTransportGraph {
     while (remaining > 0) {
       int n = std::min(remaining, 512);
       bool active = playing && countdown <= 0;
-      auto end = s.loop ? s.b : source.length;
+      auto end = s.loop ? s.b : length;
       if (active) {
         n = std::min<double>(
             n, std::max(1., ceil((end - frame - fraction) / speed - 1e-9)));
@@ -233,13 +377,14 @@ struct AudioTransportGraph {
               passes = 0;
               if (speed < s.target)
                 speed = std::min(s.target, speed + s.step);
-              engine->setSpeedAndPitch(speed, s.pitch, false);
+              current->configure(s, speed, int(rate * .01));
             }
           } else {
             playing = false;
             frame = 0;
             fraction = 0;
-            engine->reset();
+            releasePrevious();
+            current->reset();
           }
         }
       }
@@ -259,19 +404,33 @@ AudioTransportGraph *shedCreate(double rate, const float *l, const float *r,
     return nullptr;
   return new AudioTransportGraph(rate, l, r, frames);
 }
+bool shedStage(AudioTransportGraph *g, int slot, const float *l, const float *r, int64_t n) {
+  if (slot < 0 || slot >= 4 || n != g->length || !l || !r)
+    return false;
+  g->stems[slot] = std::make_shared<Stereo>(l, r, n);
+  g->modified = true;
+  return true;
+}
+bool shedFailed(AudioTransportGraph *g) { return g->failed.exchange(false); }
 void shedDestroy(AudioTransportGraph *g) { delete g; }
 bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
               int playing) {
   if (!(s.speed >= .25 && s.speed <= 2 && s.bpm >= 20 && s.bpm <= 400 &&
         fabs(s.pitch) <= 12.51))
     return false;
-  if (s.loop && (s.a < 0 || s.b > g->source.length || s.b <= s.a))
+  if (s.loop && (s.a < 0 || s.b > g->length || s.b <= s.a))
     return false;
-  Command c{s, frame, playing, {}};
+  if (s.mask < 0 || s.mask > 15)
+    return false;
+  for (auto &v : s.voices)
+    if (!(fabs(v.pitch) <= 24.51 && v.gain >= 0 && v.gain <= 4 &&
+          v.offset >= -g->length && v.offset <= g->length))
+      return false;
+  Command c{nullptr, s, frame, playing, {}};
   constexpr double hz[] = {80, 250, 1000, 4000, 12000};
   for (int i = 0; i < 5; i++)
     c.eq[i] = Coefficients::peak(hz[i], s.eq[i], g->rate);
-  return g->commands.push(c);
+  return g->submit(c);
 }
 bool shedPoll(AudioTransportGraph *g, ShedStatus *status) {
   return g->statuses.pop(*status);

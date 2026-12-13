@@ -5,6 +5,23 @@ import ShedDSP
 extension Project {
   func settings(tone: Bool = false) -> ShedSettings {
     var s = ShedSettings()
+    switch engine {
+    case .signalsmith: s.engine = Int32(ShedSignalsmith)
+    case .apple: s.engine = Int32(ShedApple)
+    case .bungee: s.engine = Int32(ShedBungee)
+    }
+    let solo = stems.contains(where: \.isSoloed)
+    var voices = Array(repeating: ShedVoice(), count: 4)
+    for stem in stems {
+      let i = stem.kind.slot
+      s.mask |= 1 << i
+      voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
+      voices[i].offset = stem.alignmentOffsetFrames
+      if !stem.isMuted && (!solo || stem.isSoloed) {
+        voices[i].gain = Float(pow(10, stem.gainDB / 20))
+      }
+    }
+    s.voices = (voices[0], voices[1], voices[2], voices[3])
     s.speed = speedRatio
     s.pitch = pitch
     s.bpm = bpm
@@ -42,7 +59,22 @@ public struct Position: Sendable {
   public let frame: Int64, playing: Bool, speed: Double, count: Int
 }
 
+public typealias StemAudio = [UUID: PCM]
+
+private func stage(_ graph: OpaquePointer, _ project: Project, _ audio: StemAudio,
+                   _ loaded: inout [StemKind: UUID]) -> Bool {
+  for stem in project.stems where loaded[stem.kind] != stem.id {
+    guard let pcm = audio[stem.id], pcm.rate == project.primarySource.sampleRate,
+      shedStage(graph, Int32(stem.kind.slot), pcm.left, pcm.right, Int64(pcm.left.count))
+    else { return false }
+    loaded[stem.kind] = stem.id
+  }
+  return true
+}
+
 public final class Player {
+  private var loaded = [StemKind: UUID]()
+  public var renderFailed: Bool { shedFailed(graph) }
   private let graph: OpaquePointer
   private let engine = AVAudioEngine()
   private let node: AVAudioSourceNode
@@ -63,8 +95,8 @@ public final class Player {
     engine.detach(node)
     shedDestroy(graph)
   }
-  public func send(_ p: Project, tone: Bool, frame: Int64 = -1, playing: Int32 = -1) -> Bool {
-    shedSend(graph, p.settings(tone: tone), frame, playing)
+  public func send(_ p: Project, audio: StemAudio = [:], tone: Bool, frame: Int64 = -1, playing: Int32 = -1) -> Bool {
+    stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
   }
   public func poll() -> Position? {
     var s = ShedStatus()
@@ -75,20 +107,22 @@ public final class Player {
 }
 
 public enum Bounce {
-  public static func render(_ pcm: PCM, _ project: Project, loop: Bool) throws -> PCM {
+  public static func render(_ pcm: PCM, _ project: Project, loop: Bool, audio: StemAudio = [:]) throws -> PCM {
     try project.validate()
     let a = loop ? Int(project.a) : 0
     let b = loop ? Int(project.b) : pcm.left.count
-    guard b <= pcm.left.count,
+    guard b <= pcm.left.count, pcm.rate == project.primarySource.sampleRate, pcm.left.count == project.primarySource.frameCount,
       let graph = shedCreate(
-        pcm.rate, Array(pcm.left[a..<b]), Array(pcm.right[a..<b]), Int64(b - a))
+        pcm.rate, pcm.left, pcm.right, Int64(pcm.left.count))
     else { throw CocoaError(.fileReadCorruptFile) }
     defer { shedDestroy(graph) }
     var settings = project.settings()
-    settings.loop = false
+    var loaded = [StemKind: UUID]()
+    guard stage(graph, project, audio, &loaded) else { throw CocoaError(.fileReadCorruptFile) }
+    settings.loop = loop
     settings.click = false
     settings.countIn = 0
-    guard shedSend(graph, settings, 0, 1) else { throw CocoaError(.featureUnsupported) }
+    guard shedSend(graph, settings, Int64(a), 1) else { throw CocoaError(.featureUnsupported) }
     let count = Int((Double(b - a) / settings.speed).rounded())
     var left = Array(repeating: Float(0), count: count)
     var right = left
@@ -99,6 +133,7 @@ public enum Bounce {
         }
       }
     }
+    guard !shedFailed(graph) else { throw CocoaError(.featureUnsupported) }
     return PCM(rate: pcm.rate, left: left, right: right)
   }
 }

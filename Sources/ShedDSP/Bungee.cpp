@@ -9,8 +9,8 @@
 #endif
 
 namespace shed {
-// Resample on input so that all voices have the same synthesis hop,
-// including a bass audition an octave above the transposed key.
+// Use output resampling for stable pitch at slow speeds. Each grain carries
+// its own exact source position. Drain the variable-size output across pulls.
 class Granular final : public TimeStretcher {
   using Stretch = Bungee::Stretcher<Bungee::Basic>;
   std::unique_ptr<Stretch> dsp;
@@ -40,10 +40,9 @@ class Granular final : public TimeStretcher {
 public:
   bool prepare(double rate, int channels, int) override {
     dsp = std::make_unique<Stretch>(Bungee::SampleRates{int(rate), int(rate)}, channels);
-    // Leave room for fine tuning above two octaves and interpolation padding.
-    stride = dsp->maxInputFrameCount() * 11 / 10 + 16;
+    stride = dsp->maxInputFrameCount();
     input.resize(channels * stride);
-    request.resampleMode = resampleMode_autoIn;
+    request.resampleMode = resampleMode_autoOut;
     return true;
   }
   void setSpeedAndPitch(double speed, double pitch, bool) override {

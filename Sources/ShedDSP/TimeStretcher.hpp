@@ -5,20 +5,20 @@
 namespace shed {
 struct Source {
   const float *channels[2];
-  int64_t length;
+  int64_t length, begin = 0;
   struct Channel {
     const float *data;
-    int64_t first, length;
+    int64_t first, length, begin;
     float operator[](int i) const {
       auto index = first + i;
-      return index >= 0 && index < length ? data[index] : 0;
+      return index >= begin && index < length ? data[index] : 0;
     }
   };
   struct Window {
     const Source &source;
     int64_t first;
     Channel operator[](int c) const {
-      return {source.channels[c], first, source.length};
+      return {source.channels[c], first, source.length, source.begin};
     }
   };
 };

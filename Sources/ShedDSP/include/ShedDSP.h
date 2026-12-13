@@ -11,6 +11,13 @@ bool shedStretch(int engine, double rate, double speed, double pitch,
 
 typedef struct AudioTransportGraph AudioTransportGraph;
 typedef struct {
+  double pitch;
+  float gain;
+  int64_t offset;
+} ShedVoice;
+typedef struct {
+  int engine, mask;
+  ShedVoice voices[4];
   double speed, pitch, bpm, step, target;
   int64_t a, b, grid;
   int passes, mode, countIn;
@@ -26,6 +33,9 @@ typedef struct {
 } ShedStatus;
 AudioTransportGraph *shedCreate(double rate, const float *l, const float *r,
                                 int64_t frames);
+// Stage a copy on the producer thread. The next send publishes all changes.
+bool shedStage(AudioTransportGraph *, int slot, const float *l, const float *r, int64_t n);
+bool shedFailed(AudioTransportGraph *);
 void shedDestroy(AudioTransportGraph *);
 // -1 leaves frame or playing unchanged. Settings are copied.
 bool shedSend(AudioTransportGraph *, ShedSettings, int64_t frame, int playing);

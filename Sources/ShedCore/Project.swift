@@ -77,6 +77,8 @@ public struct Project: Codable, Equatable, Sendable {
   public var snap = false, metronome = false, loop = false, trainer = false
   public var anchor: SourceFrame = 0, grid: SourceFrame = 0, a: SourceFrame = 0, b: SourceFrame
   public var step = 5, passes = 3, target = 100
+  public var engine = StretchEngine.signalsmith
+  public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var eq = [Float](repeating: 0, count: 5)
   public var markers = [Marker]()
@@ -94,6 +96,13 @@ public struct Project: Codable, Equatable, Sendable {
     guard schemaVersion == 1, (8000...384000).contains(primarySource.sampleRate),
       n > 0, !primarySource.bookmark.isEmpty, primarySource.sha256.count == 64,
       primarySource.sha256.allSatisfy({ $0.isHexDigit }),
+      Set(stems.map(\.kind)).count == stems.count, Set(stems.map(\.id)).count == stems.count,
+      stems.allSatisfy({
+        (-96...12).contains($0.gainDB) && (-n...n).contains($0.alignmentOffsetFrames)
+          && $0.sourceSHA256 == primarySource.sha256 && $0.wavSHA256.count == 64
+          && $0.wavSHA256.allSatisfy(\.isHexDigit)
+          && (!$0.octaveUpMonitor || $0.kind == .bass)
+      }),
       Set(markers.map(\.id)).count == markers.count,
       Set(savedLoops.map(\.id)).count == savedLoops.count,
       (-50...50).contains(primarySource.detectedTuningCents),
