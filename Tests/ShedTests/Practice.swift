@@ -1,6 +1,8 @@
+import CoreMIDI
 import Foundation
 import ShedCore
 import ShedDSP
+import Synchronization
 import Testing
 
 @testable import ShedAudio
@@ -302,4 +304,24 @@ func openFiveMinutes() async throws {
   let mean = times.reduce(0, +) / 5
   let sd = sqrt(times.map { pow($0 - mean, 2) }.reduce(0, +) / 4)
   print("FLAC to first offline block, n=5, \(mean) ± \(sd) ms")
+}
+
+@Test func pedalLearnAndRelease() throws {
+  let name = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: name))
+  defer { defaults.removePersistentDomain(forName: name) }
+  let seen = Mutex<[Pedal]>([])
+  let receiver = PedalReceiver { pedal in seen.withLock { $0.append(pedal) } }
+  var events = MIDIEventList()
+  var words: [UInt32] = [0x20B2_407F, 0x20B2_4000, 0x2091_3C64, 0x2091_3C00, 0x2081_3C00]
+  let packet = MIDIEventListInit(&events, ._1_0)
+  _ = MIDIEventListAdd(
+    &events, MemoryLayout<MIDIEventList>.size, packet, 0, words.count, &words)
+  try #require(events.numPackets == 1)
+  receiver.read(&events)
+  let notes = seen.withLock { $0 }
+  let cc = Pedal(number: 64, channel: 2, cc: true)
+  cc.learn("Play / stop", defaults: defaults)
+  #expect(notes == [cc, Pedal(number: 60, channel: 1, cc: false)])
+  #expect(notes.compactMap { $0.binding(defaults: defaults) } == ["Play / stop"])
 }

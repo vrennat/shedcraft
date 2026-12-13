@@ -87,12 +87,11 @@ enum Action: String, CaseIterable {
   }
   func receive(_ pedal: Pedal) {
     guard !suspended else { return }
-    let key = "pedal." + pedal.key
     if let learning {
-      UserDefaults.standard.set(learning.rawValue, forKey: key)
+      pedal.learn(learning.rawValue)
       message = "\(pedal.key) → \(learning.rawValue)"
       self.learning = nil
-    } else if let value = UserDefaults.standard.string(forKey: key),
+    } else if let value = pedal.binding(),
       let action = Action(rawValue: value)
     {
       perform(action)
