@@ -1,5 +1,6 @@
 import CoreMIDI
 import Foundation
+import Synchronization
 
 public struct Pedal: Sendable, Hashable {
   public var number: UInt8, channel: UInt8
@@ -12,6 +13,7 @@ public struct Pedal: Sendable, Hashable {
   public var key: String { "\(cc ? "CC":"Note") \(number) · Ch \(channel+1)" }
 }
 final class PedalReceiver: Sendable {
+  private let held = Mutex<Set<Pedal>>([])
   private let onPress: @Sendable (Pedal) -> Void
   init(_ onPress: @escaping @Sendable (Pedal) -> Void) { self.onPress = onPress }
   func read(_ events: UnsafePointer<MIDIEventList>) {
@@ -21,11 +23,22 @@ final class PedalReceiver: Sendable {
         guard message.type.rawValue == 2, let context else { return }
         let v = message.channelVoice1
         let cc = v.status.rawValue == 11
-        guard cc || v.status.rawValue == 9, (cc ? v.controlChange.data : v.note.velocity) > 0
+        guard cc || (v.status.rawValue == 9 && v.note.velocity > 0)
         else { return }
         let pedal = Pedal(
           number: cc ? v.controlChange.index : v.note.number, channel: v.channel, cc: cc)
-        Unmanaged<PedalReceiver>.fromOpaque(context).takeUnretainedValue().onPress(pedal)
+        let receiver = Unmanaged<PedalReceiver>.fromOpaque(context).takeUnretainedValue()
+        if cc {
+          let press = receiver.held.withLock { held in
+            if v.controlChange.data == 0 {
+              held.remove(pedal)
+              return false
+            }
+            return held.insert(pedal).inserted
+          }
+          if !press { return }
+        }
+        receiver.onPress(pedal)
       }, Unmanaged.passUnretained(self).toOpaque())
   }
 }

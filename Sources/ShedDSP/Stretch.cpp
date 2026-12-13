@@ -13,7 +13,7 @@ class Signalsmith final : public TimeStretcher {
 
 public:
   bool prepare(double rate, int channels, int) override {
-    dsp.configure(channels, int(rate * .16), int(rate * .02));
+    dsp.configure(channels, int(rate * .16), int(rate * .01));
     return true;
   }
   void setSpeedAndPitch(double ratio, double pitch, bool formants) override {

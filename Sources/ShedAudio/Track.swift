@@ -43,7 +43,7 @@ public struct Track: Sendable {
       ?? Project(
         AudioSourceRef(
           url: url, hash: hash, rate: pcm.rate, frames: Int64(n),
-          tuning: shedTuning(pcm.left, Int64(n), pcm.rate)))
+          tuning: shedTuning(pcm.left, pcm.right, Int64(n), pcm.rate)))
     if refresh {
       let updated = try AudioSourceRef(
         url: url, hash: hash, rate: pcm.rate, frames: Int64(n),

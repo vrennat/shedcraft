@@ -77,12 +77,14 @@ func frequency(_ samples: [Float]) -> Double {
     #expect(abs(Double(result.left.count) * speed / 96000 - 1) < 0.005)
     #expect(result.left.suffix(4800).contains { abs($0) > 0.1 })
   }
-  p.speedRatio = 1
-  for semitones in [-7, 7] {
-    p.semitones = semitones
-    let actual = frequency(try Bounce.render(pcm, p, loop: false).left)
-    let error = 1200 * log2(actual / 440) - Double(semitones) * 100
-    #expect(abs(error) <= 1)
+  for speed in [0.25, 0.5, 1] {
+    p.speedRatio = speed
+    for semitones in [-7, 7] {
+      p.semitones = semitones
+      let actual = frequency(try Bounce.render(pcm, p, loop: false).left)
+      let error = 1200 * log2(actual / 440) - Double(semitones) * 100
+      #expect(abs(error) <= 1, "speed \(speed), shift \(semitones)")
+    }
   }
 }
 @Test func tuningAndSnap() async throws {
@@ -313,7 +315,10 @@ func openFiveMinutes() async throws {
   let seen = Mutex<[Pedal]>([])
   let receiver = PedalReceiver { pedal in seen.withLock { $0.append(pedal) } }
   var events = MIDIEventList()
-  var words: [UInt32] = [0x20B2_407F, 0x20B2_4000, 0x2091_3C64, 0x2091_3C00, 0x2081_3C00]
+  var words: [UInt32] = [
+    0x20B2_4001, 0x20B2_4020, 0x20B2_4040, 0x20B2_407F, 0x20B2_4000, 0x20B2_407F, 0x2091_3C64,
+    0x2091_3C00, 0x2081_3C00,
+  ]
   let packet = MIDIEventListInit(&events, ._1_0)
   _ = MIDIEventListAdd(
     &events, MemoryLayout<MIDIEventList>.size, packet, 0, words.count, &words)
@@ -322,6 +327,16 @@ func openFiveMinutes() async throws {
   let notes = seen.withLock { $0 }
   let cc = Pedal(number: 64, channel: 2, cc: true)
   cc.learn("Play / stop", defaults: defaults)
-  #expect(notes == [cc, Pedal(number: 60, channel: 1, cc: false)])
-  #expect(notes.compactMap { $0.binding(defaults: defaults) } == ["Play / stop"])
+  #expect(notes == [cc, cc, Pedal(number: 60, channel: 1, cc: false)])
+  #expect(notes.compactMap { $0.binding(defaults: defaults) } == ["Play / stop", "Play / stop"])
+}
+
+@Test func rightChannelTuning() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let tone = fixture(2, 42)
+  let stereo = PCM(
+    rate: tone.rate, left: Array(repeating: 0, count: tone.left.count), right: tone.right)
+  let p = try await makeProject(dir, stereo)
+  #expect(abs(p.primarySource.detectedTuningCents - 42) < 5)
 }

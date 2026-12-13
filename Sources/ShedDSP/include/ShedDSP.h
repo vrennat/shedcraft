@@ -48,7 +48,7 @@ void shedDestroy(AudioTransportGraph *);
 bool shedSend(AudioTransportGraph *, ShedSettings, int64_t frame, int playing);
 bool shedPoll(AudioTransportGraph *, ShedStatus *);
 void shedRender(AudioTransportGraph *, float *, float *, int frames);
-double shedTuning(const float *, int64_t frames, double rate);
+double shedTuning(const float *, const float *, int64_t frames, double rate);
 #ifdef __cplusplus
 }
 #endif
