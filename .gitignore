@@ -1,0 +1,12 @@
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+.DS_Store
+.local-history/
+*.bundle
+*.dmg
+*.wav
+*.m4a
+*.shed/
+.env*

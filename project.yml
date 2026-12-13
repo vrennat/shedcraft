@@ -1,0 +1,28 @@
+name: Shedcraft
+packages:
+  Practice:
+    path: .
+targets:
+  ShedApp:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources: Sources/ShedApp
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: org.shedcraft.macos
+      PRODUCT_NAME: Shedcraft
+      ARCHS: arm64
+      SWIFT_VERSION: "6.0"
+      SWIFT_STRICT_CONCURRENCY: complete
+      CODE_SIGNING_ALLOWED: NO
+      GENERATE_INFOPLIST_FILE: YES
+      MARKETING_VERSION: 0.1.0
+      CURRENT_PROJECT_VERSION: 1
+    dependencies:
+      - package: Practice
+        products: [ShedAudio, ShedCore]
+schemes:
+  ShedApp:
+    build:
+      targets:
+        ShedApp: all
