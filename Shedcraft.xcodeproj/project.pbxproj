@@ -9,14 +9,17 @@
 /* Begin PBXBuildFile section */
 		08E029241D7BF12817FA61CA /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C72A14F22A86D271685E47 /* App.swift */; };
 		1FCCB808A2BF36B5254EEE7A /* Frames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EFA7E64BA803FCF0891B414 /* Frames.swift */; };
+		407B7D38887284980E7ABDD0 /* PCM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F879FD66053F60CB5D0A169 /* PCM.swift */; };
 		545EEC7E0181557EE22D2606 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6B643075358E70531B73E387 /* AudioToolbox.framework */; };
 		5752E3BB7D12D2B1615A8E70 /* libShedAudio.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FC66E382C5EE82F0BAD71962 /* libShedAudio.a */; };
 		57C7B230F6B86D046D14999E /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F241E3D4422BF6FCB3BAC6B /* Player.swift */; };
+		804FF96812D53302BE8CF7B7 /* TimeStretcher.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */; };
 		824397D9C506BFEB19D6D210 /* libShedDSP.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A02597C647A956CB8C13FD56 /* libShedDSP.a */; };
 		A227DB63E44B8D7B0AC09C4E /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */; };
 		AF6D503FEECA8C66B8240799 /* Graph.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A306FC3128DE829B48AA1AFC /* Graph.cpp */; };
 		B13ADE14DE6B82BBCC442688 /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = DF1785F57C20491416272DFC /* libc++.tbd */; };
 		BB8B16E0443C11E7B650BFA8 /* libShedCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 83035E7EC36F22B13918B1DC /* libShedCore.a */; };
+		E4C621BD14A71E8C1E22BA63 /* Stretch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 87F03984B22DE30FA14A50F8 /* Stretch.cpp */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -57,14 +60,30 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		E46D2060A5F19714E22004A8 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "include/$(PRODUCT_NAME)";
+			dstSubfolderSpec = 16;
+			files = (
+				804FF96812D53302BE8CF7B7 /* TimeStretcher.hpp in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		2EFA7E64BA803FCF0891B414 /* Frames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Frames.swift; sourceTree = "<group>"; };
+		3F879FD66053F60CB5D0A169 /* PCM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCM.swift; sourceTree = "<group>"; };
 		54C72A14F22A86D271685E47 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		5F241E3D4422BF6FCB3BAC6B /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
 		6B643075358E70531B73E387 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
 		83035E7EC36F22B13918B1DC /* libShedCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		87F03984B22DE30FA14A50F8 /* Stretch.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Stretch.cpp; sourceTree = "<group>"; };
 		A02597C647A956CB8C13FD56 /* libShedDSP.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedDSP.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		A306FC3128DE829B48AA1AFC /* Graph.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Graph.cpp; sourceTree = "<group>"; };
+		BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = TimeStretcher.hpp; sourceTree = "<group>"; };
 		C0FEF27649B7C1D12FB945AF /* ShedApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShedApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DF1785F57C20491416272DFC /* libc++.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.tbd"; path = "usr/lib/libc++.tbd"; sourceTree = SDKROOT; };
 		F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
@@ -91,6 +110,7 @@
 		0B802D6FB9AB368F2AECC497 /* ShedAudio */ = {
 			isa = PBXGroup;
 			children = (
+				3F879FD66053F60CB5D0A169 /* PCM.swift */,
 				5F241E3D4422BF6FCB3BAC6B /* Player.swift */,
 			);
 			name = ShedAudio;
@@ -101,6 +121,8 @@
 			isa = PBXGroup;
 			children = (
 				A306FC3128DE829B48AA1AFC /* Graph.cpp */,
+				87F03984B22DE30FA14A50F8 /* Stretch.cpp */,
+				BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */,
 			);
 			name = ShedDSP;
 			path = Sources/ShedDSP;
@@ -223,6 +245,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 31974FF2FAD41A9257BBF377 /* Build configuration list for PBXNativeTarget "ShedDSP" */;
 			buildPhases = (
+				E46D2060A5F19714E22004A8 /* CopyFiles */,
 				61CE632A32819BE08BBA9B17 /* Sources */,
 			);
 			buildRules = (
@@ -318,6 +341,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AF6D503FEECA8C66B8240799 /* Graph.cpp in Sources */,
+				E4C621BD14A71E8C1E22BA63 /* Stretch.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -333,6 +357,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				407B7D38887284980E7ABDD0 /* PCM.swift in Sources */,
 				57C7B230F6B86D046D14999E /* Player.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
