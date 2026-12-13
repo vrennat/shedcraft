@@ -22,12 +22,17 @@ let package = Package(
         .headerSearchPath("vendor/bungee/eigen"), .headerSearchPath("vendor/bungee/pffft"),
         .define("EIGEN_MPL2_ONLY"), .define("BUNGEE_VERSION", to: "\"f52feaf\""),
       ],
-      linkerSettings: [.linkedFramework("AVFoundation"), .linkedFramework("AudioToolbox"), .linkedFramework("Accelerate")]),
+      linkerSettings: [
+        .linkedFramework("AVFoundation"), .linkedFramework("AudioToolbox"),
+        .linkedFramework("Accelerate"),
+      ]),
     .target(name: "ShedAudio", dependencies: ["ShedCore", "ShedDSP"]),
     .target(name: "ShedAnalysis", dependencies: ["ShedCore", "ShedAudio"]),
     .executableTarget(name: "Bakeoff", dependencies: ["ShedAudio", "ShedDSP"]),
+    .executableTarget(name: "ShedApp", dependencies: ["ShedCore", "ShedAudio", "ShedAnalysis"]),
     .testTarget(
-      name: "ShedTests", dependencies: ["ShedAudio", "ShedCore", "ShedDSP", "ShedAnalysis"]),
+      name: "ShedTests",
+      dependencies: ["ShedApp", "ShedAudio", "ShedCore", "ShedDSP", "ShedAnalysis"]),
   ],
   cxxLanguageStandard: .cxx20
 )

@@ -43,9 +43,18 @@ enum Action: String, CaseIterable {
   case reset = "Original pitch"
 }
 
+protocol Transport {
+  var renderFailed: Bool { get }
+  func poll() -> Position?
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool
+}
+extension Player: Transport {}
+
 @MainActor @Observable final class Session {
   let track: Track
-  let player: Player
+  let player: any Transport
+  @ObservationIgnored private var snapshot: RecoverySnapshot
+  private var recovered = false
   let undo = UndoManager()
   var assets: [UUID: StemAsset]
   var job: Task<Void, Never>?
@@ -53,6 +62,7 @@ enum Action: String, CaseIterable {
   var stemMessage = ""
   var fraction = 0.0
   var p: Project
+  private var diskState: Project?
   var saved: Project
   var location: URL?
   var frame: Int64
@@ -72,11 +82,15 @@ enum Action: String, CaseIterable {
   var rate: Double { p.primarySource.sampleRate }
   var length: Int64 { p.primarySource.frameCount }
   var beatLength: Double { rate * 60 / p.bpm }
-  var dirty: Bool { p != saved }
+  var dirty: Bool { recovered || p != saved }
 
-  init(_ track: Track, url: URL) throws {
+  init(
+    _ track: Track, url: URL, player: any Transport, recovery: RecoverySnapshot = RecoverySnapshot()
+  ) {
     self.track = track
-    player = try Player(track)
+    self.player = player
+    snapshot = recovery
+    recovered = recovery.state != nil
     assets = track.assets
     var project = track.project
     if track.diskState == nil, let value = UserDefaults.standard.string(forKey: "stretchEngine"),
@@ -85,11 +99,21 @@ enum Action: String, CaseIterable {
       project.engine = engine
     }
     p = project
-    saved = track.diskState ?? project
+    // Keep the exact JSON state for conflict checks. Expanding a legacy
+    // selection for playback alone must not cause an implicit save on close.
+    diskState = track.diskState
+    var clean = track.diskState ?? project
+    clean.expandLegacyLoops()
+    saved = clean
     frame = track.project.anchor
     speed = track.project.speedRatio
-    if url.pathExtension.lowercased() == "shed" { location = url }
+    if !recovered && url.pathExtension.lowercased() == "shed" { location = url }
+    if dirty && p != snapshot.state { checkpoint() }
     send(frame: frame)
+  }
+  convenience init(_ track: Track, url: URL, recovery: RecoverySnapshot) throws {
+    let player = try Player(track)
+    self.init(track, url: url, player: player, recovery: recovery)
     do {
       pedals = try Pedals { [weak self] pedal in Task { @MainActor in self?.receive(pedal) } }
     } catch { message = "MIDI unavailable" }
@@ -106,14 +130,33 @@ enum Action: String, CaseIterable {
   }
   func close() {
     suspended = true
-    if let sheet = NSApp.windows.first(where: { $0.isSheet && $0.sheetParent is PracticeWindow }),
-      phase == "Checking model" { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) }
+    if phase == "Checking model",
+      let sheet = NSApp.windows.first(where: { $0.isSheet && $0.sheetParent is PracticeWindow })
+    {
+      sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
+    }
     job?.cancel()
     assets.removeAll()
     timer?.invalidate()
     autosave?.cancel()
     pedals = nil
     undo.removeAllActions()
+    // Called only after a confirmed close or successful document switch.
+    clearSnapshot()
+  }
+  private func clearSnapshot() {
+    do { try snapshot.discard() } catch {
+      message = "Could not remove the recovery copy. \(error.localizedDescription)"
+    }
+  }
+  private func checkpoint() {
+    if !dirty {
+      clearSnapshot()
+      return
+    }
+    do { try snapshot.update(p, assets: assets) } catch {
+      message = "Recovery failed. Save your project now. \(error.localizedDescription)"
+    }
   }
   func receive(_ pedal: Pedal) {
     guard !suspended else { return }
@@ -144,7 +187,7 @@ enum Action: String, CaseIterable {
     if old.engine != next.engine {
       var candidate = next
       if missingStems { candidate.stems = [] }
-      guard player.send(candidate, audio: audio, tone: tone) else {
+      guard player.send(candidate, audio: audio, tone: tone, frame: -1, playing: -1) else {
         stemMessage = "\(next.engine.rawValue) unavailable. Keeping \(old.engine.rawValue)."
         return
       }
@@ -154,7 +197,10 @@ enum Action: String, CaseIterable {
       MainActor.assumeIsolated { target.edit { $0 = old } }
     }
     p = next
-    if old.engine == next.engine { send() }
+    let restore = (undo.isUndoing || undo.isRedoing) && old.anchor != p.anchor
+    if restore { frame = p.anchor }
+    if old.engine == next.engine || restore { send(frame: restore ? p.anchor : -1) }
+    checkpoint()
     autosave?.cancel()
     if location != nil && dirty {
       autosave = Task { [weak self] in
@@ -178,11 +224,15 @@ enum Action: String, CaseIterable {
     }
     guard let url else { return false }
     do {
-      try track.save(p, to: url, replacing: copy || location == nil ? nil : saved, assets: assets)
+      try track.save(
+        p, to: url, replacing: copy || location == nil ? nil : diskState, assets: assets)
       autosave?.cancel()
+      diskState = p
       saved = p
+      recovered = false
       location = url
       message = "Saved \(url.lastPathComponent)"
+      clearSnapshot()
       return true
     } catch {
       NSAlert(error: error).runModal()

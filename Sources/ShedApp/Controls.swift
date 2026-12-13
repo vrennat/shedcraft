@@ -89,6 +89,7 @@ struct Deck: View {
       Wave(s: s, overview: true).frame(height: 58).clipShape(.rect(cornerRadius: 7))
       HStack {
         Toggle("Loop", isOn: s.binding(\.loop)).toggleStyle(.button)
+          .disabled(!s.p.validLoop(s.p.a, s.p.b))
         Button("Set A") { s.perform(.start) }
         Button("Set B") { s.perform(.end) }
         Text(String(format: "%.2f – %.2f s", Double(s.p.a) / s.rate, Double(s.p.b) / s.rate))
@@ -131,7 +132,7 @@ struct Deck: View {
               SavedLoop(s.loopName.isEmpty ? "Loop \(p.savedLoops.count+1)" : s.loopName, p.a, p.b))
           }
           s.loopName = ""
-        }
+        }.disabled(!s.p.validLoop(s.p.a, s.p.b))
         ScrollView(.horizontal) {
           HStack {
             ForEach(s.p.savedLoops) { loop in

@@ -1,4 +1,5 @@
 import Foundation
+import ShedAudio
 import ShedCore
 import ShedDSP
 import Testing
@@ -25,7 +26,8 @@ import Testing
   s.speed = 1
   s.bpm = 120
   s.loop = true
-  var l = x, r = x
+  var l = x
+  var r = x
   for size: Int64 in [2, 12, 48, 120, 2399, 2400] {
     s.b = size
     let accepted = shedSend(g, s, 0, 1)
@@ -66,4 +68,22 @@ import Testing
   #expect(shedSend(g, s, -1, 1))
   pull(1920)
   #expect(status.speed == 1.5)
+}
+
+@Test func openLegacyTinyLoop() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await makeProject(dir, fixture())
+  let url = dir.appendingPathComponent("Old.shed")
+  try PackageStore.save(p, to: url)
+  p.b = 12
+  p.loop = true
+  p.savedLoops = [SavedLoop("Last note", 47980, 48000)]
+  try JSONEncoder().encode(p).write(
+    to: url.appendingPathComponent("project.json"), options: .atomic)
+  let track = try await Track.open(url)
+  #expect(track.diskState == p)
+  #expect(track.project.b == 2400)
+  #expect(track.project.savedLoops.first?.a == 45600)
+  try track.save(track.project, to: url, replacing: track.diskState)
 }

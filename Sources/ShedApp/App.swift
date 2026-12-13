@@ -51,6 +51,7 @@ import UniformTypeIdentifiers
     document.showWindows()
     NSApp.activate(ignoringOtherApps: true)
     preferences.showNotice()
+    document.offerRecovery()
   }
   @objc func settings() { preferences.open() }
   @objc func openFile() { document.choose() }
@@ -164,7 +165,32 @@ final class PracticeWindow: NSWindow {
     ]
     if panel.runModal() == .OK, let url = panel.url { load(url) }
   }
-  func load(_ url: URL) {
+  private var recoveryDeferred = false
+  func offerRecovery() {
+    if loading {
+      recoveryDeferred = true
+      return
+    }
+    recoveryDeferred = false
+    do {
+      for var item in try RecoverySnapshot.pending() {
+        guard let state = item.state else { continue }
+        let prompt = NSAlert()
+        prompt.messageText = "Recover edits to “\(state.primarySource.name)”?"
+        prompt.informativeText =
+          "Open a recovered copy and save it as a new project. The original stays unchanged."
+        for title in ["Recover", "Later", "Discard"] { prompt.addButton(withTitle: title) }
+        switch prompt.runModal() {
+        case .alertFirstButtonReturn:
+          load(item.url, recovery: item)
+          return
+        case .alertThirdButtonReturn: try item.discard()
+        default: continue
+        }
+      }
+    } catch { NSAlert(error: error).runModal() }
+  }
+  func load(_ url: URL, recovery: RecoverySnapshot = RecoverySnapshot()) {
     guard !loading, session?.confirmClose() ?? true else { return }
     loading = true
     session?.job?.cancel()
@@ -178,6 +204,7 @@ final class PracticeWindow: NSWindow {
         session?.suspended = false
         window.ignoresMouseEvents = false
         window.session = session
+        if recoveryDeferred { offerRecovery() }
       }
       await session?.job?.value
       do {
@@ -194,7 +221,7 @@ final class PracticeWindow: NSWindow {
           }
           track = try await Track.open(url, reselecting: file)
         }
-        let editor = try Session(track, url: url)
+        let editor = try Session(track, url: url, recovery: recovery)
         session?.close()
         session = editor
         let split = NSSplitViewController()

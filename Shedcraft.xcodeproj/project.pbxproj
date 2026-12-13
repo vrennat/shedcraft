@@ -57,6 +57,7 @@
 		E612278A3CCEE3248A4B3516 /* Window.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D1CD559FE8ACE21BB4A4A66C /* Window.cpp */; };
 		F7313B2C8B55A7188A4472C0 /* Render.mm in Sources */ = {isa = PBXBuildFile; fileRef = 305232125475F16ED2674261 /* Render.mm */; };
 		FF8B914625739E86AA222769 /* Timing.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4C677CE0411456CD70846CD4 /* Timing.cpp */; };
+		FF8E07035700F17E64F79C3F /* Recovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1731090753E6776C283DD7 /* Recovery.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -135,6 +136,7 @@
 		07747E1818F1E91DD1BB17D9 /* Input.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Input.cpp; sourceTree = "<group>"; };
 		0FE60E7725343D7CA1FEF881 /* Project.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Project.swift; sourceTree = "<group>"; };
 		155FC4AD5A72DC14D8C29ADE /* Grains.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Grains.cpp; sourceTree = "<group>"; };
+		1D1731090753E6776C283DD7 /* Recovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recovery.swift; sourceTree = "<group>"; };
 		28AACAF832CB8A68401C5661 /* Wave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wave.swift; sourceTree = "<group>"; };
 		2EDAEC2F9D96736204345F5D /* Assert.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Assert.cpp; sourceTree = "<group>"; };
 		2EFA7E64BA803FCF0891B414 /* Frames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Frames.swift; sourceTree = "<group>"; };
@@ -211,6 +213,7 @@
 				3F879FD66053F60CB5D0A169 /* PCM.swift */,
 				445F8F2415318F0517DD2ADE /* Pedals.swift */,
 				5F241E3D4422BF6FCB3BAC6B /* Player.swift */,
+				1D1731090753E6776C283DD7 /* Recovery.swift */,
 				7ED773DA7C84BA879C8E340F /* Track.swift */,
 			);
 			name = ShedAudio;
@@ -626,6 +629,7 @@
 				407B7D38887284980E7ABDD0 /* PCM.swift in Sources */,
 				039A627FD35A2DF138E08C68 /* Pedals.swift in Sources */,
 				57C7B230F6B86D046D14999E /* Player.swift in Sources */,
+				FF8E07035700F17E64F79C3F /* Recovery.swift in Sources */,
 				E1D5B4B36FEC6DA609FC6FA0 /* Track.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

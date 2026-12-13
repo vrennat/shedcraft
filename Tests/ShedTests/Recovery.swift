@@ -1,0 +1,146 @@
+import Foundation
+import ShedAudio
+import Testing
+
+@testable import ShedApp
+@testable import ShedCore
+
+private final class SpyPlayer: Transport {
+  var renderFailed = false
+  func poll() -> Position? { nil }
+  var frame: Int64 = -1
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
+    if frame >= 0 { self.frame = frame }
+    return true
+  }
+}
+
+@Test @MainActor func recoverBeforeDebounce() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appendingPathComponent("test.wav")
+  try fixture().write(file)
+  let root = dir.appendingPathComponent("Saved.shed")
+  let folder = dir.appendingPathComponent("Recovery")
+  let original = try await Track.open(file)
+  try original.save(original.project, to: root)
+  for url in [file, root] {
+    let track = try await Track.open(url)
+    let session = Session(
+      track, url: url, player: SpyPlayer(), recovery: RecoverySnapshot(in: folder))
+    session.select(100, 7000)
+    for i in 0..<12 {
+      session.edit { $0.markers.append(Marker(.beat, "Beat", Int64(i * 300))) }
+    }
+    let candidates = try FileManager.default.contentsOfDirectory(
+      at: folder, includingPropertiesForKeys: nil)
+    #expect(try RecoverySnapshot.pending(in: folder).isEmpty)
+    #expect(candidates.count == 1)
+    if let snapshot = candidates.first {
+      let recovered = try await Track.open(snapshot)
+      #expect(recovered.project == session.p)
+    }
+    #expect(try PackageStore.read(root) == original.project)
+    session.edit { $0 = session.saved }
+    #expect(!session.dirty)
+    #expect(candidates.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+  }
+}
+
+@Test @MainActor func undoSeek() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let url = dir.appendingPathComponent("test.wav")
+  try fixture().write(url)
+  let player = SpyPlayer()
+  let session = Session(
+    try await Track.open(url), url: url, player: player, recovery: RecoverySnapshot(in: dir))
+  session.undo.groupsByEvent = false
+  session.undo.beginUndoGrouping()
+  session.seek(4500)
+  session.undo.endUndoGrouping()
+  #expect(player.frame == 4500)
+  session.undo.undo()
+  #expect(session.p.anchor == 0)
+  #expect(player.frame == 0 && session.frame == 0)
+  session.undo.redo()
+  #expect(player.frame == 4500 && session.frame == 4500)
+}
+
+@Test @MainActor func recoveredCopyAndCleanup() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let song = fixture()
+  let initial = try await makeProject(dir, song)
+  let root = dir.appendingPathComponent("Saved.shed")
+  let folder = dir.appendingPathComponent("Recovery")
+  try PackageStore.save(initial, to: root)
+  let track = try await Track.open(root)
+  let stem = try StemAsset(song, kind: .bass, generator: "fixture", source: initial.primarySource)
+  do {
+    let session = Session(
+      track, url: root, player: SpyPlayer(), recovery: RecoverySnapshot(in: folder))
+    session.assets[stem.track.id] = stem
+    session.edit { $0.stems = [stem.track] }
+    #expect(try RecoverySnapshot.pending(in: folder).isEmpty)
+    // Simulate termination without close or an opportunity for autosave.
+    withExtendedLifetime(session) {}
+  }
+  let before = try #require(try RecoverySnapshot.pending(in: folder).first)
+  let copy = try await Track.open(before.url)
+  #expect(copy.assets[stem.track.id] != nil)
+  let recovered = Session(copy, url: before.url, player: SpyPlayer(), recovery: before)
+  #expect(recovered.dirty && recovered.location == nil)
+  recovered.edit { $0.bpm = 167 }
+  #expect(try PackageStore.read(before.url).bpm == 167)
+  #expect(try PackageStore.read(root) == initial)
+  recovered.close()
+  #expect(!FileManager.default.fileExists(atPath: before.url.path))
+  #expect(try RecoverySnapshot.pending(in: folder).isEmpty)
+
+  let editor = Session(
+    track, url: root, player: SpyPlayer(), recovery: RecoverySnapshot(in: folder))
+  editor.edit { $0.cents = 13 }
+  #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 1)
+  #expect(editor.save())
+  #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+  #expect(try PackageStore.read(root).cents == 13)
+  #expect(try RecoverySnapshot.pending(in: folder).isEmpty)
+}
+
+@Test func snapshotConflict() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let p = try await makeProject(dir, fixture())
+  let folder = dir.appendingPathComponent("Recovery")
+  var snapshot = RecoverySnapshot(in: folder)
+  try snapshot.update(p, assets: [:])
+  var newer = p
+  newer.bpm += 1
+  try PackageStore.save(newer, to: snapshot.url, replacing: p)
+  #expect(throws: Error.self) { try snapshot.update(p, assets: [:]) }
+  #expect(throws: Error.self) { try snapshot.discard() }
+  #expect(try PackageStore.read(snapshot.url) == newer)
+}
+
+@Test @MainActor func openingLegacySelectionDoesNotSave() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var old = try await makeProject(dir, fixture())
+  let root = dir.appendingPathComponent("Legacy.shed")
+  try PackageStore.save(old, to: root)
+  old.b = 12
+  old.savedLoops = [SavedLoop("Old", 0, 12)]
+  try JSONEncoder().encode(old).write(
+    to: root.appendingPathComponent("project.json"), options: .atomic)
+  let track = try await Track.open(root)
+  let session = Session(
+    track, url: root, player: SpyPlayer(),
+    recovery: RecoverySnapshot(in: dir.appendingPathComponent("Recovery")))
+  #expect(!session.dirty)
+  #expect(session.confirmClose())
+  #expect(try PackageStore.read(root) == old)
+  session.edit { $0.bpm = 91 }
+  #expect(session.save())
+  #expect(try PackageStore.read(root).bpm == 91)
+}

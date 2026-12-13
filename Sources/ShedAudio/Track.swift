@@ -67,6 +67,7 @@ public struct Track: Sendable {
         throw CocoaError(.fileReadCorruptFile)
       }
     }
+    if saved != nil { project.expandLegacyLoops() }
     try project.validate()
     guard project.primarySource.frameCount == Int64(n), project.primarySource.sampleRate == pcm.rate
     else { throw CocoaError(.fileReadCorruptFile) }
