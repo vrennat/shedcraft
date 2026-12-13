@@ -8,14 +8,67 @@
 
 /* Begin PBXBuildFile section */
 		08E029241D7BF12817FA61CA /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C72A14F22A86D271685E47 /* App.swift */; };
-		885000B5B3E747A0C7E07663 /* ShedCore in Frameworks */ = {isa = PBXBuildFile; productRef = F26981A7F1FB7CE2D12CD73C /* ShedCore */; };
-		9110DD50B6F3502B132ED4D9 /* ShedAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 3D0DED92743E85936D0FA12B /* ShedAudio */; };
+		1FCCB808A2BF36B5254EEE7A /* Frames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EFA7E64BA803FCF0891B414 /* Frames.swift */; };
+		545EEC7E0181557EE22D2606 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6B643075358E70531B73E387 /* AudioToolbox.framework */; };
+		5752E3BB7D12D2B1615A8E70 /* libShedAudio.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FC66E382C5EE82F0BAD71962 /* libShedAudio.a */; };
+		57C7B230F6B86D046D14999E /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F241E3D4422BF6FCB3BAC6B /* Player.swift */; };
+		824397D9C506BFEB19D6D210 /* libShedDSP.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A02597C647A956CB8C13FD56 /* libShedDSP.a */; };
+		A227DB63E44B8D7B0AC09C4E /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */; };
+		AF6D503FEECA8C66B8240799 /* Graph.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A306FC3128DE829B48AA1AFC /* Graph.cpp */; };
+		B13ADE14DE6B82BBCC442688 /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = DF1785F57C20491416272DFC /* libc++.tbd */; };
+		BB8B16E0443C11E7B650BFA8 /* libShedCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 83035E7EC36F22B13918B1DC /* libShedCore.a */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		0BA3CFE1BBC2585A3D4AA5C2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DB79725DED01EEECABAA4FB6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FD3FC4BB416AE9CF1B8A20BA;
+			remoteInfo = ShedDSP;
+		};
+		49B5497A38B40E271F1FD426 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DB79725DED01EEECABAA4FB6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B028A0AED1E44DF7D8295BD4;
+			remoteInfo = ShedCore;
+		};
+		648B596647884FC9E134FE36 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DB79725DED01EEECABAA4FB6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FD3FC4BB416AE9CF1B8A20BA;
+			remoteInfo = ShedDSP;
+		};
+		7369CB4673A335539F6F8897 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DB79725DED01EEECABAA4FB6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B028A0AED1E44DF7D8295BD4;
+			remoteInfo = ShedCore;
+		};
+		B00C31C2B4C31E76D8B98282 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DB79725DED01EEECABAA4FB6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1FE3D0EB157FC06CB604EC61;
+			remoteInfo = ShedAudio;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		2EFA7E64BA803FCF0891B414 /* Frames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Frames.swift; sourceTree = "<group>"; };
 		54C72A14F22A86D271685E47 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
-		848B41B5B35EFE3D3074A15E /* m1-practice-player */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "m1-practice-player"; path = .; sourceTree = SOURCE_ROOT; };
+		5F241E3D4422BF6FCB3BAC6B /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
+		6B643075358E70531B73E387 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
+		83035E7EC36F22B13918B1DC /* libShedCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		A02597C647A956CB8C13FD56 /* libShedDSP.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedDSP.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		A306FC3128DE829B48AA1AFC /* Graph.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Graph.cpp; sourceTree = "<group>"; };
 		C0FEF27649B7C1D12FB945AF /* ShedApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShedApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF1785F57C20491416272DFC /* libc++.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.tbd"; path = "usr/lib/libc++.tbd"; sourceTree = SDKROOT; };
+		F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
+		FC66E382C5EE82F0BAD71962 /* libShedAudio.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedAudio.a; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -23,27 +76,44 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				9110DD50B6F3502B132ED4D9 /* ShedAudio in Frameworks */,
-				885000B5B3E747A0C7E07663 /* ShedCore in Frameworks */,
+				BB8B16E0443C11E7B650BFA8 /* libShedCore.a in Frameworks */,
+				5752E3BB7D12D2B1615A8E70 /* libShedAudio.a in Frameworks */,
+				824397D9C506BFEB19D6D210 /* libShedDSP.a in Frameworks */,
+				B13ADE14DE6B82BBCC442688 /* libc++.tbd in Frameworks */,
+				A227DB63E44B8D7B0AC09C4E /* Accelerate.framework in Frameworks */,
+				545EEC7E0181557EE22D2606 /* AudioToolbox.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		2A4C695F404D99D87BE98D8A /* Packages */ = {
+		0B802D6FB9AB368F2AECC497 /* ShedAudio */ = {
 			isa = PBXGroup;
 			children = (
-				848B41B5B35EFE3D3074A15E /* m1-practice-player */,
+				5F241E3D4422BF6FCB3BAC6B /* Player.swift */,
 			);
-			name = Packages;
+			name = ShedAudio;
+			path = Sources/ShedAudio;
+			sourceTree = "<group>";
+		};
+		691A284CAD19D65B4238D549 /* ShedDSP */ = {
+			isa = PBXGroup;
+			children = (
+				A306FC3128DE829B48AA1AFC /* Graph.cpp */,
+			);
+			name = ShedDSP;
+			path = Sources/ShedDSP;
 			sourceTree = "<group>";
 		};
 		7B432AED90EE205FFAE48747 = {
 			isa = PBXGroup;
 			children = (
-				2A4C695F404D99D87BE98D8A /* Packages */,
 				8EC31D9D3F22F833DF1F1279 /* ShedApp */,
+				0B802D6FB9AB368F2AECC497 /* ShedAudio */,
+				A6CFCB2AA33BA1994B519E95 /* ShedCore */,
+				691A284CAD19D65B4238D549 /* ShedDSP */,
+				A0875C4EF20351F45C596B4E /* Frameworks */,
 				DB650CDEFF02D7C361643859 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -57,9 +127,31 @@
 			path = Sources/ShedApp;
 			sourceTree = "<group>";
 		};
+		A0875C4EF20351F45C596B4E /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */,
+				6B643075358E70531B73E387 /* AudioToolbox.framework */,
+				DF1785F57C20491416272DFC /* libc++.tbd */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		A6CFCB2AA33BA1994B519E95 /* ShedCore */ = {
+			isa = PBXGroup;
+			children = (
+				2EFA7E64BA803FCF0891B414 /* Frames.swift */,
+			);
+			name = ShedCore;
+			path = Sources/ShedCore;
+			sourceTree = "<group>";
+		};
 		DB650CDEFF02D7C361643859 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				FC66E382C5EE82F0BAD71962 /* libShedAudio.a */,
+				83035E7EC36F22B13918B1DC /* libShedCore.a */,
+				A02597C647A956CB8C13FD56 /* libShedDSP.a */,
 				C0FEF27649B7C1D12FB945AF /* ShedApp.app */,
 			);
 			name = Products;
@@ -68,6 +160,44 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		1FE3D0EB157FC06CB604EC61 /* ShedAudio */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 04A661A6B0C505ADF9264C8E /* Build configuration list for PBXNativeTarget "ShedAudio" */;
+			buildPhases = (
+				8083CD1E48475E4E1EC20D4E /* Sources */,
+				5B1208FAD46AF2D70B27EE1C /* Copy Swift Objective-C Interface Header */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				990A8793D521547A3BA19C1D /* PBXTargetDependency */,
+				8A9BC53F399D2A0AA6AEFEEB /* PBXTargetDependency */,
+			);
+			name = ShedAudio;
+			packageProductDependencies = (
+			);
+			productName = ShedAudio;
+			productReference = FC66E382C5EE82F0BAD71962 /* libShedAudio.a */;
+			productType = "com.apple.product-type.library.static";
+		};
+		B028A0AED1E44DF7D8295BD4 /* ShedCore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B0C7DE1407E569E7CCDE47FC /* Build configuration list for PBXNativeTarget "ShedCore" */;
+			buildPhases = (
+				6438BE9B7C38B4FB6C2B6204 /* Sources */,
+				140909E0D7E00FD5DC7CFA07 /* Copy Swift Objective-C Interface Header */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ShedCore;
+			packageProductDependencies = (
+			);
+			productName = ShedCore;
+			productReference = 83035E7EC36F22B13918B1DC /* libShedCore.a */;
+			productType = "com.apple.product-type.library.static";
+		};
 		E37783E7954C11B513D7D744 /* ShedApp */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B8395B68B2BC2CC7196CEE93 /* Build configuration list for PBXNativeTarget "ShedApp" */;
@@ -78,15 +208,33 @@
 			buildRules = (
 			);
 			dependencies = (
+				935E14753F554A377928072A /* PBXTargetDependency */,
+				F97366B610530F410DCBAA84 /* PBXTargetDependency */,
+				4BF96A1A3B9D390C15F14191 /* PBXTargetDependency */,
 			);
 			name = ShedApp;
 			packageProductDependencies = (
-				3D0DED92743E85936D0FA12B /* ShedAudio */,
-				F26981A7F1FB7CE2D12CD73C /* ShedCore */,
 			);
 			productName = ShedApp;
 			productReference = C0FEF27649B7C1D12FB945AF /* ShedApp.app */;
 			productType = "com.apple.product-type.application";
+		};
+		FD3FC4BB416AE9CF1B8A20BA /* ShedDSP */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 31974FF2FAD41A9257BBF377 /* Build configuration list for PBXNativeTarget "ShedDSP" */;
+			buildPhases = (
+				61CE632A32819BE08BBA9B17 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ShedDSP;
+			packageProductDependencies = (
+			);
+			productName = ShedDSP;
+			productReference = A02597C647A956CB8C13FD56 /* libShedDSP.a */;
+			productType = "com.apple.product-type.library.static";
 		};
 /* End PBXNativeTarget section */
 
@@ -108,18 +256,53 @@
 			);
 			mainGroup = 7B432AED90EE205FFAE48747;
 			minimizedProjectReferenceProxies = 1;
-			packageReferences = (
-				59DDE5DB085FC38771287588 /* XCLocalSwiftPackageReference "." */,
-			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = DB650CDEFF02D7C361643859 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				B028A0AED1E44DF7D8295BD4 /* ShedCore */,
+				FD3FC4BB416AE9CF1B8A20BA /* ShedDSP */,
+				1FE3D0EB157FC06CB604EC61 /* ShedAudio */,
 				E37783E7954C11B513D7D744 /* ShedApp */,
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		140909E0D7E00FD5DC7CFA07 /* Copy Swift Objective-C Interface Header */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(DERIVED_SOURCES_DIR)/$(SWIFT_OBJC_INTERFACE_HEADER_NAME)",
+			);
+			name = "Copy Swift Objective-C Interface Header";
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/include/$(PRODUCT_MODULE_NAME)/$(SWIFT_OBJC_INTERFACE_HEADER_NAME)",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "ditto \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+		};
+		5B1208FAD46AF2D70B27EE1C /* Copy Swift Objective-C Interface Header */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(DERIVED_SOURCES_DIR)/$(SWIFT_OBJC_INTERFACE_HEADER_NAME)",
+			);
+			name = "Copy Swift Objective-C Interface Header";
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/include/$(PRODUCT_MODULE_NAME)/$(SWIFT_OBJC_INTERFACE_HEADER_NAME)",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "ditto \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		0AE0568829A4340A9D089E2E /* Sources */ = {
@@ -130,7 +313,59 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		61CE632A32819BE08BBA9B17 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AF6D503FEECA8C66B8240799 /* Graph.cpp in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6438BE9B7C38B4FB6C2B6204 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1FCCB808A2BF36B5254EEE7A /* Frames.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8083CD1E48475E4E1EC20D4E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				57C7B230F6B86D046D14999E /* Player.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		4BF96A1A3B9D390C15F14191 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FD3FC4BB416AE9CF1B8A20BA /* ShedDSP */;
+			targetProxy = 0BA3CFE1BBC2585A3D4AA5C2 /* PBXContainerItemProxy */;
+		};
+		8A9BC53F399D2A0AA6AEFEEB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FD3FC4BB416AE9CF1B8A20BA /* ShedDSP */;
+			targetProxy = 648B596647884FC9E134FE36 /* PBXContainerItemProxy */;
+		};
+		935E14753F554A377928072A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B028A0AED1E44DF7D8295BD4 /* ShedCore */;
+			targetProxy = 7369CB4673A335539F6F8897 /* PBXContainerItemProxy */;
+		};
+		990A8793D521547A3BA19C1D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B028A0AED1E44DF7D8295BD4 /* ShedCore */;
+			targetProxy = 49B5497A38B40E271F1FD426 /* PBXContainerItemProxy */;
+		};
+		F97366B610530F410DCBAA84 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1FE3D0EB157FC06CB604EC61 /* ShedAudio */;
+			targetProxy = B00C31C2B4C31E76D8B98282 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		2618917C12E86C3ECBDF3D74 /* Debug */ = {
@@ -148,6 +383,10 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = org.shedcraft.macos;
 				PRODUCT_NAME = Shedcraft;
 				SDKROOT = macosx;
@@ -160,9 +399,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
-				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
 				CLANG_CXX_LIBRARY = "libc++";
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
@@ -189,6 +429,7 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -201,15 +442,97 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/Sources/ShedDSP/include $(SRCROOT)/Sources/ShedDSP/vendor";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/Sources/ShedDSP/include";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_VERSION = 5.0;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
+		};
+		6FAE1CCC9122428F3D840096 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		70703ECE940A920B243E180F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		79FC6820F36CD507B73DB48E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		80ED6F3F0F8CAE203A64A12B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		9A55004408421A8EA169B88B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		A62C02051734DCFD1FBA6C73 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
 		};
 		C55602365A1A8AA5C4A69D09 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -226,6 +549,10 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = org.shedcraft.macos;
 				PRODUCT_NAME = Shedcraft;
 				SDKROOT = macosx;
@@ -238,9 +565,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
-				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
 				CLANG_CXX_LIBRARY = "libc++";
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
@@ -267,6 +595,7 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -285,25 +614,56 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/Sources/ShedDSP/include $(SRCROOT)/Sources/ShedDSP/vendor";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/Sources/ShedDSP/include";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.0;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		04A661A6B0C505ADF9264C8E /* Build configuration list for PBXNativeTarget "ShedAudio" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A62C02051734DCFD1FBA6C73 /* Debug */,
+				80ED6F3F0F8CAE203A64A12B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		31974FF2FAD41A9257BBF377 /* Build configuration list for PBXNativeTarget "ShedDSP" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				70703ECE940A920B243E180F /* Debug */,
+				9A55004408421A8EA169B88B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		598A4B708254DA286651D39A /* Build configuration list for PBXProject "Shedcraft" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				C9974194A457ED075D30D9D0 /* Debug */,
 				611341FBBC52799FCF2897BE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B0C7DE1407E569E7CCDE47FC /* Build configuration list for PBXNativeTarget "ShedCore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6FAE1CCC9122428F3D840096 /* Debug */,
+				79FC6820F36CD507B73DB48E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -318,24 +678,6 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
-
-/* Begin XCLocalSwiftPackageReference section */
-		59DDE5DB085FC38771287588 /* XCLocalSwiftPackageReference "." */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = .;
-		};
-/* End XCLocalSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		3D0DED92743E85936D0FA12B /* ShedAudio */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = ShedAudio;
-		};
-		F26981A7F1FB7CE2D12CD73C /* ShedCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = ShedCore;
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = DB79725DED01EEECABAA4FB6 /* Project object */;
 }

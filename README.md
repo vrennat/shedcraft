@@ -10,5 +10,5 @@ xcodebuild -project Shedcraft.xcodeproj -scheme ShedApp -derivedDataPath .build/
 open .build/Xcode/Build/Products/Debug/Shedcraft.app
 ```
 
-The checked-in project consumes local SwiftPM targets. After changing project.yml
-or adding app files regenerate with XcodeGen 2.49 (`xcodegen generate`).
+The checked-in project shares the SwiftPM sources. After changing project.yml
+or adding source files regenerate with XcodeGen 2.49 (`xcodegen generate`).

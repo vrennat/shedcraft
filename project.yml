@@ -1,8 +1,31 @@
 name: Shedcraft
-packages:
-  Practice:
-    path: .
+settings:
+  MACOSX_DEPLOYMENT_TARGET: "15.0"
+  ARCHS: arm64
+  SWIFT_VERSION: "6.0"
+  SWIFT_STRICT_CONCURRENCY: complete
+  CODE_SIGNING_ALLOWED: NO
+  SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Sources/ShedDSP/include"
+  HEADER_SEARCH_PATHS: "$(SRCROOT)/Sources/ShedDSP/include $(SRCROOT)/Sources/ShedDSP/vendor"
+  CLANG_CXX_LANGUAGE_STANDARD: c++20
 targets:
+  ShedCore:
+    type: library.static
+    platform: macOS
+    sources: Sources/ShedCore
+  ShedDSP:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/ShedDSP
+        excludes: [vendor, include]
+  ShedAudio:
+    type: library.static
+    platform: macOS
+    sources: Sources/ShedAudio
+    dependencies:
+      - target: ShedCore
+      - target: ShedDSP
   ShedApp:
     type: application
     platform: macOS
@@ -19,8 +42,12 @@ targets:
       MARKETING_VERSION: 0.1.0
       CURRENT_PROJECT_VERSION: 1
     dependencies:
-      - package: Practice
-        products: [ShedAudio, ShedCore]
+      - target: ShedCore
+      - target: ShedAudio
+      - target: ShedDSP
+      - sdk: libc++.tbd
+      - sdk: Accelerate.framework
+      - sdk: AudioToolbox.framework
 schemes:
   ShedApp:
     build:

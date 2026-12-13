@@ -1,0 +1,4 @@
+module ShedDSP {
+    header "ShedDSP.h"
+    export *
+}
