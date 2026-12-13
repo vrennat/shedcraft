@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+scripts/check-licenses.sh
 out="$PWD/.build/distribution"
 mkdir -p "$out"
 stage=$(mktemp -d "$out/stage.XXXXXXXX")

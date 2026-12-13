@@ -1,7 +1,9 @@
 import Foundation
 
 public enum StretchEngine: String, Codable, CaseIterable, Sendable {
-  case signalsmith = "Signalsmith", bungee = "Bungee", apple = "AUTimePitch"
+  case signalsmith = "Signalsmith"
+  case bungee = "Bungee"
+  case apple = "AUTimePitch"
 }
 
 public enum StemKind: String, Codable, CaseIterable, Sendable {
@@ -20,7 +22,9 @@ public struct StemTrack: Codable, Equatable, Sendable, Identifiable {
   public var followsGlobalPitch: Bool
   public var filename: String { "\(kind.rawValue)-\(id.uuidString).wav" }
 
-  public init(kind: StemKind, generator: String, source: String, hash: String, external: AudioSourceRef? = nil) {
+  public init(
+    kind: StemKind, generator: String, source: String, hash: String, external: AudioSourceRef? = nil
+  ) {
     id = UUID()
     self.kind = kind
     self.external = external

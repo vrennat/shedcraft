@@ -10,3 +10,13 @@ xcuserdata/
 *.m4a
 *.shed/
 .env*
+*.mlmodel*
+*.mlpackage*
+*.safetensors
+*.onnx
+*.pth
+*.pt
+*.ckpt
+*.th
+Models/*
+!Models/registry.json

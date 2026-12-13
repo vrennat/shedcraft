@@ -13,8 +13,10 @@ let package = Package(
     .target(
       name: "ShedDSP",
       exclude: ["vendor/stretch/LICENSE.txt", "vendor/signalsmith-linear/LICENSE.txt"],
-      sources: ["Graph.cpp", "Stretch.cpp", "Tuning.cpp", "Bungee.cpp",
-                "vendor/bungee/src", "vendor/bungee/pffft/pffft.c"],
+      sources: [
+        "Graph.cpp", "Stretch.cpp", "Tuning.cpp", "Bungee.cpp",
+        "vendor/bungee/src", "vendor/bungee/pffft/pffft.c",
+      ],
       cxxSettings: [
         .headerSearchPath("vendor"), .headerSearchPath("vendor/bungee"),
         .headerSearchPath("vendor/bungee/eigen"), .headerSearchPath("vendor/bungee/pffft"),
@@ -22,8 +24,10 @@ let package = Package(
       ],
       linkerSettings: [.linkedFramework("AudioToolbox"), .linkedFramework("Accelerate")]),
     .target(name: "ShedAudio", dependencies: ["ShedCore", "ShedDSP"]),
+    .target(name: "ShedAnalysis", dependencies: ["ShedCore", "ShedAudio"]),
     .executableTarget(name: "Bakeoff", dependencies: ["ShedAudio", "ShedDSP"]),
-    .testTarget(name: "ShedTests", dependencies: ["ShedAudio", "ShedCore", "ShedDSP"]),
+    .testTarget(
+      name: "ShedTests", dependencies: ["ShedAudio", "ShedCore", "ShedDSP", "ShedAnalysis"]),
   ],
   cxxLanguageStandard: .cxx20
 )

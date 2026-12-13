@@ -9,6 +9,8 @@ public struct Track: Sendable {
   public let project: Project
   public let diskState: Project?
   public let peaks: [Float]
+  public let assets: [UUID: StemAsset]
+  public let reusedPeaks: Bool
   public static func digest(_ url: URL) throws -> String {
     let file = try FileHandle(forReadingFrom: url)
     defer { try? file.close() }
@@ -19,11 +21,15 @@ public struct Track: Sendable {
   public static func open(_ url: URL) async throws -> Track {
     if url.pathExtension.lowercased() == "shed" {
       let project = try PackageStore.read(url)
-      return try await project.primarySource.withSource { try await load($0, project, refresh: $1) }
+      return try await project.primarySource.withSource {
+        try await load($0, project, refresh: $1, root: url)
+      }
     }
     return try await load(url, nil, refresh: false)
   }
-  static func load(_ url: URL, _ saved: Project?, refresh: Bool) async throws -> Track {
+  static func load(_ url: URL, _ saved: Project?, refresh: Bool, root: URL? = nil) async throws
+    -> Track
+  {
     guard url.isFileURL, try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
     else { throw CocoaError(.fileReadCorruptFile) }
     let fm = FileManager.default
@@ -54,12 +60,42 @@ public struct Track: Sendable {
     try project.validate()
     guard project.primarySource.frameCount == Int64(n), project.primarySource.sampleRate == pcm.rate
     else { throw CocoaError(.fileReadCorruptFile) }
-    var peaks = [Float]()
-    for start in stride(from: 0, to: n, by: 128) {
-      var peak: Float = 0
-      for i in start..<min(n, start + 128) { peak = max(peak, abs(pcm.left[i]), abs(pcm.right[i])) }
-      peaks.append(peak)
+    let cache = root?.appendingPathComponent("cache")
+    let existing = cache.flatMap { try? PeakCache.read($0, source: project.primarySource) }
+    let peaks = existing ?? PeakCache.generate(pcm)
+    if let cache, existing == nil {
+      // A purged or read-only cache must never prevent opening the recording.
+      try? PeakCache.restore(peaks, cache, source: project.primarySource)
     }
-    return Track(pcm: pcm, project: project, diskState: saved, peaks: peaks)
+    var assets = [UUID: StemAsset]()
+    if let cache {
+      for stem in project.stems {
+        assets[stem.id] = try? StemAsset.load(stem, cache: cache, source: project.primarySource)
+      }
+    }
+    return Track(
+      pcm: pcm, project: project, diskState: saved, peaks: peaks,
+      assets: assets, reusedPeaks: existing != nil)
+  }
+
+  public func save(
+    _ state: Project, to root: URL, replacing previous: Project? = nil,
+    assets: [UUID: StemAsset] = [:]
+  ) throws {
+    try PackageStore.save(state, to: root, replacing: previous) { cache in
+      try PeakCache.write(peaks, cache, source: state.primarySource)
+      for stem in state.stems {
+        if let asset = assets[stem.id] ?? self.assets[stem.id] {
+          guard asset.track.id == stem.id, asset.track.wavSHA256 == stem.wavSHA256 else {
+            throw CocoaError(.fileReadCorruptFile)
+          }
+          try asset.store(in: cache)
+        } else if !project.stems.contains(where: {
+          $0.id == stem.id && $0.wavSHA256 == stem.wavSHA256
+        }) {
+          throw CocoaError(.fileNoSuchFile)
+        }
+      }
+    }
   }
 }

@@ -32,7 +32,7 @@ public struct PCM: Sendable {
     guard !l.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
     return PCM(rate: format.sampleRate, left: l, right: r)
   }
-  public func write(_ url: URL) throws {
+  public func write(_ url: URL, pcm24: Bool = false) throws {
     let fm = FileManager.default
     guard url.isFileURL, ["wav", "m4a"].contains(url.pathExtension.lowercased()) else {
       throw CocoaError(.fileWriteInvalidFileName)
@@ -43,15 +43,19 @@ public struct PCM: Sendable {
       at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer { try? fm.removeItem(at: staging) }
     let tmp = staging.appendingPathComponent("bounce." + url.pathExtension)
-    try encode(tmp)
+    try encode(tmp, pcm24: pcm24)
     guard renamex_np(tmp.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
       throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
   }
-  private func encode(_ url: URL) throws {
+  private func encode(_ url: URL, pcm24: Bool) throws {
     let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
     var settings = format.settings
     settings[AVLinearPCMIsNonInterleaved] = false
+    if pcm24 {
+      settings[AVLinearPCMBitDepthKey] = 24
+      settings[AVLinearPCMIsFloatKey] = false
+    }
     if url.pathExtension.lowercased() == "m4a" {
       settings = [
         AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: 2,

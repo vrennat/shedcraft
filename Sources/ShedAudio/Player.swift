@@ -12,7 +12,7 @@ extension Project {
     }
     let solo = stems.contains(where: \.isSoloed)
     var voices = Array(repeating: ShedVoice(), count: 4)
-    for stem in stems {
+    for stem in stems where originalMix != true {
       let i = stem.kind.slot
       s.mask |= 1 << i
       voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
@@ -61,9 +61,11 @@ public struct Position: Sendable {
 
 public typealias StemAudio = [UUID: PCM]
 
-private func stage(_ graph: OpaquePointer, _ project: Project, _ audio: StemAudio,
-                   _ loaded: inout [StemKind: UUID]) -> Bool {
-  for stem in project.stems where loaded[stem.kind] != stem.id {
+private func stage(
+  _ graph: OpaquePointer, _ project: Project, _ audio: StemAudio,
+  _ loaded: inout [StemKind: UUID]
+) -> Bool {
+  for stem in project.stems where project.originalMix != true && loaded[stem.kind] != stem.id {
     guard let pcm = audio[stem.id], pcm.rate == project.primarySource.sampleRate,
       shedStage(graph, Int32(stem.kind.slot), pcm.left, pcm.right, Int64(pcm.left.count))
     else { return false }
@@ -95,7 +97,9 @@ public final class Player {
     engine.detach(node)
     shedDestroy(graph)
   }
-  public func send(_ p: Project, audio: StemAudio = [:], tone: Bool, frame: Int64 = -1, playing: Int32 = -1) -> Bool {
+  public func send(
+    _ p: Project, audio: StemAudio = [:], tone: Bool, frame: Int64 = -1, playing: Int32 = -1
+  ) -> Bool {
     stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
   }
   public func poll() -> Position? {
@@ -107,11 +111,14 @@ public final class Player {
 }
 
 public enum Bounce {
-  public static func render(_ pcm: PCM, _ project: Project, loop: Bool, audio: StemAudio = [:]) throws -> PCM {
+  public static func render(_ pcm: PCM, _ project: Project, loop: Bool, audio: StemAudio = [:])
+    throws -> PCM
+  {
     try project.validate()
     let a = loop ? Int(project.a) : 0
     let b = loop ? Int(project.b) : pcm.left.count
-    guard b <= pcm.left.count, pcm.rate == project.primarySource.sampleRate, pcm.left.count == project.primarySource.frameCount,
+    guard b <= pcm.left.count, pcm.rate == project.primarySource.sampleRate,
+      pcm.left.count == project.primarySource.frameCount,
       let graph = shedCreate(
         pcm.rate, pcm.left, pcm.right, Int64(pcm.left.count))
     else { throw CocoaError(.fileReadCorruptFile) }

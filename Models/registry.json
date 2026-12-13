@@ -1,0 +1,14 @@
+{
+  "registryVersion": 1,
+  "models": [{
+    "id": "htdemucs_v4_4stem",
+    "displayName": "HTDemucs v4 · 4 stems",
+    "url": "https://huggingface.co/mlboydaisuke/coreml-zoo/resolve/0ec3e8810048ca0c5f86ef598942634306a9e2f3/demucs/HTDemucs_SourceSeparation_F32.mlpackage.zip",
+    "sha256": "0fbb941e15a5b2fa425d14fe630ed4c14b6dee72780c1f5b2b05f58803bce5f7",
+    "sizeBytes": 79076395,
+    "codeLicense": "MIT",
+    "weightsLicenseSummary": "The conversion is labeled MIT. Upstream weight rights are unclear. Training includes MUSDB18-HQ with research and noncommercial restrictions. Download only for personal research if permitted. No audio is uploaded.",
+    "upstreamURL": "https://github.com/adefossez/demucs",
+    "steward": "TODO: Verify the revision URL, byte count and SHA-256 against the real archive outside the sandbox. Confirm rights, tensor layout and other/vocals ordering against PyTorch before release."
+  }]
+}

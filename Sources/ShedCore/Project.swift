@@ -78,6 +78,7 @@ public struct Project: Codable, Equatable, Sendable {
   public var anchor: SourceFrame = 0, grid: SourceFrame = 0, a: SourceFrame = 0, b: SourceFrame
   public var step = 5, passes = 3, target = 100
   public var engine = StretchEngine.signalsmith
+  public var originalMix: Bool?
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var eq = [Float](repeating: 0, count: 5)
