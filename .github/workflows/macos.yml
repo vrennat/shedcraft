@@ -1,0 +1,18 @@
+name: Practice player
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: scripts/check-licenses.sh
+      - run: xcodebuild -project Shedcraft.xcodeproj -scheme ShedApp -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - run: scripts/test-offline.sh
+        env:
+          SHED_TEST_AAC: "1"
+      - run: brew install llvm
+      - run: scripts/test-dsp.sh --rtsan
