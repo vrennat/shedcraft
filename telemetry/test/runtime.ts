@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
 
-export async function start(token?: string) {
+export async function start(token?: string, key?: string) {
   const { outputFiles } = await build({
     entryPoints: [config.main],
     bundle: true,
@@ -25,6 +25,7 @@ export async function start(token?: string) {
         },
         env: {
           [config.d1_databases[0].binding]: { type: "d1", id: "test" },
+          ...(key !== undefined ? { INSTALL_HMAC_KEY: { type: "text", value: key } } : {}),
           ...(token ? { SUMMARY_TOKEN: { type: "text", value: token } } : {}),
         },
       },

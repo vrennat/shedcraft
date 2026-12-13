@@ -39,18 +39,31 @@ async function readBatch(request: Request): Promise<Batch | Response> {
   }
 }
 
-async function ingest(request: Request, db: D1Database): Promise<Response> {
+async function installTag(uuid: string, env: Env): Promise<string> {
+  const secret = env.INSTALL_HMAC_KEY;
+  if (!secret || secret.trim().length < 32 || secret === env.SUMMARY_TOKEN) {
+    throw new Error("Invalid install key configuration");
+  }
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, encoder.encode(uuid));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function ingest(request: Request, env: Env): Promise<Response> {
   const data = await readBatch(request);
   if (data instanceof Response) return data;
 
   // Check and insert in one statement so concurrent requests cannot share a slot.
   // Keeping a batch together also makes erasure clear the rate-limit state.
-  const result = await db.prepare(`
+  const result = await env.DB.prepare(`
     INSERT INTO batches (install_id, received_at, schema_version, app_version, os_version, hardware_model, events)
     SELECT ?1, unixepoch(), ?2, ?3, ?4, ?5, ?6
     WHERE (SELECT count(*) FROM batches WHERE install_id = ?1 AND received_at > unixepoch() - ?7) < ?8
   `).bind(
-    data.installId, data.schemaVersion, data.appVersion, data.osVersion, data.hardwareModel,
+    await installTag(data.installId, env), data.schemaVersion, data.appVersion, data.osVersion, data.hardwareModel,
     JSON.stringify(data.events), windowSeconds, batchLimit,
   ).run();
   return result.meta.changes === 1 ? empty(204) : empty(429);
@@ -82,11 +95,12 @@ export default {
     try {
       if (request.method === "GET" && path === "/v1/health") return Response.json({ ok: true });
       if (request.method === "GET" && path === "/v1/summary") return await summary(request, env);
-      if (request.method === "POST" && path === "/v1/events") return await ingest(request, env.DB);
+      if (request.method === "POST" && path === "/v1/events") return await ingest(request, env);
       if (request.method === "DELETE" && path.startsWith("/v1/installs/")) {
         const id = installId.safeParse(path.slice("/v1/installs/".length));
         if (!id.success) return empty(400);
-        await env.DB.prepare("DELETE FROM batches WHERE install_id = ?1").bind(id.data).run();
+        const tag = await installTag(id.data, env);
+        await env.DB.prepare("DELETE FROM batches WHERE install_id = ?1").bind(tag).run();
         return empty(204);
       }
       return empty(404);

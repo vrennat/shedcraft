@@ -11,7 +11,7 @@
       "migrations_dir": "migrations"
     }
   ],
-  "secrets": { "required": ["SUMMARY_TOKEN"] },
+  "secrets": { "required": ["SUMMARY_TOKEN", "INSTALL_HMAC_KEY"] },
   "triggers": { "crons": ["17 3 * * *"] },
   "observability": { "enabled": false, "logs": { "enabled": false }, "traces": { "enabled": false } }
 }

@@ -1,5 +1,5 @@
 CREATE TABLE batches (
-  install_id TEXT NOT NULL,
+  install_id TEXT NOT NULL CHECK (length(install_id) = 64 AND install_id NOT GLOB '*[^0-9a-f]*'),
   received_at INTEGER NOT NULL,
   schema_version INTEGER NOT NULL,
   app_version TEXT NOT NULL,

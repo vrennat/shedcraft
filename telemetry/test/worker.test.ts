@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { ReadableStream } from "node:stream/web";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
@@ -6,17 +6,23 @@ import { start } from "./runtime";
 
 const base = "https://telemetry.test/v1";
 const token = randomUUID();
+const key = randomUUID();
+const tag = (uuid: string) => createHmac("sha256", key).update(uuid.toLowerCase()).digest("hex");
 const example = JSON.parse(readFileSync("../docs/telemetry.md", "utf8").split("```json")[1]!.split("```")[0]!);
 const id = example.installId;
 let mf: Awaited<ReturnType<typeof start>>;
 let db: Awaited<ReturnType<typeof mf.getD1Database>>;
 
 beforeAll(async () => {
-  mf = await start(token);
+  mf = await start(token, key);
   db = await mf.getD1Database("DB");
-  const sql = readFileSync("migrations/0001_batches.sql", "utf8");
-  await db.batch(sql.split(";").filter(s => s.trim()).map(s => db.prepare(s)));
+  await migrate(db);
 });
+
+async function migrate(database: typeof db) {
+  const sql = readFileSync("migrations/0001_batches.sql", "utf8");
+  await database.batch(sql.split(";").filter(s => s.trim()).map(s => database.prepare(s)));
+}
 afterAll(async () => mf?.dispose());
 beforeEach(async () => {
   await db.prepare("DELETE FROM batches").run();
@@ -54,7 +60,7 @@ it("stores only the validated example and receipt time, excluding transport meta
   });
   expect(res.status).toBe(204);
   expect(await rows()).toEqual([{
-    install_id: id.toLowerCase(),
+    install_id: tag(id),
     received_at: expect.any(Number),
     schema_version: 1,
     app_version: example.appVersion,
@@ -62,6 +68,32 @@ it("stores only the validated example and receipt time, excluding transport meta
     hardware_model: example.hardwareModel,
     events: JSON.stringify(example.events),
   }]);
+});
+
+it("stores only a keyed tag even when the UUID is an external identifier", async () => {
+  const recording = "b1a9c0e9-d987-4042-ae91-78d6a3267d69";
+  expect((await post({ installId: recording.toUpperCase() })).status).toBe(204);
+  const stored = await rows();
+  expect(JSON.stringify(stored)).not.toContain(recording);
+  expect(stored[0]?.install_id).toBe(tag(recording));
+  expect((await remove(recording)).status).toBe(204);
+  expect(await rows()).toHaveLength(0);
+});
+
+it.each([undefined, "", token])("fails closed without a dedicated HMAC key %#", async badKey => {
+  const unconfigured = await start(token, badKey);
+  try {
+    const database = await unconfigured.getD1Database("DB");
+    await migrate(database);
+    const response = await unconfigured.dispatchFetch(`${base}/events`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(example),
+    });
+    expect(response.status).toBe(503);
+    expect((await database.prepare("SELECT * FROM batches").all()).results).toHaveLength(0);
+    expect((await unconfigured.dispatchFetch(`${base}/installs/${id}`, { method: "DELETE" })).status).toBe(503);
+  } finally {
+    await unconfigured.dispose();
+  }
 });
 
 it.each([
@@ -136,7 +168,7 @@ it("deletes all and only the selected install, idempotently", async () => {
   expect((await remove("invalid")).status).toBe(400);
   expect((await remove(id.toUpperCase())).status).toBe(204);
   expect((await remove(id)).status).toBe(204);
-  expect(await rows()).toEqual([expect.objectContaining({ install_id: other })]);
+  expect(await rows()).toEqual([expect.objectContaining({ install_id: tag(other) })]);
 });
 
 it("cron removes only batches strictly older than 90 days", async () => {
@@ -145,7 +177,7 @@ it("cron removes only batches strictly older than 90 days", async () => {
   const other = randomUUID();
   await post();
   await post({ installId: other });
-  await db.prepare("UPDATE batches SET received_at = ?1 - (install_id = ?2)").bind(cutoff, other).run();
+  await db.prepare("UPDATE batches SET received_at = ?1 - (install_id = ?2)").bind(cutoff, tag(other)).run();
   expect(await rows()).toHaveLength(2);
   await (await mf.getWorker()).scheduled({ scheduledTime, cron: "17 3 * * *" });
   expect(await rows()).toEqual([expect.objectContaining({ received_at: cutoff })]);
