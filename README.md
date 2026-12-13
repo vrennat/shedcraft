@@ -1,4 +1,9 @@
-# Shedcraft
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Resources/Brand/logos/lockup-reverse.svg">
+  <img src="Resources/Brand/logos/lockup.svg" alt="Shedcraft" width="320">
+</picture>
+
+Learn songs by ear.
 
 An offline music practice player for Apple Silicon, macOS 15+. Apache-2.0.
 

@@ -109,7 +109,7 @@ final class PracticeWindow: NSWindow {
   func welcome() {
     window.contentView = NSHostingView(
       rootView: VStack(spacing: 20) {
-        Image(systemName: "waveform").font(.system(size: 64)).foregroundStyle(.teal)
+        Image(systemName: "waveform").font(.system(size: 64)).foregroundStyle(Color.accentColor)
         Text("Shedcraft").font(.largeTitle.bold())
         Text("Open a local recording or a saved practice project.").foregroundStyle(.secondary)
         Button("Open…") { [weak self] in self?.choose() }.buttonStyle(.borderedProminent)

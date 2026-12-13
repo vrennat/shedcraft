@@ -36,4 +36,6 @@ struct TimeStretcher {
 };
 std::unique_ptr<TimeStretcher> signalsmithEngine();
 std::unique_ptr<TimeStretcher> appleEngine();
+std::unique_ptr<TimeStretcher> bungeeEngine();
+std::unique_ptr<TimeStretcher> makeEngine(int kind);
 } // namespace shed

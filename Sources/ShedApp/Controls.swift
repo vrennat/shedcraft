@@ -139,6 +139,6 @@ struct Deck: View {
         }
         Button(s.dirty ? "Save project •" : "Save project") { s.save() }
       }
-    }.padding(22).frame(minWidth: 740, minHeight: 590).tint(Color(nsColor: .systemTeal))
+    }.padding(22).frame(minWidth: 740, minHeight: 590).tint(Color(nsColor: .controlAccentColor))
   }
 }

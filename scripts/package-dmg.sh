@@ -22,6 +22,8 @@ xcodebuild -project Shedcraft.xcodeproj -scheme ShedApp -configuration Release \
 ditto .build/Xcode/Build/Products/Release/Shedcraft.app "$app"
 mkdir -p "$app/Contents/Resources"
 cp LICENSE ThirdPartyNotices.md "$app/Contents/Resources/"
+cp Sources/ShedDSP/vendor/bungee/LICENSE "$app/Contents/Resources/Bungee-LICENSE.txt"
+sed '/^\*\//q' Sources/ShedDSP/vendor/bungee/pffft/pffft.c > "$app/Contents/Resources/PFFFT-LICENSE.txt"
 for library in stretch signalsmith-linear; do
     cp "Sources/ShedDSP/vendor/$library/LICENSE.txt" "$app/Contents/Resources/$library-LICENSE.txt"
 done

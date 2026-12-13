@@ -13,7 +13,13 @@ let package = Package(
     .target(
       name: "ShedDSP",
       exclude: ["vendor/stretch/LICENSE.txt", "vendor/signalsmith-linear/LICENSE.txt"],
-      cxxSettings: [.headerSearchPath("vendor")],
+      sources: ["Graph.cpp", "Stretch.cpp", "Tuning.cpp", "Bungee.cpp",
+                "vendor/bungee/src", "vendor/bungee/pffft/pffft.c"],
+      cxxSettings: [
+        .headerSearchPath("vendor"), .headerSearchPath("vendor/bungee"),
+        .headerSearchPath("vendor/bungee/eigen"), .headerSearchPath("vendor/bungee/pffft"),
+        .define("EIGEN_MPL2_ONLY"), .define("BUNGEE_VERSION", to: "\"f52feaf\""),
+      ],
       linkerSettings: [.linkedFramework("AudioToolbox"), .linkedFramework("Accelerate")]),
     .target(name: "ShedAudio", dependencies: ["ShedCore", "ShedDSP"]),
     .executableTarget(name: "Bakeoff", dependencies: ["ShedAudio", "ShedDSP"]),

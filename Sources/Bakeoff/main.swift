@@ -2,14 +2,14 @@ import Foundation
 import ShedAudio
 import ShedDSP
 
-func render(_ source: PCM, speed: Double, apple: Bool) throws -> (PCM, Double) {
+func render(_ source: PCM, speed: Double, engine: Int32) throws -> (PCM, Double) {
   let count = Int((Double(source.left.count) / speed).rounded())
   var l = [Float](repeating: 0, count: count)
   var r = l
   let start = clock()
   guard
     shedStretch(
-      apple, source.rate, speed, 0, source.left, source.right, Int64(source.left.count), &l, &r,
+      engine, source.rate, speed, 0, source.left, source.right, Int64(source.left.count), &l, &r,
       Int64(count))
   else {
     throw CocoaError(.featureUnsupported)
@@ -20,7 +20,10 @@ func render(_ source: PCM, speed: Double, apple: Bool) throws -> (PCM, Double) {
 
 func run() async throws {
   let single = CommandLine.arguments.contains("--signalsmith-only")
-  let args = CommandLine.arguments.filter { $0 != "--signalsmith-only" }
+  let pair = CommandLine.arguments.contains("--without-au")
+  let engines: [Int32: String] = [0: "Signalsmith", 1: "AUTimePitch", 2: "Bungee"]
+  let selected: [Int32] = single ? [0] : pair ? [0, 2] : [0, 1, 2]
+  let args = CommandLine.arguments.filter { !["--signalsmith-only", "--without-au"].contains($0) }
   guard args.count >= 3 else {
     print("Bakeoff NEW-DIRECTORY FILE... (or --synthetic)")
     return
@@ -44,28 +47,30 @@ func run() async throws {
     }
     for percent in [25, 50, 70] {
       let id = "\(index+1)-\(percent)"
-      var clips = [Bool: PCM]()
-      for apple in (single ? [false] : [false, true].shuffled()) {
+      var clips = [Int32: PCM]()
+      for engine in selected.shuffled() {
         var times = [Double]()
         for _ in 0..<5 {
-          let (clip, cpu) = try render(source, speed: Double(percent) / 100, apple: apple)
+          let (clip, cpu) = try render(source, speed: Double(percent) / 100, engine: engine)
           times.append(cpu)
-          clips[apple] = clip
+          clips[engine] = clip
         }
         let mean = times.reduce(0, +) / 5
         let sd = sqrt(times.map { pow($0 - mean, 2) }.reduce(0, +) / 4)
         stats +=
-          "\(id) \(apple ? "AUTimePitch" : "Signalsmith") "
+          "\(id) \(engines[engine]!) "
           + String(format: "%.3f ± %.3f %%\n", mean, sd)
       }
-      if single {
-        try clips[false]!.write(dir.appendingPathComponent("\(id)-Signalsmith.wav"))
+      if selected.count < 3 {
+        for engine in selected {
+          try clips[engine]!.write(dir.appendingPathComponent("\(id)-\(engines[engine]!).wav"))
+        }
         continue
       }
-      for (label, apple) in zip("ABC", [true, false, Bool.random()].shuffled()) {
+      for (label, engine) in zip("ABC", selected.shuffled()) {
         let name = "\(id)-\(label).wav"
-        try clips[apple]!.write(dir.appendingPathComponent(name))
-        key += "\(name) \(apple ? "AUTimePitch" : "Signalsmith")\n"
+        try clips[engine]!.write(dir.appendingPathComponent(name))
+        key += "\(name) \(engines[engine]!)\n"
       }
     }
   }

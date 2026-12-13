@@ -50,4 +50,4 @@ This example assumes the contents of the web folder are served at /brand/. Set t
 <meta property="og:image:height" content="630">
 ```
 
-The app artwork was generated for Shedcraft. The vector symbols were drawn separately, with the wordmarks outlined from the fonts listed above. The artwork has no separate license declaration in this handoff. Confirm the intended artwork license before public distribution. No app source or release settings are part of this package.
+The app artwork was generated for Shedcraft. The vector symbols were drawn separately, with the wordmarks outlined from the fonts listed above. Artwork is Apache-2.0. The fonts retain their respective OFL licenses.

@@ -4,7 +4,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-bool shedStretch(bool apple, double rate, double speed, double pitch,
+enum { ShedSignalsmith, ShedApple, ShedBungee };
+bool shedStretch(int engine, double rate, double speed, double pitch,
                  const float *left, const float *right, int64_t frames,
                  float *outL, float *outR, int64_t outputFrames);
 

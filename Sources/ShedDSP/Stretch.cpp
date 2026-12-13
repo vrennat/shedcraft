@@ -36,8 +36,7 @@ public:
   }
 };
 
-// AU pulls its own input quanta. This adapter is for the offline comparison
-// only.
+// AU pulls its own input quanta. Discard its reported latency after each reset.
 class Apple final : public TimeStretcher {
   AudioUnit unit = nullptr;
   Source source{};
@@ -129,8 +128,17 @@ public:
     if (!valid)
       return false;
     source = src;
-    if (!time)
+    if (!time) {
       cursor = frame;
+      float scratch[2][512];
+      float *discard[] = {scratch[0], scratch[1]};
+      for (int n = latency; n > 0; n -= 512)
+        if (!render(discard, std::min(512, n)))
+          return false;
+    }
+    return render(out, count);
+  }
+  bool render(float **out, int count) {
     AudioTimeStamp stamp{};
     stamp.mFlags = kAudioTimeStampSampleTimeValid;
     stamp.mSampleTime = time;
@@ -142,8 +150,6 @@ public:
     time += count;
     auto err = AudioUnitRender(unit, &flags, &stamp, 0, count,
                                reinterpret_cast<AudioBufferList *>(&list));
-    if (err)
-      fprintf(stderr, "render %d\n", err);
     return !err;
   }
 };
@@ -153,22 +159,27 @@ std::unique_ptr<TimeStretcher> signalsmithEngine() {
 std::unique_ptr<TimeStretcher> appleEngine() {
   return std::make_unique<Apple>();
 }
+std::unique_ptr<TimeStretcher> makeEngine(int kind) {
+  switch (kind) {
+  case ShedSignalsmith: return signalsmithEngine();
+  case ShedApple: return appleEngine();
+  case ShedBungee: return bungeeEngine();
+  default: return nullptr;
+  }
+}
 } // namespace shed
 
-bool shedStretch(bool apple, double rate, double speed, double pitch,
+bool shedStretch(int kind, double rate, double speed, double pitch,
                  const float *l, const float *r, int64_t frames, float *outL,
                  float *outR, int64_t outputFrames) {
-  auto engine = apple ? shed::appleEngine() : shed::signalsmithEngine();
-  if (!engine->prepare(rate, 2, 512))
+  auto engine = shed::makeEngine(kind);
+  if (!engine || !engine->prepare(rate, 2, 512))
     return false;
   engine->setSpeedAndPitch(speed, pitch, false);
-  int skip = apple ? engine->latencyFrames() : 0;
-  float scratch[2][512];
-  for (int64_t i = -skip; i < outputFrames;) {
-    int n = int(std::min<int64_t>(512, i < 0 ? -i : outputFrames - i));
-    float *out[] = {i < 0 ? scratch[0] : outL + i,
-                    i < 0 ? scratch[1] : outR + i};
-    if (!engine->process({{l, r}, frames}, (i + skip) * speed, out, n))
+  for (int64_t i = 0; i < outputFrames;) {
+    int n = int(std::min<int64_t>(512, outputFrames - i));
+    float *out[] = {outL + i, outR + i};
+    if (!engine->process({{l, r}, frames}, i * speed, out, n))
       return false;
     i += n;
   }
