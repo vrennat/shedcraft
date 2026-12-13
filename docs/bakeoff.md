@@ -1,4 +1,4 @@
-# M1 listening test
+# Blind stretch comparison
 
 Run on a Mac with the system Audio Units available. Supply three local excerpts
 (drum groove, acoustic guitar, exposed vocal) outside Git. Use a new output directory.
@@ -8,17 +8,28 @@ swift run -c release Bakeoff /tmp/listen drums.wav guitar.aiff voice.m4a
 ```
 
 Each clip number and speed (25, 50, 70 percent) gets randomized A/B/C WAVs.
-Two engines are available in the harness, so one is randomly repeated as a
-consistency check. Listen without inspecting reveal.txt. Rate transients, pitch,
-vocal clarity and fatigue independently, record a preference at each speed,
-then compare the key. Keep audio and reveal files local. Record the owner and
-tester decision in decisions-log.md. No listening decision has been made.
+One file comes from each of Signalsmith, Bungee Basic and Apple AUTimePitch.
+Listen before opening reveal.txt. Rate attack, pitch, vocal clarity and
+fatigue independently. Record a preference per speed, then compare the key.
+Keep recordings and keys local. Tanner picked Signalsmith as the shipping
+default. Human listening results are still pending.
 
-Bungee f52feafedd8e7423982daba1a9a48f7ddfd76f85 requires Eigen and PFFFT
-submodules and cxxopts for its CLI. Recursive clone failed resolving github.com.
-The file connector could retrieve CMakeLists.txt and .gitmodules but cannot
-checkout recursive trees. No local Eigen/PFFFT installation was available.
-Revisit on a network-enabled build host. This is an acquisition failure.
+When the system Audio Unit is unavailable, the normal command fails.
+Use `--without-au` for a labeled two-engine diagnostic, or
+`--signalsmith-only` for the original baseline.
+
+## M2 synthetic diagnostic · 2026-12-13
+
+Same input and CPU protocol as below, n=5 per engine per speed. Percent of
+one core, mean ± sample SD. The sandbox permitted linking the SwiftPM release
+executable but blocked dSYM generation. Ran the linked Bakeoff directly
+with `--synthetic --without-au`. The full command reported AU missing.
+
+| Speed | Signalsmith | Bungee |
+|---|---|---|
+|25%|0.913 ± 0.012%|0.535 ± 0.006%|
+|50%|0.899 ± 0.008%|0.533 ± 0.004%|
+|70%|0.964 ± 0.003%|0.541 ± 0.009%|
 
 ## Synthetic baseline, 2026-12-13
 

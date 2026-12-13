@@ -27,7 +27,7 @@ anchor. Shift-Space pauses in place. I and O set loop points, L toggles looping,
 and Backspace restarts with the selected count-in. B taps the tempo and adds
 a beat marker. M adds a bar and Shift-M adds a section. The manual grid uses
 four beats per bar. See [the shortcut map](docs/SPEC-APPENDIX.md#a2-canonical-keyboard--foot-pedal-shortcut-map)
-for the other M1 actions. Stem controls arrive with M2.
+for the transport controls.
 
 Connect MIDI devices before opening a track. Choose an action in MIDI learn and
 press a note or controller. Bindings persist across projects. They stay active
@@ -39,8 +39,37 @@ decoded format. Save a Copy preserves a separate project after a conflict.
 Command-E exports to a **new** WAV or M4A path. The active trainer speed applies
 during playback. The click, count-in and reference tone are monitor-only.
 
-The pre-release diagnostics controls are in Settings. This build has a no-op
-client, no sender, and no model dependencies.
+## Stems and pitch
+
+Settings selects the stretch engine for new recordings. The sidebar changes it
+on this song, including during a loop. Projects remember the selection.
+Signalsmith is the default. Bungee and Apple's AUTimePitch are alternatives.
+
+Use **Import stem** to load each part into Drums, Bass, Vocals or Other.
+Auto-align searches two seconds either side of the original timing.
+Enter an offset in source frames to adjust it manually. Positive values
+delay the stem. **Play original mix** bypasses the mixer. Exports follow
+the selected mix, including the bass octave and pitch locks.
+
+**Separate Stems** uses an optional HTDemucs download. Review the license
+sheet before downloading. A retry after a network interruption resumes at
+the last complete range. Cancel discards the partial download. The real Core
+ML archive still needs validation on a connected Mac. No weights ship in the
+app. Imported parts and the practice player work without a model.
+
+| Shortcut | Action |
+|---|---|
+| Command-1 through 4 | Solo drums, bass, vocals or other |
+| Option-1 through 4 | Mute the corresponding part |
+| Command-Shift-D | Toggle Follow Global Pitch for drums, initially off |
+| Command-8 | Toggle bass up one octave |
+
+Keep external stem originals. The project cache holds aligned WAVs and
+waveform peaks. If stem files are missing, the player uses the original
+recording until you separate again or reimport the missing parts.
+
+The development diagnostics controls are in Settings. This build has a no-op
+telemetry client.
 
 ## Verification and packaging
 
@@ -53,8 +82,8 @@ scripts/test-dsp.sh --rtsan
 The offline runner checks for an explicit socket denial before running Swift
 Testing and the C++ render probe. Use `--already-restricted` inside an existing
 outbound-denied sandbox. RTSan requires a compatible Clang or Homebrew LLVM 20+.
-See the [M1 results and manual checks](docs/m1-verification.md) and
-[blind listening protocol](docs/bakeoff.md).
+See the [M1 results and manual checks](docs/m1-verification.md),
+[M2 results](docs/m2-verification.md) and [blind listening protocol](docs/bakeoff.md).
 
 Run `scripts/package-dmg.sh` without release variables for an unsigned local
 image in .build/distribution. Move an existing image before rerunning. For an

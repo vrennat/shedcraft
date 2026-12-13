@@ -1,0 +1,90 @@
+# M2 verification · 2026-12-13
+
+The unsigned arm64 Release app builds headlessly on macOS 27.2 with Swift
+6.4. No GUI or audio device was opened. The model and hardware gates remain
+open. Use the [M1 sandbox build flags](m1-verification.md) when dSYM or macro
+sandbox creation is blocked.
+
+## Checks
+
+- `scripts/test-offline.sh --already-restricted` observed EPERM on the
+  loopback socket control. Swift Testing discovered 29 tests, 27 passed,
+  and the opt-in FLAC and split benchmarks were skipped. The split fixture
+  was measured separately. Unrestricted parallelism across the audio
+  fixtures stalled in this sandbox. After grouping the stem cases in a
+  serialized suite, three ordinary parallel runs completed with the same
+  results. The exact cause of the stall is unresolved.
+
+- The license gate rejects a GPL fixture, checks the exact five upstream
+  references to other licenses, enforces MPL-only Eigen build flags and
+  compares 446 pinned vendor and font files. The app's Resources directory
+  contained AppIcon.icns, Assets.car and registry.json. The catalog matched
+  the Tape deck source. Proofs, HTML previews and weights stay outside it.
+- Local file fixtures exercise successful range transfer, interrupted retry,
+  oversized partial recovery, cancel, bad digest, tampering after install,
+  path escape and redirect rejection. A generated ZIP tests extraction to
+  fixed paths. The network transport and Core ML graph need a real run.
+- The split fixture substitutes a deterministic stereo copy for each model
+  output pair. The 8.123-second 48 kHz test crosses the model window boundary,
+  converts to 44.1 kHz and back, writes four 24-bit WAVs and checks each
+  decoded rate and frame count. Additional checks cover cancellation,
+  positive and negative external alignment, padding, peaks reuse and cache
+  deletion, Save a Copy, schema 1 defaults, mix state and export.
+- A fresh-context review prompted regression tests for a concurrent JSON
+  edit during cache publication, failed first save and oversized partial
+  download. All three cases failed before the fixes. The follow-up review
+  also prompted explicit job cancellation and cleanup on quit.
+
+## Drum lock and performance
+
+The stereo fixture isolates five decaying 1.2 kHz clicks on the left and
+440 Hz on the right across four stem voices. Compare against zero shift at
+the same speed. Each locked drum channel was sample-identical including all
+five detected onsets. The sine estimates use positive-going zero crossings.
+These are deterministic checks.
+
+| Speed | Signalsmith shift | Bungee shift | Maximum onset difference |
+|---|---:|---:|---:|
+|50%|−299.854 cents|−300.005 cents|0 frames|
+|100%|−300.042 cents|−299.999 cents|0 frames|
+
+The switch test checks the cursor after 120 consecutive 512-frame pulls,
+including changes of engine, source mix, a mute ramp and one wrap. The C++
+probe measures process clock per rendered second, 938 × 512 stereo frames per
+trial at 48 kHz, 50% speed, −3 st on three parts, drums locked, one EQ band.
+The final offline run measured **3.584 ± 0.028%** of one core for
+Signalsmith and **1.770 ± 0.016%** for Bungee, n=5 per engine, mean ±
+sample SD. The scalar new/delete control counted one of each before the
+probe. It counted zero of either during the instrumented pulls, including
+50 additional switch and seek iterations. This does not cover malloc,
+Objective-C, Core Audio overloads or Swift ARC. Apple Clang rejected RTSan
+and the Homebrew LLVM fallback was absent.
+See the [blind protocol and single-engine timing](bakeoff.md).
+
+`scripts/measure-split.sh fixture` runs five separate optimized test
+processes. Five minutes of constant 44.1 kHz stereo PCM through the fake
+predictor, overlap mixing and four WAV writes, hashes and readbacks took
+**0.671 ± 0.129 s**. Process high-water RSS was **1148.325 ± 0.732 MiB**,
+maximum **1149.453 MiB**. Both are n=5, mean ± sample SD. RSS includes the
+test runner and fixture creation. These numbers exclude neural inference.
+
+## Connected Mac and hardware gates
+
+1. Verify the [pinned archive metadata](https://huggingface.co/mlboydaisuke/coreml-zoo/blob/0ec3e8810048ca0c5f86ef598942634306a9e2f3/models.json)
+   against downloaded bytes, redirect and range responses, archive layout
+   and license. Check [conversion inputs and output order](https://github.com/john-rocky/CoreML-Models/blob/master/conversion_scripts/convert_htdemucs.py)
+   with isolated sources. The index and conversion disagree on vocals and
+   other. The runner follows the conversion, accepts flattened or 4D FP32
+   output and uses CPU only. Confirm with the exact pinned model.
+2. Exercise download, interruption, cancel and separation while playing.
+   Run `scripts/measure-split.sh /absolute/path/to/song.wav` after installation.
+   Use three 3–5 minute songs including a five-minute fixture. Also run
+   `SHED_SPLIT_BENCH=/absolute/path/to/song.wav swift test --filter splitBenchmark`
+   for repeated loads in one process. Measure cold and warm MLX and
+   self-converted Core ML against PyTorch FP32, per-stem null residual and
+   bass SDR below 200 Hz. No MLX dependency or weights were available here.
+3. Check live engine switching and drum lock by ear including AUTimePitch,
+   bass audition, imported offsets, MIDI and text focus. Complete the blind
+   triplets. Measure 10 minutes of four-stem shifted playback with HAL
+   overload monitoring, and run RTSan on supported LLVM. Validate window
+   layout, quit during separation, scoped bookmarks and signed packaging.
