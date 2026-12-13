@@ -170,7 +170,7 @@ final class WaveView: MTKView {
   }
   override func mouseUp(with event: NSEvent) {
     guard let a = dragStart, let s = session else { return }
-    if let b = dragEnd, abs(a - b) >= Int64(s.rate * 0.01) {
+    if let b = dragEnd, abs(a - b) >= s.p.minimumLoopFrames {
       s.select(min(a, b), max(a, b))
     } else {
       s.seek(position(event))

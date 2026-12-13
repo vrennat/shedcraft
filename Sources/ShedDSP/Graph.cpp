@@ -93,7 +93,7 @@ struct Bank {
       if (voices[i].engine)
         voices[i].configure(speed, mask ? s.voices[i] : ShedVoice{s.pitch, 1, 0}, ramp);
   }
-  bool mix(double pos, double speed, int64_t begin, int64_t end,
+  bool mix(double pos, double speed, int64_t begin, int64_t period,
            float *l, float *r, int n) {
     std::fill_n(l, n, 0);
     std::fill_n(r, n, 0);
@@ -104,8 +104,7 @@ struct Bank {
         continue;
       auto &pcm = *v.audio;
       shed::Source src{{pcm.l.data(), pcm.r.data()},
-                       std::min<int64_t>(end - v.offset, pcm.l.size()),
-                       std::max<int64_t>(0, begin - v.offset)};
+                       int64_t(pcm.l.size()), begin - v.offset, period};
       if (!mask && speed == 1 && v.pitch == 0) {
         std::copy_n(pcm.l.data() + int64_t(pos), n, l);
         std::copy_n(pcm.r.data() + int64_t(pos), n, r);
@@ -149,7 +148,7 @@ struct AudioTransportGraph {
   int64_t frame = 0;
   double fraction = 0, speed = 1, countdown = 0, beatLength = 0, phase = 0,
          toneGain = 0;
-  bool playing = false;
+  bool playing = false, paused = false;
   uint64_t wraps = 0;
   AudioTransportGraph(double sr, const float *l, const float *r, int64_t n)
       : rate(sr), length(n), master(std::make_shared<Stereo>(l, r, n)) {
@@ -208,7 +207,7 @@ struct AudioTransportGraph {
     const auto &s = config.settings;
     auto mix = [&](Bank *bank, float *a, float *b, int count) {
       if (!bank->mix(frame + fraction, speed, s.loop ? s.a : 0,
-                     s.loop ? s.b : length, a, b, count))
+                     s.loop ? s.b - s.a : 0, a, b, count))
         failed.store(true, std::memory_order_relaxed);
     };
     mix(current, l, r, n);
@@ -227,7 +226,7 @@ struct AudioTransportGraph {
   }
   // Mirror the last five milliseconds of rendered audio at the splice. Never
   // pull input beyond B, even when it contains an unrelated transient.
-  void transition() {
+  void transition(bool wrap = false) {
     if (playing && countdown <= 0) {
       for (int j = 0; j < fadeSize; j++) {
         int k = historyIndex - 1 - j;
@@ -239,20 +238,21 @@ struct AudioTransportGraph {
       fade = fadeSize;
     }
     releasePrevious();
-    if (current) current->reset();
+    if (current && !wrap) current->reset();
   }
   void apply(Command cmd) {
     const auto &s = cmd.settings;
     auto &old = config.settings;
-    bool restart = cmd.playing == 1;
+    bool start = cmd.playing == 1;
+    bool restart = start && cmd.frame >= 0;
     bool changed = s.speed != old.speed;
     bool jump = cmd.frame >= 0 || (s.loop && (frame < s.a || frame >= s.b));
-    const bool boundary = s.loop != old.loop || (s.loop && s.b != old.b);
+    const bool boundary = s.loop != old.loop || (s.loop && (s.a != old.a || s.b != old.b));
     if (jump || cmd.playing >= 0 || changed || s.pitch != old.pitch || boundary)
       transition();
     if (changed || restart || jump || s.passes != old.passes)
       passes = 0;
-    if (changed || restart || (old.passes && !s.passes))
+    if (changed || restart || (old.passes && (!s.passes || (jump && cmd.playing == 0))))
       speed = s.speed;
     if (cmd.frame >= 0) {
       frame = std::min(cmd.frame, length - 1);
@@ -263,10 +263,12 @@ struct AudioTransportGraph {
       fraction = 0;
     }
     if (cmd.playing >= 0) {
-      playing = restart;
+      playing = start;
       beatLength = rate * 60 / s.bpm / speed;
-      countdown = restart ? std::round(beatLength * s.countIn) : 0;
+      countdown = start && (restart || !paused) ? std::round(beatLength * s.countIn) : 0;
     }
+    if (cmd.playing >= 0)
+      paused = !start && cmd.frame < 0;
     if (cmd.bank) {
       releasePrevious();
       previous = current;
@@ -313,16 +315,18 @@ struct AudioTransportGraph {
       double beat = rate * 60 / s.bpm;
       for (int i = 0; i < n; i++) {
         float a = l[i], b = r[i];
-        if (fade) {
-          int j = fadeSize - fade--;
-          double x = M_PI_2 * j / (fadeSize - 1);
-          a = a * sin(x) + tailL[j] * cos(x);
-          b = b * sin(x) + tailR[j] * cos(x);
-        }
+        // Store dry history. A second transition during the fade must not
+        // feed the previous tail back into itself.
         historyL[historyIndex] = a;
         historyR[historyIndex] = b;
         if (++historyIndex == fadeSize)
           historyIndex = 0;
+        if (fade) {
+          int j = fadeSize - fade--;
+          float x = float(j) / (fadeSize - 1);
+          a = std::lerp(tailL[j], a, x);
+          b = std::lerp(tailR[j], b, x);
+        }
         switch (s.mode) {
         case 1:
           a = b = (a + b) * .5f;
@@ -359,8 +363,11 @@ struct AudioTransportGraph {
           if (phase >= 2 * M_PI)
             phase -= 2 * M_PI;
         }
-        l[i] = a + cue;
-        r[i] = b + cue;
+        auto limit = [](float x) {
+          return std::isfinite(x) ? std::clamp(x, -1.f, 1.f) : 0.f;
+        };
+        l[i] = limit(a + cue);
+        r[i] = limit(b + cue);
       }
       if (active) {
         double delta = fraction + n * speed;
@@ -369,9 +376,10 @@ struct AudioTransportGraph {
         fraction = std::max(0., delta - whole);
         if (frame >= end) {
           if (s.loop) {
-            transition();
-            frame = s.a;
-            fraction = 0;
+            // The stretcher sees a periodic source, so wraps need no
+            // additional pre-roll, even in a large multi-wrap pull.
+            transition(true);
+            frame = s.a + (frame - end);
             ++wraps;
             if (s.passes > 0 && ++passes >= s.passes) {
               passes = 0;
@@ -418,7 +426,8 @@ bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
   if (!(s.speed >= .25 && s.speed <= 2 && s.bpm >= 20 && s.bpm <= 400 &&
         fabs(s.pitch) <= 12.51))
     return false;
-  if (s.loop && (s.a < 0 || s.b > g->length || s.b <= s.a))
+  if (s.loop && (s.a < 0 || s.b > g->length || s.b <= s.a ||
+                 s.b - s.a < std::ceil(g->rate / 20)))
     return false;
   if (s.mask < 0 || s.mask > 15)
     return false;

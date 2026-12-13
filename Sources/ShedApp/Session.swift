@@ -243,7 +243,7 @@ enum Action: String, CaseIterable {
   }
   func select(_ a: Int64, _ b: Int64) {
     diagnostics.use(.loop)
-    guard a >= 0, b <= length, b > a else { return }
+    guard p.validLoop(a, b) else { return }
     edit {
       $0.a = a
       $0.b = b
@@ -272,9 +272,9 @@ enum Action: String, CaseIterable {
     case .play, .pause:
       diagnostics.use(.playback)
       if playing {
-        send(frame: action == .play ? p.anchor : frame, playing: 0)
+        send(frame: action == .play ? p.anchor : -1, playing: 0)
       } else {
-        send(frame: frame, playing: 1)
+        send(playing: 1)
       }
       playing.toggle()
     case .restart: send(frame: p.loop ? p.a : p.anchor, playing: 1)
@@ -295,10 +295,10 @@ enum Action: String, CaseIterable {
     case .start:
       edit {
         $0.a = frame
-        if $0.b <= frame { $0.b = length }
+        if !$0.validLoop(frame, $0.b) { $0.b = length }
       }
     case .end:
-      if frame > p.a {
+      if p.validLoop(p.a, frame) {
         edit {
           $0.b = frame
           $0.loop = true

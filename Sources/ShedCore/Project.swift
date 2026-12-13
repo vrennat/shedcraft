@@ -91,6 +91,12 @@ public struct Project: Codable, Equatable, Sendable {
     primarySource = source
     b = source.frameCount
   }
+  public var minimumLoopFrames: Int64 {
+    Int64(ceil(primarySource.sampleRate / 20))
+  }
+  public func validLoop(_ a: Int64, _ b: Int64) -> Bool {
+    a >= 0 && b > a && b <= primarySource.frameCount && b - a >= minimumLoopFrames
+  }
   public func validate() throws {
     let n = primarySource.frameCount
     func valid(_ start: Int64, _ end: Int64) -> Bool { start >= 0 && start < end && end <= n }
@@ -107,12 +113,13 @@ public struct Project: Codable, Equatable, Sendable {
       Set(markers.map(\.id)).count == markers.count,
       Set(savedLoops.map(\.id)).count == savedLoops.count,
       (-50...50).contains(primarySource.detectedTuningCents),
-      valid(a, b), valid(anchor, n), valid(grid, n),
+      validLoop(a, b) || (!loop && n < minimumLoopFrames && a == 0 && b == n),
+      valid(anchor, n), valid(grid, n),
       (0.25...2).contains(speedRatio), (-12...12).contains(semitones), (-50...50).contains(cents),
       (20...400).contains(bpm), (0...4).contains(countIn), (1...10).contains(step),
       (1...100).contains(passes), (25...200).contains(target),
       eq.count == 5, eq.allSatisfy({ (-15...15).contains($0) }),
-      markers.allSatisfy({ valid($0.sourceFrame, n) }), savedLoops.allSatisfy({ valid($0.a, $0.b) })
+      markers.allSatisfy({ valid($0.sourceFrame, n) }), savedLoops.allSatisfy({ validLoop($0.a, $0.b) })
     else { throw CocoaError(.fileReadCorruptFile) }
   }
 }

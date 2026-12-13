@@ -5,20 +5,26 @@
 namespace shed {
 struct Source {
   const float *channels[2];
-  int64_t length, begin = 0;
+  int64_t length, begin = 0, period = 0;
   struct Channel {
     const float *data;
-    int64_t first, length, begin;
+    int64_t first, length, begin, period;
     float operator[](int i) const {
       auto index = first + i;
-      return index >= begin && index < length ? data[index] : 0;
+      // Stretchers read ahead and behind. Repeat the selected interval,
+      // including any silence introduced by a stem alignment offset.
+      if (period) {
+        auto relative = (index - begin) % period;
+        index = begin + (relative < 0 ? relative + period : relative);
+      }
+      return index >= 0 && index < length ? data[index] : 0;
     }
   };
   struct Window {
     const Source &source;
     int64_t first;
     Channel operator[](int c) const {
-      return {source.channels[c], first, source.length, source.begin};
+      return {source.channels[c], first, source.length, source.begin, source.period};
     }
   };
 };

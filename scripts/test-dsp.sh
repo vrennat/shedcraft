@@ -18,3 +18,6 @@ clang -O3 -c "$bungee/pffft/pffft.c" -o .build/pffft.o
     ${flags[@]+"${flags[@]}"} Sources/ShedDSP/*.cpp Tests/ShedDSPTests/main.cpp \
     -framework Accelerate -framework AudioToolbox -o .build/ShedDSPTests
 .build/ShedDSPTests
+"$compiler" -std=c++20 -O3 -ISources/ShedDSP/include -ISources/ShedDSP \
+    Sources/ShedDSP/Graph.cpp Tests/ShedDSPTests/Loop.cpp -o .build/LoopTest
+.build/LoopTest
