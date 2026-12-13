@@ -1,0 +1,118 @@
+import Foundation
+
+public struct AudioSourceRef: Codable, Equatable, Sendable {
+  public var name: String
+  public var bookmark: Data
+  public var securityScoped: Bool
+  public var sha256: String
+  public var sampleRate: Double
+  public var frameCount: Int64
+  public var detectedTuningCents: Double
+  public init(url: URL, hash: String, rate: Double, frames: Int64, tuning: Double) throws {
+    name = url.lastPathComponent
+    do {
+      bookmark = try url.bookmarkData(options: [
+        .withSecurityScope, .securityScopeAllowOnlyReadAccess,
+      ])
+      securityScoped = true
+    } catch {
+      // Direct distribution can retain a standard bookmark if the scope service is unavailable.
+      bookmark = try url.bookmarkData(options: [])
+      securityScoped = false
+    }
+    sha256 = hash
+    sampleRate = rate
+    frameCount = frames
+    detectedTuningCents = tuning
+  }
+  public func withSource<T>(_ body: (URL) throws -> T) throws -> T {
+    var stale = false
+    let url = try URL(
+      resolvingBookmarkData: bookmark,
+      options: securityScoped
+        ? [.withSecurityScope, .withoutUI, .withoutMounting] : [.withoutUI, .withoutMounting],
+      relativeTo: nil, bookmarkDataIsStale: &stale)
+    guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+    let accessed = url.startAccessingSecurityScopedResource()
+    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+    return try body(url)
+  }
+}
+
+public struct Marker: Codable, Equatable, Sendable, Identifiable {
+  public enum Tier: String, Codable, CaseIterable, Sendable { case section, bar, beat }
+  public var id = UUID()
+  public var tier: Tier
+  public var label: String
+  public var sourceFrame: SourceFrame
+  public init(_ tier: Tier, _ label: String, _ frame: SourceFrame) {
+    self.tier = tier
+    self.label = label
+    sourceFrame = frame
+  }
+}
+
+public struct SavedLoop: Codable, Equatable, Sendable, Identifiable {
+  public var id = UUID()
+  public var name: String
+  public var a, b: SourceFrame
+  public init(_ name: String, _ a: SourceFrame, _ b: SourceFrame) {
+    self.name = name
+    self.a = a
+    self.b = b
+  }
+}
+public enum ChannelMode: Int, Codable, CaseIterable, Sendable {
+  case stereo, mono, left, right, side
+  public var title: String {
+    ["Stereo", "Mono sum", "Left only", "Right only", "Center cancel"][rawValue]
+  }
+}
+public struct Project: Codable, Equatable, Sendable {
+  public var schemaVersion = 1
+  public var id = UUID()
+  public var primarySource: AudioSourceRef
+  public var speedRatio = 1.0, cents = 0.0, bpm = 120.0
+  public var semitones = 0, countIn = 0
+  public var snap = false, metronome = false, loop = false, trainer = false
+  public var anchor: SourceFrame = 0, grid: SourceFrame = 0, a: SourceFrame = 0, b: SourceFrame
+  public var step = 5, passes = 3, target = 100
+  public var mode = ChannelMode.stereo
+  public var eq = [Float](repeating: 0, count: 5)
+  public var markers = [Marker]()
+  public var savedLoops = [SavedLoop]()
+  public var pitch: Double {
+    Double(semitones) + (snap ? -primarySource.detectedTuningCents : cents) / 100
+  }
+  public init(_ source: AudioSourceRef) {
+    primarySource = source
+    b = source.frameCount
+  }
+  public func validate() throws {
+    let n = primarySource.frameCount
+    func valid(_ start: Int64, _ end: Int64) -> Bool { start >= 0 && start < end && end <= n }
+    guard schemaVersion == 1, (8000...384000).contains(primarySource.sampleRate),
+      n > 0, !primarySource.bookmark.isEmpty, primarySource.sha256.count == 64,
+      primarySource.sha256.allSatisfy({ $0.isHexDigit }),
+      Set(markers.map(\.id)).count == markers.count,
+      Set(savedLoops.map(\.id)).count == savedLoops.count,
+      (-50...50).contains(primarySource.detectedTuningCents),
+      valid(a, b), valid(anchor, n), valid(grid, n),
+      (0.25...2).contains(speedRatio), (-12...12).contains(semitones), (-50...50).contains(cents),
+      (20...400).contains(bpm), (0...4).contains(countIn), (1...10).contains(step),
+      (1...100).contains(passes), (25...200).contains(target),
+      eq.count == 5, eq.allSatisfy({ (-15...15).contains($0) }),
+      markers.allSatisfy({ valid($0.sourceFrame, n) }), savedLoops.allSatisfy({ valid($0.a, $0.b) })
+    else { throw CocoaError(.fileReadCorruptFile) }
+  }
+}
+public struct TapTempo: Sendable {
+  private var times = [Double]()
+  public init() {}
+  public mutating func tap(at t: Double) -> Double? {
+    if let last = times.last, t - last > 3 || t <= last { times = [] }
+    times = Array((times + [t]).suffix(8))
+    guard times.count > 1 else { return nil }
+    return min(400, max(20, 60 * Double(times.count - 1) / (t - times[0])))
+  }
+}

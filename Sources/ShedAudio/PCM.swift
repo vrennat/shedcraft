@@ -3,7 +3,7 @@ import Foundation
 
 public struct PCM: Sendable {
   public let rate: Double
-  public var left, right: [Float]
+  public let left, right: [Float]
   public init(rate: Double, left: [Float], right: [Float]) {
     precondition(left.count == right.count && !left.isEmpty)
     self.rate = rate
@@ -20,7 +20,9 @@ public struct PCM: Sendable {
     var l = [Float]()
     var r = [Float]()
     while true {
-      try file.read(into: block)
+      do { try file.read(into: block) } catch let error as NSError
+        where error.domain == NSOSStatusErrorDomain && error.code == -39 && !l.isEmpty
+      { break }
       if block.frameLength == 0 { break }
       l.append(contentsOf: UnsafeBufferPointer(start: channels[0], count: Int(block.frameLength)))
       r.append(
@@ -31,6 +33,22 @@ public struct PCM: Sendable {
     return PCM(rate: format.sampleRate, left: l, right: r)
   }
   public func write(_ url: URL) throws {
+    let fm = FileManager.default
+    guard url.isFileURL, ["wav", "m4a"].contains(url.pathExtension.lowercased()) else {
+      throw CocoaError(.fileWriteInvalidFileName)
+    }
+    let staging = url.deletingLastPathComponent().appendingPathComponent(
+      ".shed-" + UUID().uuidString)
+    try fm.createDirectory(
+      at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(at: staging) }
+    let tmp = staging.appendingPathComponent("bounce." + url.pathExtension)
+    try encode(tmp)
+    guard renamex_np(tmp.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
+      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+  }
+  private func encode(_ url: URL) throws {
     let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
     var settings = format.settings
     settings[AVLinearPCMIsNonInterleaved] = false
