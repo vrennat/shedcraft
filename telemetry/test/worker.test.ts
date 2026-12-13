@@ -18,6 +18,8 @@ beforeAll(async () => {
   mf = await start(token, key);
   db = await mf.getD1Database("DB");
   await migrate(db);
+  // Initialize the object's schema before inspecting or seeding its storage.
+  expect((await post()).status).toBe(204);
   usage = await mf.unsafeGetDurableObjectStorage("shedcraft-telemetry", "DailyQuota", { name: "global" });
 });
 
@@ -189,12 +191,15 @@ it("charges the stored fields and both integers, rejecting one byte over and con
     example.hardwareModel + JSON.stringify(example.events));
   await usage.exec("UPDATE usage SET bytes = ?", 2_097_152 - size);
   expect((await post({ appVersion: example.appVersion + "0" })).status).toBe(429);
-  const statuses = await Promise.all([post(), post({ installId: randomUUID() })]);
-  expect(statuses.map(r => r.status).sort()).toEqual([204, 429]);
+  const ids = [id, randomUUID()];
+  const results = await Promise.all(ids.map(installId => post({ installId })));
+  expect(results.map(r => r.status).sort()).toEqual([204, 429]);
   expect(await usage.exec("SELECT batches, bytes FROM usage")).toEqual([{ batches: 1, bytes: 2_097_152 }]);
   expect(await rows()).toHaveLength(1);
-  await remove(id);
+  expect((await remove(ids[results.findIndex(r => r.status === 204)]!)).status).toBe(204);
+  expect(await rows()).toHaveLength(0);
   expect((await post({ installId: randomUUID() })).status).toBe(429);
+  expect(await rows()).toHaveLength(0);
 });
 
 it("budgets DELETE separately, including misses, and resets both budgets on the next UTC day", async () => {
