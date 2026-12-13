@@ -1,5 +1,7 @@
 import { batch, installId, type Batch } from "./schema";
 
+export { DailyQuota } from "./quota";
+
 const maxBytes = 65_536;
 const windowSeconds = 300;
 const batchLimit = 3;
@@ -56,15 +58,25 @@ async function ingest(request: Request, env: Env): Promise<Response> {
   const data = await readBatch(request);
   if (data instanceof Response) return data;
 
-  // Check and insert in one statement so concurrent requests cannot share a slot.
-  // Keeping a batch together also makes erasure clear the rate-limit state.
+  const tag = await installTag(data.installId, env);
+  const events = JSON.stringify(data.events);
+  // Charge exactly the UTF-8 text bound below and 8 bytes per integer.
+  const bytes = 16 + new TextEncoder().encode(
+    tag + data.appVersion + data.osVersion + data.hardwareModel + events,
+  ).byteLength;
+  const day = await env.QUOTA.getByName("global").reserve(bytes);
+  if (day === null) return empty(429);
+
+  // Reject stale reservations across UTC midnight. Keep the rolling check
+  // and insert atomic, including concurrent requests for the same install.
   const result = await env.DB.prepare(`
     INSERT INTO batches (install_id, received_at, schema_version, app_version, os_version, hardware_model, events)
     SELECT ?1, unixepoch(), ?2, ?3, ?4, ?5, ?6
-    WHERE (SELECT count(*) FROM batches WHERE install_id = ?1 AND received_at > unixepoch() - ?7) < ?8
+    WHERE unixepoch() / 86400 = ?9
+      AND (SELECT count(*) FROM batches WHERE install_id = ?1 AND received_at > unixepoch() - ?7) < ?8
   `).bind(
-    await installTag(data.installId, env), data.schemaVersion, data.appVersion, data.osVersion, data.hardwareModel,
-    JSON.stringify(data.events), windowSeconds, batchLimit,
+    tag, data.schemaVersion, data.appVersion, data.osVersion, data.hardwareModel,
+    events, windowSeconds, batchLimit, day,
   ).run();
   return result.meta.changes === 1 ? empty(204) : empty(429);
 }
@@ -100,6 +112,7 @@ export default {
         const id = installId.safeParse(path.slice("/v1/installs/".length));
         if (!id.success) return empty(400);
         const tag = await installTag(id.data, env);
+        if (await env.QUOTA.getByName("global").reserve(null) === null) return empty(429);
         await env.DB.prepare("DELETE FROM batches WHERE install_id = ?1").bind(tag).run();
         return empty(204);
       }

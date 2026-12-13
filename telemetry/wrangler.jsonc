@@ -11,6 +11,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  "durable_objects": { "bindings": [{ "name": "QUOTA", "class_name": "DailyQuota" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DailyQuota"] }],
   "secrets": { "required": ["SUMMARY_TOKEN", "INSTALL_HMAC_KEY"] },
   "triggers": { "crons": ["17 3 * * *"] },
   "observability": { "enabled": false, "logs": { "enabled": false }, "traces": { "enabled": false } }

@@ -11,12 +11,14 @@ const tag = (uuid: string) => createHmac("sha256", key).update(uuid.toLowerCase(
 const example = JSON.parse(readFileSync("../docs/telemetry.md", "utf8").split("```json")[1]!.split("```")[0]!);
 const id = example.installId;
 let mf: Awaited<ReturnType<typeof start>>;
+let usage: Awaited<ReturnType<typeof mf.unsafeGetDurableObjectStorage>>;
 let db: Awaited<ReturnType<typeof mf.getD1Database>>;
 
 beforeAll(async () => {
   mf = await start(token, key);
   db = await mf.getD1Database("DB");
   await migrate(db);
+  usage = await mf.unsafeGetDurableObjectStorage("shedcraft-telemetry", "DailyQuota", { name: "global" });
 });
 
 async function migrate(database: typeof db) {
@@ -26,6 +28,7 @@ async function migrate(database: typeof db) {
 afterAll(async () => mf?.dispose());
 beforeEach(async () => {
   await db.prepare("DELETE FROM batches").run();
+  await usage.exec("UPDATE usage SET day = unixepoch() / 86400, batches = 0, bytes = 0, deletes = 0");
 });
 
 function send(body: string, headers = {}) {
@@ -157,6 +160,59 @@ it("limits concurrent batches by canonical UUID and releases expired slots", asy
   expect(await rows()).toHaveLength(4);
   await db.prepare("UPDATE batches SET received_at = unixepoch() - 301").run();
   expect((await post()).status).toBe(204);
+});
+
+it("admits only the final daily slot across UUIDs, deletion and object eviction", async () => {
+  await usage.exec("UPDATE usage SET batches = 2999");
+  const ids = Array.from({ length: 8 }, () => randomUUID());
+  const results = await Promise.all(ids.map(installId => post({ installId })));
+  expect(results.map(r => r.status).sort()).toEqual([204, ...Array(7).fill(429)]);
+  expect(await rows()).toHaveLength(1);
+  expect((await remove(ids[results.findIndex(r => r.status === 204)]!)).status).toBe(204);
+  expect(await rows()).toHaveLength(0);
+  await mf.unsafeEvictDurableObject("shedcraft-telemetry", "DailyQuota", { name: "global" });
+  expect((await post({ installId: randomUUID() })).status).toBe(429);
+  expect(await rows()).toHaveLength(0);
+});
+
+it("charges the stored fields and both integers, rejecting one byte over and concurrent overflow", async () => {
+  const size = 16 + Buffer.byteLength(tag(id) + example.appVersion + example.osVersion +
+    example.hardwareModel + JSON.stringify(example.events));
+  await usage.exec("UPDATE usage SET bytes = ?", 2_097_152 - size);
+  expect((await post({ appVersion: example.appVersion + "0" })).status).toBe(429);
+  const statuses = await Promise.all([post(), post({ installId: randomUUID() })]);
+  expect(statuses.map(r => r.status).sort()).toEqual([204, 429]);
+  expect(await usage.exec("SELECT batches, bytes FROM usage")).toEqual([{ batches: 1, bytes: 2_097_152 }]);
+  expect(await rows()).toHaveLength(1);
+  await remove(id);
+  expect((await post({ installId: randomUUID() })).status).toBe(429);
+});
+
+it("budgets DELETE separately, including misses, and resets both budgets on the next UTC day", async () => {
+  await usage.exec("UPDATE usage SET deletes = 999");
+  expect((await remove(randomUUID())).status).toBe(204);
+  expect((await post()).status).toBe(204);
+  expect((await remove(id)).status).toBe(429);
+  expect(await rows()).toHaveLength(1);
+  await usage.exec("UPDATE usage SET day = day - 1, batches = 3000, bytes = 2097152");
+  expect((await remove(id)).status).toBe(204);
+  expect((await post()).status).toBe(204);
+  expect(await usage.exec("SELECT batches, deletes FROM usage")).toEqual([{ batches: 1, deletes: 1 }]);
+});
+
+it("returns empty 503s and leaves D1 untouched when quota storage fails", async () => {
+  await post();
+  const before = await rows();
+  await usage.exec("CREATE TRIGGER unavailable BEFORE UPDATE ON usage BEGIN SELECT RAISE(ABORT, 'private'); END");
+  try {
+    for (const res of [await post({ installId: randomUUID() }), await remove(id)]) {
+      expect(res.status).toBe(503);
+      expect(await res.text()).toBe("");
+    }
+    expect(await rows()).toEqual(before);
+  } finally {
+    await usage.exec("DROP TRIGGER unavailable");
+  }
 });
 
 it("deletes all and only the selected install, idempotently", async () => {
