@@ -29,7 +29,7 @@ import Testing
         rate: 48000, left: kind == .drums ? clicks : silence,
         right: kind == .other ? song.right : silence)
     }
-    for engine in [StretchEngine.signalsmith, .bungee] {
+    for engine in [StretchEngine.signalsmith, .bungee, .apple] {
       p.engine = engine
       for speed in [0.5, 1] {
         p.speedRatio = speed
