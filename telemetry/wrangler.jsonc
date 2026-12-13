@@ -7,7 +7,7 @@
     {
       "binding": "DB",
       "database_name": "shedcraft-telemetry",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "21ab7357-bdee-44cb-86ec-92b2c1aa62fa",
       "migrations_dir": "migrations"
     }
   ],
