@@ -39,6 +39,17 @@ extension Session {
   func separate() { runModel(.demucs) }
   func detectBeats() { runModel(.beats) }
 
+  func analyze() {
+    run("Analyzing chords and sections") { session in
+      let result = try await AnalysisActor().analyze(session.track.pcm, project: session.p,
+        progress: session.report("Analyzing chords and sections"))
+      try Task.checkCancellation()
+      guard !session.suspended else { return }
+      let next = try result.applying(to: session.p)
+      session.edit { $0 = next }
+    }
+  }
+
   private func runModel(_ id: ModelID) {
     guard job == nil, let url = Bundle.main.url(forResource: "registry", withExtension: "json")
     else { return }
@@ -194,6 +205,7 @@ struct Mixer: View {
       }
     }
     Button("Detect Beats…") { s.detectBeats() }.disabled(s.job != nil)
+    Button("Analyze Chords & Sections") { s.analyze() }.disabled(s.job != nil)
     if s.job != nil {
       ProgressView(value: s.fraction > 0 ? s.fraction : nil) { Text(s.phase) }
       Button("Cancel") { s.job?.cancel() }

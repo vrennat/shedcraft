@@ -51,6 +51,13 @@ void shedDestroy(AudioTransportGraph *);
 bool shedSend(AudioTransportGraph *, ShedSettings, int64_t frame, int playing);
 bool shedPoll(AudioTransportGraph *, ShedStatus *);
 void shedRender(AudioTransportGraph *, float *, float *, int frames);
+// Offline only. The caller supplies a beat of stereo audio and two 12-bin
+// outputs, ordered C through B. The bank is reused for the whole recording.
+typedef struct ShedChroma ShedChroma;
+ShedChroma *shedChromaCreate(double rate, double tuningCents);
+void shedChromaRead(const ShedChroma *, const float *left, const float *right,
+                    int64_t frames, float *chroma, float *bass);
+void shedChromaDestroy(ShedChroma *);
 double shedTuning(const float *, const float *, int64_t frames, double rate);
 #ifdef __cplusplus
 }

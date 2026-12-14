@@ -1,5 +1,13 @@
 import Foundation
 
+public struct ChartOrigin: Codable, Equatable, Sendable {
+  public let generatorID, sourceSHA256: String
+  public init(generatorID: String, sourceSHA256: String) {
+    self.generatorID = generatorID
+    self.sourceSHA256 = sourceSHA256
+  }
+}
+
 public enum ChordDisplayMode: String, Codable, Sendable, CaseIterable {
   case concert, roman, nashville
 }
@@ -85,6 +93,10 @@ extension Project {
           && pitch.contains(chord.bassPitchClass ?? root)
       })
     else { throw CocoaError(.fileReadCorruptFile) }
+    if let chartOrigin {
+      guard chartOrigin.sourceSHA256 == primarySource.sha256, !chartOrigin.generatorID.isEmpty
+      else { throw CocoaError(.fileReadCorruptFile) }
+    }
     try beatGrid?.validate(for: primarySource)
   }
 }

@@ -1,0 +1,141 @@
+import Foundation
+import ShedAudio
+import ShedCore
+
+public actor AnalysisActor {
+  public init() {}
+
+  public func analyze(_ pcm: PCM, project: Project, progress: ProgressHandler) throws
+    -> ChartAnalysis
+  {
+    try Task.checkCancellation()
+    try project.validate()
+    let source = project.primarySource
+    guard pcm.rate == source.sampleRate, pcm.left.count == source.frameCount else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    let grid = project.resolvedGrid
+    let beats = try BeatFeatures.extract(
+      pcm, grid: grid, tuning: source.detectedTuningCents,
+      progress: progress)
+    let chords = try ChordViterbiDSP().recognize(beats)
+    progress(0.9)
+    try Task.checkCancellation()
+    let keys = KeyEstimator.estimate(beats, chords: chords)
+    let sections = try SectionSegmenter.segment(
+      beats, meter: grid.meter,
+      minimumFrames: project.minimumLoopFrames)
+    try Task.checkCancellation()
+    progress(1)
+    return ChartAnalysis(
+      chords: chords, keys: keys, sections: sections,
+      projectID: project.id, source: source, grid: grid)
+  }
+}
+
+public enum AnalysisError: LocalizedError {
+  case gridChanged, conflictingEdits
+  public var errorDescription: String? {
+    switch self {
+    case .gridChanged: "Timing changed during analysis. Run analysis again with the new grid."
+    case .conflictingEdits: "The new grid cannot fit all your edits. Kept the previous chart."
+    }
+  }
+}
+
+public struct ChartAnalysis: Sendable {
+  public let chords: [ChordEvent], keys: [KeySegment], sections: [SongSection]
+  fileprivate let projectID: UUID, source: AudioSourceRef, grid: BeatGrid
+
+  // Merge into the live project, never into the snapshot sent to the actor.
+  public func applying(to live: Project) throws -> Project {
+    try live.validate()
+    guard projectID == live.id, source.sha256 == live.primarySource.sha256,
+      source.frameCount == live.primarySource.frameCount,
+      source.sampleRate == live.primarySource.sampleRate,
+      source.detectedTuningCents == live.primarySource.detectedTuningCents,
+      grid == live.resolvedGrid
+    else { throw AnalysisError.gridChanged }
+    var next = live
+    next.chartOrigin = ChartOrigin(
+      generatorID: "chord_viterbi_foote_v1", sourceSHA256: source.sha256)
+    next.chords = try merge(chords, live.chords)
+    next.keys = try merge(keys, live.keys)
+    let cuts = grid.beats.filter {
+      $0.isDownbeat && live.validLoop(0, $0.sourceFrame)
+        && live.validLoop($0.sourceFrame, source.frameCount)
+    }
+    next.sections = try merge(sections, live.sections, boundaries: cuts.map(\.sourceFrame))
+    guard
+      next.sections.count <= 1
+        || next.sections.allSatisfy({ live.validLoop($0.startFrame, $0.endFrame) })
+    else { throw AnalysisError.conflictingEdits }
+    try next.validate()
+    return next
+  }
+
+  // Preserve exact chord/key edits and IDs. A renamed section follows the
+  // nearest usable downbeats if its original boundaries moved.
+  private func merge<T: ChartSpan>(_ generated: [T], _ current: [T], boundaries: [Int64]? = nil)
+    throws -> [T]
+  {
+    let edits = current.filter(\.isUserEdited)
+    guard !edits.isEmpty else { return generated }
+    var positions = boundaries ?? []
+    if positions.first != 0 { positions.insert(0, at: 0) }
+    positions.append(source.frameCount)
+    var cursor = 0
+    func snap(_ frame: Int64) -> Int64 {
+      guard boundaries != nil else { return frame }
+      while cursor + 1 < positions.count
+        && abs(positions[cursor + 1] - frame) < abs(positions[cursor] - frame)
+      {
+        cursor += 1
+      }
+      return positions[cursor]
+    }
+
+    var result = [T]()
+    var index = 0
+    var start: Int64 = 0
+    func fill(to end: Int64) {
+      guard start < end else { return }
+      while index < generated.count && generated[index].startFrame < end {
+        var span = generated[index]
+        if span.endFrame > start {
+          span.startFrame = max(start, span.startFrame)
+          if span.endFrame > end {
+            span.id = UUID()
+            span.endFrame = end
+            result.append(span)
+            break
+          }
+          result.append(span)
+        }
+        index += 1
+      }
+    }
+    for var edit in edits {
+      edit.startFrame = snap(edit.startFrame)
+      edit.endFrame = snap(edit.endFrame)
+      guard edit.startFrame >= start, edit.endFrame > edit.startFrame else {
+        throw AnalysisError.conflictingEdits
+      }
+      fill(to: edit.startFrame)
+      result.append(edit)
+      start = edit.endFrame
+    }
+    fill(to: source.frameCount)
+    return result
+  }
+}
+
+private protocol ChartSpan {
+  var id: UUID { get set }
+  var startFrame: SourceFrame { get set }
+  var endFrame: SourceFrame { get set }
+  var isUserEdited: Bool { get }
+}
+extension ChordEvent: ChartSpan {}
+extension KeySegment: ChartSpan {}
+extension SongSection: ChartSpan {}

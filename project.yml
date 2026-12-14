@@ -38,6 +38,7 @@ targets:
     dependencies:
       - target: ShedCore
       - target: ShedAudio
+      - target: ShedDSP
   ShedApp:
     type: application
     platform: macOS

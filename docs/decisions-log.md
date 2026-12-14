@@ -51,3 +51,17 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
   With the mask, beat and downbeat F1 were both 100% on each clip
   (n=7, SD 0 percentage points, ±70 ms, 357 beats and 154 downbeats).
   This measures agreement with PyTorch final0, not human annotations.
+
+## M3 phase 2 · 2026-12-13 · Codex
+
+- Run local harmony and section analysis on request against the current
+  manual or detected grid. Opening a legacy project alone must not dirty it.
+  Use tuned constant-Q magnitudes from both channels of the original mix.
+  Estimate one global key, leaving it unset without harmonic evidence.
+- Store one chord per beat plus any lead-in, using source pitch and half-open
+  frame intervals. Reanalysis overlays edited chords and keys at their exact
+  frames. Renamed sections follow the nearest usable downbeats. Reject a
+  stale grid or conflicting edits as a unit to keep the previous chart intact.
+- Compute Foote novelty directly from weighted chroma differences to avoid
+  storing a song-sized similarity matrix. Near a broad peak, allow one bar
+  of adjustment when the next phrase repeats an earlier section.

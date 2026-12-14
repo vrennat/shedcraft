@@ -356,6 +356,14 @@ extension Player: Transport {}
     case .back, .forward:
       seek(timing.adjacentBar(from: frame, forward: action == .forward, in: p))
     case .next, .previous:
+      if !p.sections.isEmpty {
+        let position = p.loop ? p.a : frame
+        let index = p.sections.lastIndex { $0.startFrame <= position } ?? 0
+        let count = p.sections.count
+        let section = p.sections[(index + (action == .next ? 1 : count-1)) % count]
+        select(section.startFrame, section.endFrame)
+        return
+      }
       let starts = Array(
         Set([Int64(0)] + p.markers.filter { $0.tier == .section }.map(\.sourceFrame))
       ).sorted()

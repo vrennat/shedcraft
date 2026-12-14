@@ -14,7 +14,7 @@ let package = Package(
       name: "ShedDSP",
       exclude: ["vendor/stretch/LICENSE.txt", "vendor/signalsmith-linear/LICENSE.txt"],
       sources: [
-        "Render.mm", "Graph.cpp", "Stretch.cpp", "Tuning.cpp", "Bungee.cpp",
+        "Render.mm", "Graph.cpp", "Stretch.cpp", "Tuning.cpp", "Chroma.cpp", "Bungee.cpp",
         "vendor/bungee/src", "vendor/bungee/pffft/pffft.c",
       ],
       cxxSettings: [
@@ -27,7 +27,7 @@ let package = Package(
         .linkedFramework("Accelerate"),
       ]),
     .target(name: "ShedAudio", dependencies: ["ShedCore", "ShedDSP"]),
-    .target(name: "ShedAnalysis", dependencies: ["ShedCore", "ShedAudio"]),
+    .target(name: "ShedAnalysis", dependencies: ["ShedCore", "ShedAudio", "ShedDSP"]),
     .executableTarget(name: "Bakeoff", dependencies: ["ShedAudio", "ShedDSP"]),
     .executableTarget(name: "ShedApp", dependencies: ["ShedCore", "ShedAudio", "ShedAnalysis"]),
     .testTarget(

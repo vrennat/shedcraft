@@ -99,6 +99,7 @@ public struct Project: Codable, Equatable, Sendable {
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var eq = [Float](repeating: 0, count: 5)
+  public var chartOrigin: ChartOrigin?
   public var beatGrid: BeatGrid?
   public var sections = [SongSection]()
   public var chords = [ChordEvent]()
