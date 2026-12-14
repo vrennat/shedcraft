@@ -24,3 +24,7 @@ conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments
    - First-launch notice, a Settings toggle that stops all sending immediately, and a "View pending telemetry" panel showing exact payloads. Batched, sent at most every few minutes, dropped (not queued forever) when offline.
    - Endpoint: a Cloudflare Worker + D1 in `telemetry/` in this repo (TypeScript strict, parameterized SQL, schema-validated payloads, size and rate limits, no IP storage).
 5. **YouTube mode (M5).** Paste a YouTube link to practice along using YouTube's official embedded player in a WKWebView: play/pause, seek, YouTube's own speed (0.25–2x), A–B loops, markers, count-in and mic auto-restart (loop control only, no stem gating). Pitch shift, stems, drum-lock, beat/chord analysis and the waveform need a local file; the UI says so and points to the yt-dlp helper. Never capture, extract or record YouTube audio or video. Verify early in M5 that the embedded player works from a native app (YouTube may require the embedding app to identify itself); if it does not, report and stop rather than work around it.
+
+## Amendment (2026-12-14)
+
+6. **macOS 26 is the minimum.** Earlier versions are not supported. This replaces macOS 15+ here and in SPEC.md.

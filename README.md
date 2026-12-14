@@ -5,7 +5,7 @@
 
 Learn songs by ear.
 
-An offline music practice player for Apple Silicon, macOS 15+. Apache-2.0.
+An offline music practice player for Apple Silicon, macOS 26+. Apache-2.0.
 
 With Xcode 16+ selected, run from the repository root.
 

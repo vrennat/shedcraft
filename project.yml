@@ -1,6 +1,6 @@
 name: Shedcraft
 settings:
-  MACOSX_DEPLOYMENT_TARGET: "15.0"
+  MACOSX_DEPLOYMENT_TARGET: "26.0"
   ARCHS: arm64
   SWIFT_VERSION: "6.0"
   SWIFT_STRICT_CONCURRENCY: complete
@@ -42,7 +42,7 @@ targets:
   ShedApp:
     type: application
     platform: macOS
-    deploymentTarget: "15.0"
+    deploymentTarget: "26.0"
     sources:
       - Sources/ShedApp
       - Resources/Assets.xcassets

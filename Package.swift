@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
   name: "Practice",
-  platforms: [.macOS(.v15)],
+  platforms: [.macOS("26.0")],
   products: [
     .library(name: "ShedAudio", targets: ["ShedAudio"]),
     .library(name: "ShedCore", targets: ["ShedCore"]),
