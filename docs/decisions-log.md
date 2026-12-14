@@ -80,3 +80,24 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
   Concert pitch at source timing for interchange. MIDI uses a single track
   with chord voicings, meter, tempo changes and section markers. Use a new
   destination for each export to protect existing recordings and projects.
+
+## M4 · 2026-12-14 · Codex
+
+- Use a separate input engine and a sink with no monitor path. This releases
+  the input independently of playback and supports different sample rates.
+  Request access only on explicit activation. Require voice processing off.
+  No mic samples, levels or restart events go to disk or diagnostics.
+- Rebuild 50 Hz stereo RMS curves in memory when staging immutable stems.
+  This avoids stale disk masks and keeps alignment, mute and mix changes
+  independent of the envelope. Start at −40 dBFS, raise the threshold to
+  twice the lower decile for leakage, cap at a quarter of peak for dense
+  or quiet parts and keep a −80 dBFS minimum.
+- Default to the only muted part, otherwise the whole loop. Save the target
+  by mixer slot so importing a replacement preserves the player's choice.
+  Editing practice settings pins that choice. Missing stems fall back to
+  whole-loop detection. Keep automatic and manual count-ins independent.
+- Use a −42 dBFS silence threshold and two attacks at least 100 ms apart.
+  Ignore smooth linear or exponential releases through the silent tail.
+  The renderer owns arming, fade and count-in so display polling cannot
+  delay a restart. A dropout never earns a trainer speed increase.
+  These heuristics still need musician tuning after M5.

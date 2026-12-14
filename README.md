@@ -5,9 +5,9 @@
 
 Learn songs by ear.
 
-An offline music practice player for Apple Silicon, macOS 15+. Apache-2.0.
+An offline music practice player for Apple Silicon, macOS 26+. Apache-2.0.
 
-With Xcode 16+ selected, run from the repository root.
+With Xcode 26+ selected, run from the repository root.
 
 ```sh
 swift test
@@ -41,6 +41,25 @@ is lost, select it again. Shedcraft checks its SHA-256 and decoded format.
 Save a Copy preserves a separate project after a conflict.
 Command-E offers audio and chart formats. Export audio to a **new** WAV or M4A
 path. The active trainer speed applies during playback. The click, count-in and reference tone are monitor-only.
+
+## Hands-free practice
+
+Use headphones or a direct instrument input. Choose the input in macOS Sound
+settings. A Bluetooth headset mic can switch playback to mono. Prefer the
+built-in mic or a USB interface.
+
+1. Play an A–B loop. In the sidebar choose the part you are practicing.
+   A single muted part is the initial target. **Whole loop** works without
+   stems or downloads, but cannot recognize rests in the missing part.
+2. Turn on **Mic Auto-Restart** with Command-Shift-L or a learned MIDI pedal.
+   Allow microphone access. The dot fills when the loop detects input.
+3. Play two distinct notes to arm each pass. Stop mid-phrase and the loop
+   fades, counts you in and returns to A. Adjust **Dropout** (1.5 beats,
+   limited to 450–1200 ms) and **Restart count-in** (2 beats) in the sidebar.
+   The manual count-in stays independent.
+
+Turn the mic off with the same shortcut. Projects remember your settings
+and always open with the mic off. Shedcraft neither saves nor sends mic audio.
 
 ## Beats and chord charts
 
@@ -110,7 +129,8 @@ The offline runner checks for an explicit socket denial before running Swift
 Testing and the C++ render probe. Use `--already-restricted` inside an existing
 outbound-denied sandbox. RTSan requires a compatible Clang or Homebrew LLVM 20+.
 See the [M1 results and manual checks](docs/m1-verification.md),
-[M2 results](docs/m2-verification.md), [M3 results](docs/m3-verification.md) and [blind listening protocol](docs/bakeoff.md).
+[M2 results](docs/m2-verification.md), [M3 results](docs/m3-verification.md),
+[M4 results](docs/m4-verification.md) and [blind listening protocol](docs/bakeoff.md).
 
 Run `scripts/package-dmg.sh` without release variables for an unsigned local
 image in .build/distribution. Move an existing image before rerunning. For an
