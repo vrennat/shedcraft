@@ -25,6 +25,7 @@ void operator delete(void *p) noexcept {
 void operator delete(void *p, std::size_t) noexcept { ::operator delete(p); }
 #endif
 
+#include "Practice.hpp"
 int main() {
   constexpr int rate = 48000;
   static float signal[rate], left[512], right[512];
@@ -46,6 +47,7 @@ int main() {
   assert(allocations == 1 && deletions == 1);
   allocations = deletions = 0;
 #endif
+  practice();
   for (int i = 0; i < 4; ++i) {
     assert(shedStage(graph, i, signal, signal, rate));
     s.voices[i] = {i ? -3.0 : 0.0, .25f, 0};

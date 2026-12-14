@@ -8,6 +8,8 @@ struct Rack: View {
       VStack(alignment: .leading, spacing: 14) {
         Mixer(s: s)
         Divider()
+        PracticeControls(s: s)
+        Divider()
         Text("Monitor").font(.title2.bold())
         Picker("Channels", selection: s.binding(\.mode)) {
           ForEach(ChannelMode.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -98,9 +100,11 @@ struct Deck: View {
         Text(String(format: "%.2f – %.2f s", Double(s.p.a) / s.rate, Double(s.p.b) / s.rate))
           .monospacedDigit()
         Spacer()
+        MicToggle(s: s)
         Image(systemName: "magnifyingglass")
         Slider(value: $s.zoom, in: 1...64).frame(width: 120).accessibilityLabel("Zoom")
       }
+      MicNotice(mic: s.mic)
       VSplitView {
         VStack(spacing: 0) {
           BarRuler(s: s)

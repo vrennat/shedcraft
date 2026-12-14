@@ -29,6 +29,7 @@ enum Action: String, CaseIterable {
   case start = "Set A"
   case end = "Set B"
   case loop = "Loop"
+  case microphone = "Mic Auto-Restart"
   case restart = "Restart"
   case click = "Metronome"
   case count = "Count-in"
@@ -53,6 +54,7 @@ extension Player: Transport {}
 @MainActor @Observable final class Session {
   let track: Track
   let player: any Transport
+  let mic = MicControl()
   @ObservationIgnored private var snapshot: RecoverySnapshot
   private var recovered = false
   let undo = UndoManager()
@@ -123,7 +125,11 @@ extension Player: Transport {}
     } catch { message = "MIDI unavailable" }
     timer = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
-        guard let self, let pos = self.player.poll() else { return }
+        guard let self else { return }
+        self.mic.checkInput()
+        guard let pos = self.player.poll() else { return }
+        self.mic.armed = pos.armed
+        self.mic.signalPresent = pos.signalPresent
         if self.player.renderFailed { self.stemMessage = "Render failed. Try another engine." }
         self.frame = pos.frame
         self.playing = pos.playing
@@ -133,6 +139,7 @@ extension Player: Transport {}
     }
   }
   func close() {
+    mic.stop()
     suspended = true
     if phase == "Checking model",
       let sheet = NSApp.windows.first(where: { $0.isSheet && $0.sheetParent is PracticeWindow })
@@ -351,6 +358,8 @@ extension Player: Transport {}
         send(playing: 1)
       }
       playing.toggle()
+    case .microphone:
+      if !suspended, let input = player as? any PracticeInput { mic.toggle(input) }
     case .restart: send(frame: p.loop ? p.a : p.anchor, playing: 1)
     case .rewind: send(frame: p.anchor)
     case .anchor: edit { $0.anchor = frame }

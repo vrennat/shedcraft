@@ -15,12 +15,14 @@ def functions(path):
 for name, body in functions(sys.argv[1]):
     if "AudioTimeStamp" in name and "BufferList" in name:
         raise SystemExit("Swift audio callback in Player.o: " + name + "\n" + body)
-blocks = [body for name, body in functions(sys.argv[2]) if "block_invoke" in name]
-if len(blocks) != 1:
-    raise SystemExit("Expected exactly one source-node render block")
-body = blocks[0]
-print(body)
-calls = re.findall(r"ARM64_RELOC_BRANCH26\s+(\S+)", body)
-if calls != ["_shedRender"] or re.search(r"\b(?:blr|br|blraa|braa)\b", body):
-    raise SystemExit("Unexpected render block calls")
+blocks = [(name, body) for name, body in functions(sys.argv[2]) if "block_invoke" in name]
+expected = {"shedSourceNode": "_shedRender", "shedSinkNode": "_shedInput"}
+for name, body in blocks:
+    print(name, body)
+    key = next((key for key in expected if key in name), None)
+    calls = re.findall(r"ARM64_RELOC_BRANCH26\s+(\S+)", body)
+    if not key or calls != [expected.pop(key)] or re.search(r"\b(?:blr|br|blraa|braa)\b", body):
+        raise SystemExit("Unexpected audio block calls")
+if expected:
+    raise SystemExit("Missing audio blocks: " + str(expected))
 PY

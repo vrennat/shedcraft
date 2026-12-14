@@ -18,3 +18,22 @@ AVAudioSourceNode *shedSourceNode(AudioTransportGraph *graph, AVAudioFormat *for
         return noErr;
       }];
 }
+
+// The capture engine stops and detaches before graph teardown. The first
+// stereo pair (or mono input) is borrowed only for this callback.
+AVAudioSinkNode *shedSinkNode(AudioTransportGraph *graph, double inputRate) {
+  return [[AVAudioSinkNode alloc] initWithReceiverBlock:
+      ^OSStatus(const AudioTimeStamp *, AVAudioFrameCount n, const AudioBufferList *list) {
+        if (!list || !list->mNumberBuffers || n > INT32_MAX)
+          return kAudio_ParamError;
+        const auto &left = list->mBuffers[0];
+        const auto &right = list->mBuffers[list->mNumberBuffers > 1 ? 1 : 0];
+        if (!left.mData || !right.mData || left.mNumberChannels != 1 ||
+            right.mNumberChannels != 1 || left.mDataByteSize < n * sizeof(float) ||
+            right.mDataByteSize < n * sizeof(float))
+          return kAudio_ParamError;
+        shedInput(graph, static_cast<const float *>(left.mData),
+                  static_cast<const float *>(right.mData), int(n), inputRate);
+        return noErr;
+      }];
+}

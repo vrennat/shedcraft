@@ -12,9 +12,13 @@ extension Project {
     }
     let solo = stems.contains(where: \.isSoloed)
     var voices = Array(repeating: ShedVoice(), count: 4)
-    for stem in stems where originalMix != true {
+    let config = resolvedPractice
+    s.holdBeats = config.holdBeats
+    s.restartBeats = Int32(config.countIn)
+    for stem in stems {
       let i = stem.kind.slot
-      s.mask |= 1 << i
+      if stem.kind == config.target { s.targetStem = Int32(i + 1) }
+      if originalMix != true { s.mask |= 1 << i }
       voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
       voices[i].offset = stem.alignmentOffsetFrames
       if !stem.isMuted && (!solo || stem.isSoloed) {
@@ -42,6 +46,7 @@ extension Project {
 }
 
 public struct Position: Sendable {
+  public let armed, signalPresent: Bool
   public let frame: Int64, playing: Bool, speed: Double, count: Int
 }
 
@@ -51,7 +56,7 @@ private func stage(
   _ graph: OpaquePointer, _ project: Project, _ audio: StemAudio,
   _ loaded: inout [StemKind: UUID]
 ) -> Bool {
-  for stem in project.stems where project.originalMix != true && loaded[stem.kind] != stem.id {
+  for stem in project.stems where loaded[stem.kind] != stem.id {
     guard let pcm = audio[stem.id], pcm.rate == project.primarySource.sampleRate,
       shedStage(graph, Int32(stem.kind.slot), pcm.left, pcm.right, Int64(pcm.left.count))
     else { return false }
@@ -61,6 +66,19 @@ private func stage(
 }
 
 public final class Player {
+  private var microphone: Microphone?
+  public var inputRunning: Bool { microphone?.running == true }
+  public func startInput() throws -> Bool {
+    stopInput()
+    let input = try Microphone(graph: graph)
+    microphone = input
+    shedListen(graph, true)
+    return input.bluetooth
+  }
+  public func stopInput() {
+    microphone = nil
+    shedListen(graph, false)
+  }
   private var stagedGrid: BeatGrid?
   private var loaded = [StemKind: UUID]()
   public var renderFailed: Bool { shedFailed(graph) }
@@ -86,6 +104,7 @@ public final class Player {
     try engine.start()
   }
   deinit {
+    stopInput()
     engine.stop()
     engine.detach(node)
     shedDestroy(graph)
@@ -105,7 +124,8 @@ public final class Player {
     var s = ShedStatus()
     guard shedPoll(graph, &s) else { return nil }
     while shedPoll(graph, &s) {}
-    return Position(frame: s.frame, playing: s.playing, speed: s.speed, count: Int(s.count))
+    return Position(armed: s.armed, signalPresent: s.signalPresent, frame: s.frame,
+      playing: s.playing, speed: s.speed, count: Int(s.count))
   }
 }
 
@@ -124,7 +144,8 @@ public enum Bounce {
     defer { shedDestroy(graph) }
     var settings = project.settings()
     var loaded = [StemKind: UUID]()
-    guard stage(graph, project, audio, &loaded) else { throw CocoaError(.fileReadCorruptFile) }
+    guard project.originalMix == true || stage(graph, project, audio, &loaded)
+    else { throw CocoaError(.fileReadCorruptFile) }
     settings.loop = loop
     settings.click = false
     settings.countIn = 0
