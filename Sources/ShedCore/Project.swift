@@ -85,6 +85,13 @@ public enum ChannelMode: Int, Codable, CaseIterable, Sendable {
     ["Stereo", "Mono sum", "Left only", "Right only", "Center cancel"][rawValue]
   }
 }
+public struct PracticeConfig: Codable, Equatable, Sendable {
+  public var target: StemKind?
+  public var holdBeats = 1.5
+  public var countIn = 2
+  public init() {}
+}
+
 public struct Project: Codable, Equatable, Sendable {
   public var schemaVersion = 1
   public var id = UUID()
@@ -95,6 +102,14 @@ public struct Project: Codable, Equatable, Sendable {
   public var anchor: SourceFrame = 0, grid: SourceFrame = 0, a: SourceFrame = 0, b: SourceFrame
   public var step = 5, passes = 3, target = 100
   public var engine = StretchEngine.signalsmith
+  public var practice: PracticeConfig?
+  public var resolvedPractice: PracticeConfig {
+    if let practice { return practice }
+    var config = PracticeConfig()
+    let muted = stems.filter(\.isMuted)
+    if muted.count == 1 { config.target = muted[0].kind }
+    return config
+  }
   public var originalMix: Bool?
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
@@ -170,6 +185,10 @@ public struct Project: Codable, Equatable, Sendable {
         (readingLegacy || n < minimumLoopFrames) ? valid($0.a, $0.b) : validLoop($0.a, $0.b)
       })
     else { throw CocoaError(.fileReadCorruptFile) }
+    if let practice {
+      guard (0.5...4).contains(practice.holdBeats), (1...4).contains(practice.countIn)
+      else { throw CocoaError(.fileReadCorruptFile) }
+    }
     try validateChart()
   }
 }

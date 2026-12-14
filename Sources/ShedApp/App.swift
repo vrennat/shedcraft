@@ -101,6 +101,10 @@ final class PracticeWindow: NSWindow {
         session.perform(mods == .command ? Action.solos[slot] : Action.mutes[slot])
         return
       }
+      if mods == [.command, .shift], event.keyCode == 37 {
+        if !event.isARepeat { session.perform(.microphone) }
+        return
+      }
       if mods == [.command, .shift], event.keyCode == 2 {
         session.perform(.drumLock)
         return

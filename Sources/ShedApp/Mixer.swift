@@ -19,7 +19,7 @@ extension Session {
   var monitor: Project {
     var result = p
     result.beatGrid = timing
-    if p.originalMix == true || missingStems { result.stems = [] }
+    if missingStems { result.stems = [] }
     return result
   }
   var missingStems: Bool { p.stems.contains { assets[$0.id] == nil } }
