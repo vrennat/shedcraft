@@ -1,5 +1,6 @@
 #include "ShedDSP.h"
 #include "TimeStretcher.hpp"
+#include "Practice.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -82,6 +83,7 @@ struct Voice {
 struct Bank {
   std::atomic<bool> retired{false};
   Voice voices[4];
+  std::shared_ptr<const shed::Activity> activity[4];
   int mask = 0, kind = 0;
   void reset() {
     for (auto &v : voices)
@@ -153,6 +155,21 @@ struct AudioTransportGraph {
   int historyIndex = 0;
   int64_t length;
   std::atomic<bool> failed{false};
+  // Input is the sole producer of windows. Odd epochs accept input, even
+  // epochs discard it. Never carry partial windows across transport changes.
+  static_assert(std::atomic<uint64_t>::is_always_lock_free);
+  struct Window { uint64_t epoch; float rms; };
+  Queue<Window, 16> windows;
+  std::atomic<uint64_t> epoch{0}, request{0};
+  uint64_t inputEpoch = 0, applied = 0, restarts = 0;
+  double energy = 0;
+  int samples = 0;
+  shed::Listener listener;
+  int fading = 0, restartFadeSize;
+  void resetListener() {
+    listener = {};
+    epoch.store((epoch.load() | 1) + 1);
+  }
   Queue<Command> commands;
   Queue<ShedStatus> statuses;
   Command config{};
@@ -165,6 +182,7 @@ struct AudioTransportGraph {
   uint64_t wraps = 0;
   AudioTransportGraph(double sr, const float *l, const float *r, int64_t n)
       : rate(sr), length(n), master(std::make_shared<Stereo>(l, r, n)) {
+    restartFadeSize = int(std::round(rate * .08));
     fadeSize = int(std::round(rate * .005));
     tailL.resize(fadeSize);
     tailR.resize(fadeSize);
@@ -176,6 +194,7 @@ struct AudioTransportGraph {
   // Producer-only state. Reclaim retired banks and build replacements here,
   // never on the render thread.
   std::shared_ptr<Stereo> master, stems[4];
+  std::shared_ptr<shed::Activity> activity[4];
   std::vector<std::unique_ptr<Bank>> banks;
   std::unique_ptr<BeatTable> staged;
   std::vector<std::unique_ptr<BeatTable>> tables;
@@ -200,6 +219,7 @@ struct AudioTransportGraph {
       next->mask = s.mask;
       next->kind = s.engine;
       for (int i = 0; i < 4; ++i) {
+        next->activity[i] = activity[i];
         if (!((s.mask ? s.mask : 1) & (1 << i)))
           continue;
         auto &v = next->voices[i];
@@ -275,6 +295,12 @@ struct AudioTransportGraph {
     bool changed = s.speed != old.speed;
     bool jump = cmd.frame >= 0 || (s.loop && (frame < s.a || frame >= s.b));
     const bool boundary = s.loop != old.loop || (s.loop && (s.a != old.a || s.b != old.b));
+    if (jump || boundary || cmd.playing >= 0 || cmd.bank ||
+        s.targetStem != old.targetStem || s.holdBeats != old.holdBeats ||
+        (s.targetStem && s.voices[s.targetStem - 1].offset != old.voices[s.targetStem - 1].offset)) {
+      resetListener();
+      fading = 0;
+    }
     if (jump || cmd.playing >= 0 || changed || s.pitch != old.pitch || boundary)
       transition();
     if (changed || restart || jump || s.passes != old.passes)
@@ -328,18 +354,65 @@ struct AudioTransportGraph {
                                    exp(-t / (rate * .005)))
                            : 0;
   }
+  double pulse(int64_t at) const {
+    double regular = rate * 60 / config.settings.bpm;
+    return (beats ? beats->interval(at, regular) : regular) / speed;
+  }
+  bool expectedAt(int64_t position) const {
+    const auto &s = config.settings;
+    if (!s.targetStem)
+      return true;
+    int slot = s.targetStem - 1;
+    const auto &mask = current->activity[slot];
+    return mask && mask->expected(position - s.voices[slot].offset, rate);
+  }
+  void listen() {
+    auto mode = request.load();
+    if (mode != applied) {
+      applied = mode;
+      resetListener();
+      fading = 0;
+    }
+    const auto &s = config.settings;
+    if (!(mode & 1) || !playing || !s.loop || countdown > 0 || fading)
+      return;
+    auto pass = epoch.load() | 1;
+    epoch.store(pass);
+    Window w{};
+    for (int i = 0; i < 16 && windows.pop(w); ++i) {
+      if (w.epoch != pass)
+        continue;
+      if (listener.observe(w.rms, expectedAt(frame), s.holdBeats * pulse(frame) / rate)) {
+        fading = restartFadeSize;
+        resetListener();
+        ++restarts;
+        break;
+      }
+    }
+  }
   void render(float *l, float *r, int remaining) {
     Command cmd{};
     for (int i = 0; i < 256 && commands.pop(cmd); i++)
       apply(cmd);
     const auto &s = config.settings;
+    listen();
     while (remaining > 0) {
       int n = std::min(remaining, 512);
+      if (fading)
+        n = std::min(n, fading);
       bool active = playing && countdown <= 0;
       auto end = s.loop ? s.b : length;
       if (active) {
         n = std::min<double>(
             n, std::max(1., ceil((end - frame - fraction) / speed - 1e-9)));
+        // At double speed even a single rest bin can fall between mic
+        // observations. Sample the intervening source span at <= 20 ms.
+        if (s.targetStem && listener.quiet) {
+          int stride = std::max(1, int(rate / (50 * speed)));
+          for (int i = 0; i < n; i += stride)
+            if (!expectedAt(frame + int64_t(fraction + i * speed)))
+              listener.quiet = 0;
+        }
         voice(l, r, n);
       } else {
         if (countdown > 0)
@@ -412,8 +485,9 @@ struct AudioTransportGraph {
         auto limit = [](float x) {
           return std::isfinite(x) ? std::clamp(x, -1.f, 1.f) : 0.f;
         };
-        l[i] = limit(a + cue);
-        r[i] = limit(b + cue);
+        float gain = fading ? float(fading - i - 1) / (restartFadeSize - 1) : 1;
+        l[i] = gain * limit(a + cue);
+        r[i] = gain * limit(b + cue);
       }
       if (active) {
         double delta = fraction + n * speed;
@@ -426,8 +500,10 @@ struct AudioTransportGraph {
             // additional pre-roll, even in a large multi-wrap pull.
             transition(true);
             frame = s.a + (frame - end);
-            ++wraps;
-            if (s.passes > 0 && ++passes >= s.passes) {
+            resetListener();
+            if (!fading)
+              ++wraps;
+            if (!fading && s.passes > 0 && ++passes >= s.passes) {
               passes = 0;
               if (speed < s.target)
                 speed = std::min(s.target, speed + s.step);
@@ -442,13 +518,26 @@ struct AudioTransportGraph {
           }
         }
       }
+      if (fading) {
+        fading -= n;
+        if (!fading) beginRestart();
+      }
       l += n;
       r += n;
       remaining -= n;
     }
     statuses.push({frame, speed,
                    countdown > 0 ? int(ceil(countdown / beatLength)) : 0,
-                   playing, wraps});
+                   playing, wraps, restarts, listener.attacks >= 2, listener.signalPresent()});
+  }
+  void beginRestart() {
+    releasePrevious();
+    current->reset();
+    fade = 0;
+    frame = config.settings.a;
+    fraction = 0;
+    beatLength = std::max(1., std::round(pulse(frame)));
+    countdown = beatLength * config.settings.restartBeats;
   }
 };
 
@@ -462,6 +551,7 @@ bool shedStage(AudioTransportGraph *g, int slot, const float *l, const float *r,
   if (slot < 0 || slot >= 4 || n != g->length || !l || !r)
     return false;
   g->stems[slot] = std::make_shared<Stereo>(l, r, n);
+  g->activity[slot] = std::make_shared<shed::Activity>(l, r, n, g->rate);
   g->modified = true;
   return true;
 }
@@ -477,6 +567,33 @@ bool shedStageBeats(AudioTransportGraph *g, const int64_t *frames, int64_t count
   g->staged = std::move(table);
   return true;
 }
+void shedListen(AudioTransportGraph *g, bool enabled) {
+  g->request.store((g->request.load() & ~uint64_t(1)) + 2 + enabled);
+}
+#if __has_attribute(nonblocking)
+__attribute__((nonblocking))
+#endif
+void shedInput(AudioTransportGraph *g, const float *l, const float *r,
+               int n, double rate) {
+  auto pass = g->epoch.load();
+  if (!(pass & 1) || !l || !r || !(rate >= 8000 && rate <= 384000))
+    return;
+  if (pass != g->inputEpoch) {
+    g->inputEpoch = pass;
+    g->samples = 0;
+    g->energy = 0;
+  }
+  int width = int(std::round(rate / 50));
+  for (int i = 0; i < n; ++i) {
+    g->energy += double(l[i]) * l[i] + double(r[i]) * r[i];
+    if (++g->samples == width) {
+      float rms = float(std::sqrt(g->energy / (2 * width)));
+      g->windows.push({pass, rms});
+      g->samples = 0;
+      g->energy = 0;
+    }
+  }
+}
 bool shedFailed(AudioTransportGraph *g) { return g->failed.exchange(false); }
 void shedDestroy(AudioTransportGraph *g) { delete g; }
 bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
@@ -486,6 +603,9 @@ bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
     return false;
   if (s.loop && (s.a < 0 || s.b > g->length || s.b <= s.a ||
                  s.b - s.a < std::ceil(g->rate / 20)))
+    return false;
+  if (s.targetStem < 0 || s.targetStem > 4 || s.restartBeats < 0 ||
+      s.restartBeats > 4 || !(s.holdBeats >= 0 && s.holdBeats <= 4))
     return false;
   if (s.mask < 0 || s.mask > 15)
     return false;

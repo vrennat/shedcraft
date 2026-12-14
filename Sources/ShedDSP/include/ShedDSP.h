@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #ifdef __OBJC__
-@class AVAudioSourceNode, AVAudioFormat;
+@class AVAudioSinkNode, AVAudioSourceNode, AVAudioFormat;
 #endif
 #ifdef __cplusplus
 extern "C" {
@@ -26,17 +26,23 @@ typedef struct {
   int passes, mode, countIn;
   float eq[5];
   bool loop, click, tone;
+  int targetStem; // 0 for whole loop, otherwise slot + 1
+  double holdBeats;
+  int restartBeats;
 } ShedSettings;
 typedef struct {
   int64_t frame;
   double speed;
   int count;
   bool playing;
-  uint64_t wraps;
+  uint64_t wraps, restarts;
+  bool armed, signalPresent;
 } ShedStatus;
 AudioTransportGraph *shedCreate(double rate, const float *l, const float *r,
                                 int64_t frames);
 #ifdef __OBJC__
+AVAudioSinkNode *shedSinkNode(AudioTransportGraph *, double inputRate)
+    __attribute__((ns_returns_retained));
 AVAudioSourceNode *shedSourceNode(AudioTransportGraph *, AVAudioFormat *)
     __attribute__((ns_returns_retained));
 #endif
@@ -45,6 +51,10 @@ bool shedStage(AudioTransportGraph *, int slot, const float *l, const float *r, 
 // On the producer, stage strictly increasing source positions for the next
 // successful send. An empty table restores the constant tempo fallback.
 bool shedStageBeats(AudioTransportGraph *, const int64_t *frames, int64_t count);
+// Stop the input producer before disabling or destroying the graph.
+void shedListen(AudioTransportGraph *, bool enabled);
+void shedInput(AudioTransportGraph *, const float *left, const float *right,
+               int frames, double inputRate);
 bool shedFailed(AudioTransportGraph *);
 void shedDestroy(AudioTransportGraph *);
 // -1 leaves frame or playing unchanged. Settings are copied.
