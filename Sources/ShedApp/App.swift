@@ -14,6 +14,7 @@ import UniformTypeIdentifiers
   }
   let document = PracticeDocument()
   let preferences = Preferences()
+  private var video: VideoWindow?
   func applicationDidFinishLaunching(_ notification: Notification) {
     let main = NSMenu()
     func menu(_ title: String) -> NSMenu {
@@ -31,6 +32,7 @@ import UniformTypeIdentifiers
       keyEquivalent: "q")
     let file = menu("File")
     file.addItem(withTitle: "Open…", action: #selector(openFile), keyEquivalent: "o").target = self
+    file.addItem(withTitle: "Practice with YouTube…", action: #selector(openVideo), keyEquivalent: "y").target = self
     file.addItem(withTitle: "Save Project…", action: #selector(saveFile), keyEquivalent: "s")
       .target = self
     file.addItem(withTitle: "Save a Copy…", action: #selector(copyProject), keyEquivalent: "S")
@@ -56,6 +58,11 @@ import UniformTypeIdentifiers
     NSApp.activate(ignoringOtherApps: true)
     preferences.showNotice()
     document.offerRecovery()
+  }
+  @objc func openVideo() {
+    if let session = document.session, session.playing { session.perform(.pause) }
+    if video == nil { video = VideoWindow() }
+    video?.makeKeyAndOrderFront(nil)
   }
   @objc func settings() { preferences.open() }
   @objc func openFile() { document.choose() }
@@ -155,6 +162,7 @@ final class PracticeWindow: NSWindow {
         Image(systemName: "waveform").font(.system(size: 64)).foregroundStyle(Color.accentColor)
         Text("Shedcraft").font(.largeTitle.bold())
         Text("Open a local recording or a saved practice project.").foregroundStyle(.secondary)
+        Button("Practice with YouTube…") { (NSApp.delegate as? Application)?.openVideo() }
         Button("Open…") { [weak self] in self?.choose() }.buttonStyle(.borderedProminent)
           .controlSize(.large)
       }.frame(maxWidth: .infinity, maxHeight: .infinity))
