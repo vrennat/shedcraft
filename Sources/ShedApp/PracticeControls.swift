@@ -10,18 +10,6 @@ protocol PracticeInput: AnyObject {
 }
 extension Player: PracticeInput {}
 
-/// Only one feature listens at a time. Claiming the mic stops the previous user.
-@MainActor final class MicLease {
-  static let shared = MicLease()
-  private weak var holder: AnyObject?
-  private var release: (@MainActor () -> Void)?
-  func claim(_ owner: AnyObject, release: @escaping @MainActor () -> Void) {
-    if holder !== owner { self.release?() }
-    holder = owner
-    self.release = release
-  }
-}
-
 @MainActor @Observable final class MicControl {
   private weak var input: (any PracticeInput)?
   private(set) var pending: Task<Void, Never>?
@@ -53,7 +41,6 @@ extension Player: PracticeInput {}
     }
   ) {
     if enabled { stop(); return }
-    MicLease.shared.claim(self) { [weak self] in self?.stop() }
     message = "Requesting microphone access…"
     pending = Task { [weak self, weak device] in
       let allowed = await permission()

@@ -28,3 +28,4 @@ conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments
 ## Amendment (2026-12-14)
 
 6. **macOS 26 is the minimum.** Earlier versions are not supported. This replaces macOS 15+ here and in SPEC.md.
+7. **YouTube songs are downloaded, not embedded** (Tanner, after trying YouTube mode). This replaces amendment 5, including its "never capture" rule, and the SPEC non-goal on online audio. The app runs the user's own yt-dlp (still none bundled) and opens the audio as a local recording.

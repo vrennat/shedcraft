@@ -66,8 +66,8 @@ The Apache license accompanies the app in LICENSE. Shedcraft implements
 its own Swift note decoder. The optional download supplies the ICASSP 2022
 Core ML package. No Python runtime or Python package is installed.
 
-YouTube playback uses the [YouTube IFrame Player API](https://developers.google.com/youtube/iframe_api_reference)
-through Apple's WebKit. The external yt-dlp project is linked for reference only.
+YouTube import runs a user-installed [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+Neither yt-dlp nor its runtime is distributed with Shedcraft.
 
 ## Optional model downloads
 

@@ -104,21 +104,21 @@ Beat-quantized MIDI snaps to the current grid and follows tempo changes.
 Both start at the selection origin, preserve trailing rests and use source
 note numbers. Pitch curves are visual only. Choose a new destination.
 
-## YouTube practice
+## YouTube songs
 
-Use File → Practice with YouTube (Command-Y). Paste an HTTPS video link and
-choose Load video. This opens YouTube’s official online player in a separate
-window. YouTube controls availability, seeking precision and playback rates
-within 0.25–2×. Use Space, I, O, L, M and Backspace for playback, boundaries,
-looping, markers and restart. Set a count-in and tempo for restarts. Markers
-are temporary. A–B loops can have a gap while YouTube seeks.
+Install yt-dlp and a JavaScript runtime once (`brew install yt-dlp deno`).
+Shedcraft bundles neither. Use File → Add from YouTube (Command-Y), paste an
+HTTPS video link and choose Download. The audio is saved to `Music/Shedcraft`
+and opens like any local recording, with the waveform, markers, pitch, stems
+and analysis. Live streams are not supported. YouTube's terms restrict
+downloading; use only recordings you have the right to download.
 
-Use headphones and a hardware microphone. With a loop enabled, Command-Shift-L
-arms mic restart. Two attacks followed by 0.8 seconds of quiet restart the
-loop without stem gating. Only input levels drive this control. Shedcraft
-never captures or stores YouTube media. For waveform, pitch, stems, drum lock,
-beat or chord analysis, open a local recording you have rights to use.
-The [yt-dlp helper](https://github.com/yt-dlp/yt-dlp) is external.
+## Tempo
+
+A newly opened recording gets a tempo and a first downbeat estimated without a
+model. The estimate assumes a steady tempo and can be off by half or double,
+or place the downbeat on the wrong beat. Adjust the BPM stepper, use manual
+tempo, or run Detect Beats for a grid that follows tempo changes.
 
 ## Stems and pitch
 

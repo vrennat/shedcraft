@@ -327,6 +327,28 @@ extension Player: Transport {}
     frame = a
     send(frame: a)
   }
+  /// Fills in a new recording's tempo. It is recomputed on each open, so it
+  /// neither dirties the document nor enters undo.
+  @discardableResult func estimateTempo() -> Task<Void, Never> {
+    let pcm = track.pcm
+    return Task { [weak self] in
+      let found = await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value
+      guard let self, let found, !suspended, p.beatGrid == nil, p.bpm == saved.bpm,
+        p.grid == saved.grid
+      else { return }
+      var next = p
+      var clean = saved
+      do {
+        try next.useManualTempo(found.bpm, barOne: found.barOne)
+        try clean.useManualTempo(found.bpm, barOne: found.barOne)
+      } catch { return }
+      p = next
+      saved = clean
+      timing = next.resolvedGrid
+      send()
+      message = String(format: "Detected %.1f BPM", found.bpm)
+    }
+  }
   func setTempo(_ bpm: Double, barOne: Int64) {
     edit { project in
       do { try project.useManualTempo(bpm, barOne: barOne) }
