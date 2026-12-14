@@ -67,17 +67,17 @@ private struct EQInspector: View {
   var body: some View {
     let bands = s.p.bands
     if let band = bands.first(where: { $0.slot == selected }) {
-      VStack(spacing: 4) {
+      VStack(spacing: 6) {
+        HStack(spacing: 2) {
+          ForEach(EQBand.Kind.allCases, id: \.self) { kind in
+            ShapeButton(kind: kind, selected: band.kind == kind, tint: color(band.slot)) {
+              change(band) { $0.kind = kind }
+            }
+          }
+        }.frame(maxWidth: 300)
         HStack(spacing: 6) {
           Circle().fill(color(band.slot)).frame(width: 8, height: 8)
-          Picker(
-            "Shape",
-            selection: Binding(
-              get: { band.kind },
-              set: { kind in change(band) { $0.kind = kind } })
-          ) {
-            ForEach(EQBand.Kind.allCases, id: \.self) { Text($0.title).tag($0) }
-          }.labelsHidden()
+          Text(band.kind.title).font(.caption.weight(.semibold))
           Spacer(minLength: 0)
           Chip(
             title: "On",
@@ -133,6 +133,72 @@ private enum EQAxis {
   }
   static func text(_ hz: Double) -> String {
     hz < 1000 ? "\(Int(hz.rounded())) Hz" : String(format: "%.2f kHz", hz / 1000)
+  }
+}
+
+/// One filter shape, drawn as the curve it makes.
+private struct ShapeButton: View {
+  let kind: EQBand.Kind
+  let selected: Bool
+  let tint: Color
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      ShapeGlyph(kind: kind)
+        .stroke(selected ? Color.black : .primary.opacity(0.7),
+          style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        .frame(width: 20, height: 12)
+        .frame(maxWidth: .infinity, minHeight: 24)
+        .background(selected ? tint : .primary.opacity(0.07), in: .rect(cornerRadius: 5))
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(kind.title)
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .tip(kind.title)
+  }
+}
+
+private struct ShapeGlyph: Shape {
+  let kind: EQBand.Kind
+
+  func path(in rect: CGRect) -> Path {
+    func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+      CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
+    }
+    var path = Path()
+    switch kind {
+    case .bell:
+      path.move(to: at(0, 0.8))
+      path.addCurve(to: at(0.5, 0.1), control1: at(0.3, 0.8), control2: at(0.3, 0.1))
+      path.addCurve(to: at(1, 0.8), control1: at(0.7, 0.1), control2: at(0.7, 0.8))
+    case .lowShelf:
+      path.move(to: at(0, 0.2))
+      path.addLine(to: at(0.25, 0.2))
+      path.addCurve(to: at(0.75, 0.7), control1: at(0.5, 0.2), control2: at(0.5, 0.7))
+      path.addLine(to: at(1, 0.7))
+    case .highShelf:
+      path.move(to: at(0, 0.7))
+      path.addLine(to: at(0.25, 0.7))
+      path.addCurve(to: at(0.75, 0.2), control1: at(0.5, 0.7), control2: at(0.5, 0.2))
+      path.addLine(to: at(1, 0.2))
+    case .lowCut:
+      path.move(to: at(0.05, 1))
+      path.addCurve(to: at(0.6, 0.3), control1: at(0.2, 0.45), control2: at(0.35, 0.3))
+      path.addLine(to: at(1, 0.3))
+    case .highCut:
+      path.move(to: at(0, 0.3))
+      path.addLine(to: at(0.4, 0.3))
+      path.addCurve(to: at(0.95, 1), control1: at(0.65, 0.3), control2: at(0.8, 0.45))
+    case .notch:
+      path.move(to: at(0, 0.25))
+      path.addLine(to: at(0.32, 0.25))
+      path.addQuadCurve(to: at(0.5, 1), control: at(0.48, 0.3))
+      path.addQuadCurve(to: at(0.68, 0.25), control: at(0.52, 0.3))
+      path.addLine(to: at(1, 0.25))
+    }
+    return path
   }
 }
 

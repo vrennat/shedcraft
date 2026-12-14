@@ -274,7 +274,9 @@ final class PracticeWindow: NSWindow {
         session = editor
         window.contentViewController = practiceWorkspace(editor)
         window.title = track.project.primarySource.name + " — Shedcraft"
-        if track.diskState == nil && recovery.state == nil { editor.estimateTempo() }
+        if track.diskState == nil && recovery.state == nil {
+          editor.autoAnalyze(after: editor.estimateTempo())
+        }
       } catch {
         window.title = "Shedcraft"
         NSAlert(error: error).runModal()

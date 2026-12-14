@@ -122,26 +122,77 @@ extension Session {
           session.pitchNotes = notes
           session.message = notes.isEmpty ? "No notes detected." : "Detected \(notes.count) notes."
         case .demucs:
-          session.phase = "Preparing HTDemucs"
-          let separator = try Demucs(model: manager.model, archive: archive)
-          let result = try await separator.split(
-            session.track.pcm, source: session.p.primarySource,
-            progress: session.report("Separating"))
-          try Task.checkCancellation()
-          session.install(result)
+          try await session.splitStems(manager.model, archive)
         case .beats:
-          session.phase = "Detecting beats"
-          let tracker = try await Task.detached(priority: .utility) {
-            try BeatThis(model: manager.model, archive: archive)
-          }.value
-          try Task.checkCancellation()
-          let prediction = try await tracker.track(session.track.pcm, progress: session.report("Detecting beats"))
-          try Task.checkCancellation()
+          let prediction = try await session.predictBeats(manager.model, archive)
           try await session.applyBeats(prediction, startedWith: initial, thenChart: thenChart)
         }
       }
     } catch { stemMessage = error.localizedDescription }
     return true
+  }
+
+  private func splitStems(_ model: Model, _ archive: Data) async throws {
+    phase = "Preparing HTDemucs"
+    let separator = try Demucs(model: model, archive: archive)
+    let result = try await separator.split(
+      track.pcm, source: p.primarySource, progress: report("Separating stems"))
+    try Task.checkCancellation()
+    install(result)
+  }
+
+  private func predictBeats(_ model: Model, _ archive: Data) async throws -> BeatPrediction {
+    phase = "Detecting beats"
+    let tracker = try await Task.detached(priority: .utility) {
+      try BeatThis(model: model, archive: archive)
+    }.value
+    try Task.checkCancellation()
+    let prediction = try await tracker.track(track.pcm, progress: report("Detecting beats"))
+    try Task.checkCancellation()
+    return prediction
+  }
+
+  /// A model already on this Mac. Never downloads or asks.
+  private func downloaded(_ id: ModelID) async throws -> (model: Model, archive: Data)? {
+    guard let url = Bundle.main.url(forResource: "registry", withExtension: "json") else {
+      return nil
+    }
+    let manager = try ModelDownloadManager(registry: url, id: id)
+    let data = await Task.detached(priority: .utility) { try? manager.installed() }.value
+    try Task.checkCancellation()
+    return data.map { (manager.model, $0) }
+  }
+
+  /// What a new recording gets without being asked: beats and a first chart, then stems,
+  /// then the chart read again from the stems.
+  func autoAnalyze(after tempo: Task<Void, Never>) {
+    run("Listening to the recording") { session in
+      await tempo.value
+      try Task.checkCancellation()
+      var missing = [String]()
+      if let beats = try await session.downloaded(.beats) {
+        let before = session.p
+        let prediction = try await session.predictBeats(beats.model, beats.archive)
+        try session.installBeats(prediction, startedWith: before)
+        if session.p.beatGrid != nil { try await session.chart(after: session.message) }
+      } else {
+        missing.append("beat")
+      }
+      if let demucs = try await session.downloaded(.demucs) {
+        try await session.splitStems(demucs.model, demucs.archive)
+        if session.p.chartOrigin != nil {
+          let shown = session.chartVisible
+          try await session.chart()
+          session.chartVisible = shown
+        }
+      } else {
+        missing.append("stem")
+      }
+      if !missing.isEmpty {
+        session.message =
+          "Download the \(missing.joined(separator: " and ")) models once to analyze new recordings automatically."
+      }
+    }
   }
 
   /// Installs detected beats, then reads any generated chart again: it belongs to the old beats.
@@ -245,6 +296,18 @@ extension Session {
   }
 }
 
+/// What is being worked out in the background, where its result will appear.
+struct JobProgress: View {
+  let s: Session
+  var body: some View {
+    VStack(spacing: 4) {
+      Text(s.phase).font(.caption).foregroundStyle(.secondary)
+      ProgressView(value: s.fraction > 0 ? s.fraction : nil)
+        .progressViewStyle(.linear).frame(maxWidth: 220)
+    }.frame(maxWidth: .infinity)
+  }
+}
+
 struct Mixer: View {
   @Bindable var s: Session
   @AppStorage("sidebar.stems") private var open = true
@@ -264,6 +327,7 @@ struct Mixer: View {
   }
 
   @ViewBuilder private var stems: some View {
+    if s.job != nil && s.p.stems.isEmpty { JobProgress(s: s) }
     if s.job == nil && s.p.stems.isEmpty {
       Button("Separate Stems…") { s.separate() }
       Menu("Import Stem…") { imports }
