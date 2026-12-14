@@ -173,12 +173,18 @@ private struct SilentTransport: Transport {
     fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_UI_RENDERS"]))
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   let session = try rehearsal(URL(fileURLWithPath: #filePath))
-  for (width, height, light) in [(1240, 1330, false), (1000, 660, false), (1000, 660, true)] {
-    if light {
-      session.p.chordDisplayMode = .roman
-      session.p.semitones = -12
-      session.frame = 24 * 32000 - 100
-    }
+  let cases: [(Int, Int, Bool, Session.Console)] = [
+    (1240, 1330, false, .eq), (1000, 860, true, .eq),
+    (1000, 660, false, .compact), (1000, 660, true, .compact),
+    (1000, 660, true, .eq), (1000, 660, false, .stems),
+  ]
+  for (width, height, light, console) in cases {
+    session.console = console
+    session.p.originalMix = !light
+    session.p.mode = light ? .side : .stereo
+    session.p.chordDisplayMode = light ? .roman : .concert
+    session.p.semitones = light ? -12 : 0
+    session.frame = light ? 24 * 32000 - 100 : 17 * 32000 + 21100
     let workspace = practiceWorkspace(session)
     let frame = NSRect(x: 0, y: 0, width: width, height: height)
     let window = PracticeWindow(
@@ -189,17 +195,12 @@ private struct SilentTransport: Transport {
     window.setFrame(frame, display: false)
     window.title = "After Hours — Shedcraft"
     let root = try #require(window.contentView?.superview)
-    if light {
-      root.layoutSubtreeIfNeeded()
-      workspace.splitView.setPosition(320, ofDividerAt: 0)
-    }
     for _ in 0..<6 {
       root.layoutSubtreeIfNeeded()
       window.displayIfNeeded()
       try await Task.sleep(for: .milliseconds(100))
     }
     #expect(root.bounds.size == frame.size)
-    #expect(workspace.splitView.arrangedSubviews.count == 2)
     #expect(!window.isVisible)
     try checkTimeSurfaces(root)
     let bitmap = try #require(
@@ -210,7 +211,7 @@ private struct SilentTransport: Transport {
     root.cacheDisplay(in: root.bounds, to: bitmap)
     try captureWaves(in: root, root: root, into: bitmap)
     let png = try #require(bitmap.representation(using: .png, properties: [:]))
-    let suffix = light ? "-light" : ""
+    let suffix = "-\(console)" + (light ? "-light" : "")
     try png.write(to: folder.appendingPathComponent("\(width)x\(height)\(suffix).png"))
     window.contentViewController = nil
   }
@@ -231,6 +232,8 @@ private struct SilentTransport: Transport {
   visit(root)
   #expect(areas.count == 4)
   let wave = try #require(areas[.waveform])
+  #expect(wave.width >= 900)
+  #expect(wave.height >= 56)
   for lane in [TimelineInput.Lane.roll, .ruler] {
     let area = try #require(areas[lane])
     #expect(area.minX == wave.minX && area.width == wave.width)

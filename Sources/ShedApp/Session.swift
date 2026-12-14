@@ -70,6 +70,10 @@ extension Player: Transport {
   let undo = UndoManager()
   var assets: [UUID: StemAsset]
   var job: Task<Void, Never>?
+  enum Console { case compact, stems, eq }
+  var console = Console.compact
+  func toggleEQ() { console = console == .eq ? .compact : .eq }
+  var engineFailure = ""
   var phase = ""
   var stemMessage = ""
   var fraction = 0.0
@@ -181,7 +185,7 @@ extension Player: Transport {
       guard let pos = self.player.poll() else { return }
       self.mic.armed = pos.armed
       self.mic.signalPresent = pos.signalPresent
-      if self.player.renderFailed { self.stemMessage = "Render failed. Try another engine." }
+      if self.player.renderFailed { self.engineFailure = "Render failed. Try another engine." }
       self.frame = pos.frame
       if pos.playing && !self.playing { self.timeline.resume(pos.frame) }
       self.playing = pos.playing
@@ -244,7 +248,7 @@ extension Player: Transport {
   }
   func send(frame: Int64 = -1, playing: Int32 = -1) {
     if !player.send(monitor, audio: audio, tone: tone, frame: frame, playing: playing) {
-      stemMessage = "Could not start \(p.engine.rawValue). Try another engine."
+      engineFailure = "Could not start \(p.engine.rawValue). Try another engine."
     }
   }
   func binding<T>(_ key: WritableKeyPath<Project, T>) -> Binding<T> {
@@ -260,10 +264,10 @@ extension Player: Transport {
       var candidate = next
       if missingStems { candidate.stems = [] }
       guard player.send(candidate, audio: audio, tone: tone, frame: -1, playing: -1) else {
-        stemMessage = "\(next.engine.rawValue) unavailable. Keeping \(old.engine.rawValue)."
+        engineFailure = "\(next.engine.rawValue) unavailable. Keeping \(old.engine.rawValue)."
         return
       }
-      stemMessage = ""
+      engineFailure = ""
     }
     undo.registerUndo(withTarget: self) { target in
       MainActor.assumeIsolated { target.edit { $0 = old } }

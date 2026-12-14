@@ -5,46 +5,25 @@ import SwiftUI
 /// A parametric equalizer over a live spectrum of what you hear.
 struct Equalizer: View {
   let s: Session
-  @AppStorage("sidebar.eq") private var open = true
-  @State private var selected: Int?
-  @State private var large = false
-  var body: some View {
-    SidebarHeader(title: "Equalizer", open: $open) {
-      Button {
-        large = true
-      } label: {
-        Image(systemName: "arrow.up.left.and.arrow.down.right")
-      }
-      .buttonStyle(.borderless).accessibilityLabel("Open large equalizer")
-      .tip("Larger view", "Opens the equalizer with room to work.")
-      .popover(isPresented: $large, arrowEdge: .trailing) {
-        VStack(alignment: .leading, spacing: 8) {
-          EQGraph(s: s, selected: $selected, height: 320)
-          EQInspector(s: s, selected: $selected)
-        }
-        .padding(12).frame(width: 640)
-      }
-      Chip(
-        title: "Bypass",
-        isOn: Binding(
-          get: { s.p.equalizerBypassed }, set: { on in s.edit { $0.equalizerBypassed = on } })
-      ).tip("Bypass", "Hear the sound without the equalizer. Your bands stay as they are.")
-      Button("Flat") {
-        selected = nil
-        s.edit { $0.resetEqualizer() }
-      }
-      .controlSize(.small).disabled(s.p.isEqualizerFlat)
-      .tip("Flat", "Goes back to five flat bands.")
-    }
-    if open { controls }
-  }
+  @State private var selected: Int? = 2
 
-  @ViewBuilder private var controls: some View {
-    EQGraph(s: s, selected: $selected, height: 160)
-    EQInspector(s: s, selected: $selected)
-    OutputMeter(meters: s.meters)
-    Picker("Channels", selection: s.binding(\.mode)) {
-      ForEach(ChannelMode.allCases, id: \.self) { Text($0.title).tag($0) }
+  var body: some View {
+    VStack(spacing: 5) {
+      EQGraph(s: s, selected: $selected)
+      HStack(spacing: 8) {
+        EQInspector(s: s, selected: $selected)
+        Chip(
+          title: "Bypass",
+          isOn: Binding(
+            get: { s.p.equalizerBypassed }, set: { on in s.edit { $0.equalizerBypassed = on } })
+        ).tip("Bypass", "Hear the sound without the equalizer. Your bands stay as they are.")
+        Button("Flat") {
+          selected = nil
+          s.edit { $0.resetEqualizer() }
+        }
+        .controlSize(.small).disabled(s.p.isEqualizerFlat)
+        .tip("Flat", "Goes back to five flat bands.")
+      }
     }
   }
 }
@@ -52,13 +31,11 @@ struct Equalizer: View {
 private struct EQGraph: View {
   let s: Session
   @Binding var selected: Int?
-  let height: CGFloat
   var body: some View {
     ZStack {
       SpectrumView(meters: s.meters)
       EqualizerCurve(s: s, selected: $selected)
     }
-    .frame(height: height)
     .background(Color(red: 0.10, green: 0.11, blue: 0.13))
     .environment(\.colorScheme, .dark)
     .clipShape(.rect(cornerRadius: 7))
@@ -72,21 +49,21 @@ private struct EQInspector: View {
   var body: some View {
     let bands = s.p.bands
     if let band = bands.first(where: { $0.slot == selected }) {
-      VStack(spacing: 6) {
+      HStack(spacing: 7) {
         HStack(spacing: 2) {
           ForEach(EQBand.Kind.allCases, id: \.self) { kind in
             ShapeButton(kind: kind, selected: band.kind == kind, tint: color(band.slot)) {
               change(band) { $0.kind = kind }
             }
           }
-        }.frame(maxWidth: 300)
+        }.frame(width: 158)
         HStack(spacing: 6) {
           Circle().fill(color(band.slot)).frame(width: 8, height: 8)
-          Text(band.kind.title).font(.caption.weight(.semibold))
-          Spacer(minLength: 0)
+          Text(band.kind.title).font(.caption.weight(.semibold)).fixedSize()
           Chip(
             title: "On",
-            isOn: Binding(get: { band.isEnabled }, set: { on in change(band) { $0.isEnabled = on } })
+            isOn: Binding(
+              get: { band.isEnabled }, set: { on in change(band) { $0.isEnabled = on } })
           ).tip("Band on", "Turn off to compare without losing the setting.")
           Button {
             selected = nil
@@ -105,7 +82,7 @@ private struct EQInspector: View {
           ) {
             ForEach(EQBand.slopes, id: \.self) { Text("\($0)").tag($0) }
           }
-          .pickerStyle(.segmented)
+          .labelsHidden().frame(width: 60)
           .tip("Slope", "How fast the cut falls, in decibels per octave.")
         }
       }
@@ -187,8 +164,10 @@ private struct ShapeButton: View {
   var body: some View {
     Button(action: action) {
       ShapeGlyph(kind: kind)
-        .stroke(selected ? Color.black : .primary.opacity(0.7),
-          style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        .stroke(
+          selected ? Color.black : .primary.opacity(0.7),
+          style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+        )
         .frame(width: 20, height: 12)
         .frame(maxWidth: .infinity, minHeight: 24)
         .background(selected ? tint : .primary.opacity(0.07), in: .rect(cornerRadius: 5))
@@ -257,7 +236,8 @@ extension EQBand.Kind {
 }
 
 private func color(_ slot: Int) -> Color {
-  Color(hue: (0.07 + Double(slot) * 0.618).truncatingRemainder(dividingBy: 1),
+  Color(
+    hue: (0.07 + Double(slot) * 0.618).truncatingRemainder(dividingBy: 1),
     saturation: 0.7, brightness: 0.95)
 }
 
@@ -412,7 +392,9 @@ private struct EqualizerCurve: View {
     let hz = EQAxis.frequency(x: location.x, size.width)
     let shape = kind ?? (hz < 40 ? .lowCut : hz > 14000 ? .highCut : .bell)
     var slot: Int?
-    s.edit { slot = $0.addBand(shape, frequency: hz, gain: EQAxis.gain(y: location.y, size.height)) }
+    s.edit {
+      slot = $0.addBand(shape, frequency: hz, gain: EQAxis.gain(y: location.y, size.height))
+    }
     if let slot { selected = slot }
   }
 

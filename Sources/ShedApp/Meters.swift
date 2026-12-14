@@ -52,16 +52,24 @@ struct LevelMeter: Equatable {
   }
 }
 
-/// A horizontal track meter.
+/// Reuse the horizontal drawing coordinates for vertical console strips.
+private func oriented(_ context: inout GraphicsContext, _ size: CGSize, vertical: Bool) -> CGSize {
+  guard vertical else { return size }
+  context.translateBy(x: 0, y: size.height)
+  context.rotate(by: .degrees(-90))
+  return CGSize(width: size.height, height: size.width)
+}
 struct LevelBar: View {
   let meter: LevelMeter
-  var height: CGFloat = 5
+  var vertical = false
 
   var body: some View {
-    Canvas { context, size in
+    Canvas { context, bounds in
+      let size = oriented(&context, bounds, vertical: vertical)
       let whole = CGRect(origin: .zero, size: size)
       context.fill(Path(whole), with: .color(.primary.opacity(0.1)))
-      let zero = LevelMeter.fraction(0), warm = LevelMeter.fraction(-12)
+      let zero = LevelMeter.fraction(0)
+      let warm = LevelMeter.fraction(-12)
       let gradient = Gradient(stops: [
         .init(color: .green, location: 0), .init(color: .green, location: warm - 0.02),
         .init(color: .yellow, location: warm), .init(color: .yellow, location: zero - 0.02),
@@ -81,7 +89,8 @@ struct LevelBar: View {
         Path(CGRect(x: size.width * zero, y: 0, width: 1, height: size.height)),
         with: .color(.primary.opacity(0.35)))
     }
-    .frame(height: height).clipShape(.capsule).accessibilityHidden(true)
+    .frame(width: vertical ? 7 : nil, height: vertical ? nil : 5).clipShape(.capsule)
+    .accessibilityHidden(true)
   }
 }
 
@@ -92,24 +101,30 @@ struct MeterFader: View {
   let slot: Int
   @Binding var position: Double
   let color: Color
+  var vertical = false
   @Environment(\.isEnabled) private var enabled
   private let knob: CGFloat = 7
 
   var body: some View {
     let meter = meters.stems[slot]
     GeometryReader { geo in
-      Canvas { context, size in draw(meter, in: context, size: size) }
-        .contentShape(Rectangle())
-        .gesture(
-          DragGesture(minimumDistance: 0).onChanged { value in
-            let fraction = (value.location.x - knob / 2) / max(1, geo.size.width - knob)
-            position = min(1, max(0, Double(fraction)))
-          }
-        )
-        .simultaneousGesture(
-          TapGesture(count: 2).onEnded { position = GainTaper.position(of: 0) })
+      Canvas { context, bounds in
+        let size = oriented(&context, bounds, vertical: vertical)
+        draw(meter, in: context, size: size)
+      }
+      .contentShape(Rectangle())
+      .gesture(
+        DragGesture(minimumDistance: 0).onChanged { value in
+          let length = vertical ? geo.size.height : geo.size.width
+          let offset = vertical ? length - value.location.y : value.location.x
+          let fraction = (offset - knob / 2) / max(1, length - knob)
+          position = min(1, max(0, Double(fraction)))
+        }
+      )
+      .simultaneousGesture(
+        TapGesture(count: 2).onEnded { position = GainTaper.position(of: 0) })
     }
-    .frame(height: 18)
+    .frame(width: vertical ? 25 : nil, height: vertical ? nil : 18)
     .opacity(enabled ? 1 : 0.4)
     .focusable(enabled, interactions: .activate)
     .onMoveCommand { move in
@@ -130,7 +145,8 @@ struct MeterFader: View {
     clipped.clip(to: Path(roundedRect: track, cornerRadius: 2))
     clipped.fill(Path(track), with: .color(.primary.opacity(0.1)))
     if meter.level > LevelMeter.floor {
-      let warm = at(-12) / size.width, hot = at(0) / size.width
+      let warm = at(-12) / size.width
+      let hot = at(0) / size.width
       let gradient = Gradient(stops: [
         .init(color: color.opacity(0.55), location: 0), .init(color: color, location: warm),
         .init(color: color, location: hot - 0.01),
@@ -151,7 +167,8 @@ struct MeterFader: View {
         with: .color(meter.clipped ? .red : .primary.opacity(0.7)))
     }
     // How far the fader sits from unity, in the stem's colour.
-    let unity = at(0), handle = x(position)
+    let unity = at(0)
+    let handle = x(position)
     clipped.fill(
       Path(
         CGRect(x: min(unity, handle), y: track.maxY - 3, width: abs(handle - unity), height: 3)),
@@ -196,17 +213,32 @@ struct StemReadout: View {
 
 struct OutputMeter: View {
   let meters: Meters
+  var vertical = false
   var body: some View {
     let peak = meters.output.map(\.peak).max() ?? LevelMeter.floor
-    HStack(spacing: 6) {
-      Text("Out").font(.caption).foregroundStyle(.secondary)
-      VStack(spacing: 2) {
-        ForEach(meters.output.indices, id: \.self) { LevelBar(meter: meters.output[$0]) }
+    let value = peak <= LevelMeter.floor ? "–∞" : String(format: "%.0f", peak)
+    let bars = vertical ? AnyLayout(HStackLayout(spacing: 3)) : AnyLayout(VStackLayout(spacing: 2))
+    VStack(spacing: 4) {
+      HStack(spacing: 4) {
+        Text("Out").fontWeight(.semibold)
+        if !vertical {
+          Spacer(minLength: 0)
+          readout(value)
+        }
       }
-      Text(peak <= LevelMeter.floor ? "–∞" : String(format: "%.0f", peak))
-        .font(.caption2.monospacedDigit())
-        .foregroundStyle(meters.output.contains(where: \.clipped) ? .red : .secondary)
-        .frame(width: 34, alignment: .trailing)
-    }.tip("Output", "What you hear after the equalizer, left and right, in dBFS.")
+      bars {
+        ForEach(meters.output.indices, id: \.self) {
+          LevelBar(meter: meters.output[$0], vertical: vertical)
+        }
+      }
+      if vertical { readout(value) }
+    }.font(.caption.monospacedDigit())
+      .accessibilityElement(children: .ignore).accessibilityLabel("Output peak")
+      .accessibilityValue("\(value) dBFS")
+      .tip("Output", "What you hear after the equalizer, left and right, in dBFS.")
+  }
+
+  private func readout(_ value: String) -> some View {
+    Text(value).foregroundStyle(meters.output.contains(where: \.clipped) ? Color.red : .ink)
   }
 }

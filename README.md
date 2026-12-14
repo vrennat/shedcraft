@@ -29,7 +29,7 @@ a beat marker. M adds a bar and Shift-M adds a section. The manual grid defaults
 to four beats per bar. See [the shortcut map](docs/SPEC-APPENDIX.md#a2-canonical-keyboard--foot-pedal-shortcut-map)
 for the transport controls.
 
-Connect MIDI devices before opening a track. Choose an action in MIDI learn and
+Connect MIDI devices before opening a track. Choose an action in Settings → MIDI learn and
 press a note or controller. Bindings persist across projects. They stay active
 during text entry. Keyboard shortcuts yield to the text editor.
 
@@ -48,14 +48,14 @@ Use headphones or a direct instrument input. Choose the input in macOS Sound
 settings. A Bluetooth headset mic can switch playback to mono. Prefer the
 built-in mic or a USB interface.
 
-1. Play an A–B loop. In the sidebar choose the part you are practicing.
+1. Play an A–B loop. Open the arrow beside **Mic Auto** in the loop bar and choose the part you are practicing.
    A single muted part is the initial target. **Whole loop** works without
    stems or downloads, but cannot recognize rests in the missing part.
 2. Turn on **Mic Auto-Restart** with Command-Shift-L or a learned MIDI pedal.
    Allow microphone access. The dot fills when the loop detects input.
 3. Play two distinct notes to arm each pass. Stop mid-phrase and the loop
    fades, counts you in and returns to A. Adjust **Dropout** (1.5 beats,
-   limited to 450–1200 ms) and **Restart count-in** (2 beats) in the sidebar.
+   limited to 450–1200 ms) and **Restart count-in** (2 beats) in the same popover.
    The manual count-in stays independent.
 
 Turn the mic off with the same shortcut. Projects remember your settings
@@ -135,23 +135,27 @@ downloading; use only recordings you have the right to download.
 
 A newly opened recording gets a tempo and a first downbeat estimated without a
 model. The estimate assumes a steady tempo and can be off by half or double,
-or place the downbeat on the wrong beat. Adjust the BPM stepper, use manual
+or place the downbeat on the wrong beat. Drag or click the BPM value, use manual
 tempo, or run Detect Beats for a grid that follows tempo changes.
 
 ## Stems and pitch
 
-Settings selects the stretch engine for new recordings. The sidebar changes it
-on this song, including during a loop. Projects remember the selection.
+Open the bottom console with **Stems** or press E to toggle the equalizer.
+Short windows show Stems and EQ as separate tabs. Click the amber channel
+indicator to restore stereo. Drag a number to adjust it, click to type or
+Option-click to reset. Open **Speed** for the loop trainer.
+
+Settings selects the stretch engine for new recordings and for the current
+song, including during a loop. Projects remember the selection.
 Signalsmith is the default. Bungee and Apple's AUTimePitch are alternatives.
 
-Use **Import stem** to load each part into Drums, Bass, Vocals or Other.
+Use the source menu under **Stems** → **Import Stem** to load each part into Drums, Bass, Vocals or Other.
 Auto-align searches two seconds either side of the original timing.
-Enter an offset in source frames to adjust it manually. Positive values
+Click the arrows beside an imported part and enter an offset in source frames to adjust it manually. Positive values
 delay the stem. **Play original mix** bypasses the mixer. Exports follow
 the selected mix, including the bass octave and pitch locks.
 
-**Separate Stems** uses an optional HTDemucs download. Review the license
-sheet before downloading. A retry after a network interruption resumes at
+**Separate Stems** uses an optional HTDemucs download. A retry after a network interruption resumes at
 the last complete range. Cancel discards the partial download. See the
 [installed-model measurements](docs/m2-verification.md) for timing and
 memory use. No weights ship in the app. Imported parts and the practice player work without a model.

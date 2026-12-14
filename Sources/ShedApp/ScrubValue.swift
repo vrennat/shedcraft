@@ -77,3 +77,29 @@ struct ScrubValue: View {
     return lower.contains("k") ? value * 1000 : value
   }
 }
+
+extension ScrubValue {
+  static func linear(
+    _ label: String, _ text: String, value: Binding<Double>, range: ClosedRange<Double>,
+    step: Double, reset: Double, perPoint: Double
+  ) -> ScrubValue {
+    func set(_ input: Double) {
+      let rounded = (input / step).rounded() * step
+      let next = min(range.upperBound, max(range.lowerBound, rounded))
+      if next != value.wrappedValue { value.wrappedValue = next }
+    }
+    return ScrubValue(
+      label: label, text: text, position: value.wrappedValue, perPoint: perPoint, step: step,
+      move: set, type: { if let x = number($0) { set(x) } }, reset: { set(reset) })
+  }
+
+  static func integer(
+    _ label: String, _ text: String, value: Binding<Int>, range: ClosedRange<Double>, reset: Double
+  ) -> ScrubValue {
+    let number = Binding<Double>(
+      get: { Double(value.wrappedValue) }, set: { value.wrappedValue = Int($0) })
+    return linear(
+      label, text, value: number, range: range, step: 1, reset: reset,
+      perPoint: range.upperBound > 50 ? 0.5 : 0.1)
+  }
+}

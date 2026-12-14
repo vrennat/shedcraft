@@ -46,6 +46,7 @@
 		71D6C5D9004DD9F71F4AAC9A /* ChartExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F32E328A55C79B5DABF8931 /* ChartExport.swift */; };
 		74119AAAF2A7459C3342B963 /* Stretcher.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AC2BD9C6FAAE4F2C1B84B909 /* Stretcher.cpp */; };
 		785B1687893C023BEAAB5F2C /* PracticeControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA96B5832DF9467EBACFDB8C /* PracticeControls.swift */; };
+		7B7AA3E6D382EE5663000D30 /* Console.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCDFFE740A2AB9152E931405 /* Console.swift */; };
 		7DA017D2D0A0119B2C3E2764 /* Grain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 448023DC27593DA33511A1A0 /* Grain.cpp */; };
 		804FF96812D53302BE8CF7B7 /* TimeStretcher.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */; };
 		824397D9C506BFEB19D6D210 /* libShedDSP.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A02597C647A956CB8C13FD56 /* libShedDSP.a */; };
@@ -68,7 +69,6 @@
 		C10A39E3AA4801669347108C /* TimelineInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F63DFE8747E66DEB83E2A9D /* TimelineInput.swift */; };
 		C28BD9CFDFAC7B5CEF6CB668 /* Tempo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04CF17C2F43423D03DC5F7E9 /* Tempo.swift */; };
 		C314D503BDEB11EEECE26B50 /* Grains.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 155FC4AD5A72DC14D8C29ADE /* Grains.cpp */; };
-		C36F4B2EB4255EDFAFB3EB11 /* Sidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50818CC4B02F6F903AE66DFA /* Sidebar.swift */; };
 		C44D933AA8B3FFBCB135D6C9 /* Bungee.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 905BB15E452A68576059F0DD /* Bungee.cpp */; };
 		C7A3DD57B58550D5629DD5A9 /* TransportBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BEAA597B6C9AB82A9D3BFD9 /* TransportBar.swift */; };
 		CDC1823B266C2B6694A59BDA /* Tooltip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */; };
@@ -200,7 +200,6 @@
 		4C677CE0411456CD70846CD4 /* Timing.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Timing.cpp; sourceTree = "<group>"; };
 		4D7061A568A7C24E0A243217 /* Chart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Chart.swift; sourceTree = "<group>"; };
 		503E40FA23261A06F722F4EF /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
-		50818CC4B02F6F903AE66DFA /* Sidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidebar.swift; sourceTree = "<group>"; };
 		52D7C475B29EB8817274E0EF /* Fourier.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Fourier.cpp; sourceTree = "<group>"; };
 		54C72A14F22A86D271685E47 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tooltip.swift; sourceTree = "<group>"; };
@@ -265,6 +264,7 @@
 		F9003126F19F2DEF4F09C3FB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FA96B5832DF9467EBACFDB8C /* PracticeControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeControls.swift; sourceTree = "<group>"; };
 		FC66E382C5EE82F0BAD71962 /* libShedAudio.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedAudio.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		FCDFFE740A2AB9152E931405 /* Console.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Console.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -409,6 +409,7 @@
 				DA6388FA92D04A31B74E6768 /* ChartPrint.swift */,
 				18DAC1DFDAEC4A165EE5F5C6 /* ChartState.swift */,
 				2D068FF28AF14D7786FFB360 /* ChordChart.swift */,
+				FCDFFE740A2AB9152E931405 /* Console.swift */,
 				73D412D6EADF5A50B07D2994 /* Controls.swift */,
 				39672EDCD435E35ADBD88AC5 /* Equalizer.swift */,
 				F3C99480914837521F3EDB42 /* LiveTimer.swift */,
@@ -421,7 +422,6 @@
 				B1D2AE2AEF31D59CC6B95EA8 /* ScrubValue.swift */,
 				86796D2AC32532350812A5F0 /* Session.swift */,
 				F1D4F39439D46ADD7907EC0C /* Settings.swift */,
-				50818CC4B02F6F903AE66DFA /* Sidebar.swift */,
 				14ABCFC9BC0FAB85D8265F80 /* Timeline.swift */,
 				8F63DFE8747E66DEB83E2A9D /* TimelineInput.swift */,
 				55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */,
@@ -702,6 +702,7 @@
 				B0EF4B7DC06A35DD6403E7DF /* ChartPrint.swift in Sources */,
 				4459667A1F3B12304B41E3D8 /* ChartState.swift in Sources */,
 				33F2A923C65F5684FE21BCA9 /* ChordChart.swift in Sources */,
+				7B7AA3E6D382EE5663000D30 /* Console.swift in Sources */,
 				88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */,
 				D2FA919614FB48A9AFFC823C /* Equalizer.swift in Sources */,
 				4E8CFCDEB0A0234F397DD79C /* LiveTimer.swift in Sources */,
@@ -714,7 +715,6 @@
 				500FEDDA5F3AF45756B0934D /* ScrubValue.swift in Sources */,
 				0321E1D64F8ABF9D8343AE97 /* Session.swift in Sources */,
 				83457435C807A45EE8D59464 /* Settings.swift in Sources */,
-				C36F4B2EB4255EDFAFB3EB11 /* Sidebar.swift in Sources */,
 				E254FACCBF1EF21AC06495F2 /* Timeline.swift in Sources */,
 				C10A39E3AA4801669347108C /* TimelineInput.swift in Sources */,
 				CDC1823B266C2B6694A59BDA /* Tooltip.swift in Sources */,

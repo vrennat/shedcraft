@@ -35,12 +35,16 @@ extension Player: PracticeInput {}
       message = "Input changed. Check Sound settings and enable the mic again."
     }
   }
-  func toggle(_ device: any PracticeInput,
+  func toggle(
+    _ device: any PracticeInput,
     permission: @escaping @MainActor () async -> Bool = {
       await AVCaptureDevice.requestAccess(for: .audio)
     }
   ) {
-    if enabled { stop(); return }
+    if enabled {
+      stop()
+      return
+    }
     message = "Requesting microphone access…"
     pending = Task { [weak self, weak device] in
       let allowed = await permission()
@@ -64,22 +68,43 @@ extension Player: PracticeInput {}
 
 struct PracticeControls: View {
   let s: Session
-  @AppStorage("sidebar.mic") private var open = false
+  @State private var open = false
   private func setting<T>(_ key: WritableKeyPath<PracticeConfig, T>) -> Binding<T> {
-    Binding(get: { s.p.resolvedPractice[keyPath: key] }, set: { value in
-      s.edit { project in
-        var config = project.resolvedPractice
-        config[keyPath: key] = value
-        project.practice = config
-      }
-    })
+    Binding(
+      get: { s.p.resolvedPractice[keyPath: key] },
+      set: { value in
+        s.edit { project in
+          var config = project.resolvedPractice
+          config[keyPath: key] = value
+          project.practice = config
+        }
+      })
   }
   var body: some View {
-    SidebarHeader(title: "Mic Auto-Restart", open: $open) {
+    HStack(spacing: 2) {
       MicToggle(s: s)
+      Button {
+        open.toggle()
+      } label: {
+        Image(
+          systemName: s.mic.bluetooth || !s.mic.message.isEmpty
+            ? "exclamationmark.triangle.fill" : "chevron.down"
+        )
+        .foregroundStyle(s.mic.bluetooth || !s.mic.message.isEmpty ? Color.cue : .ink)
+      }.accessibilityLabel("Mic Auto-Restart settings")
+        .tip(
+          "Mic Auto-Restart",
+          s.mic.message.isEmpty
+            ? "Set the target, dropout and restart count-in." : s.mic.message
+        )
+        .popover(isPresented: $open) {
+          VStack(alignment: .leading, spacing: 12) {
+            Text("Mic Auto-Restart").font(.headline)
+            MicNotice(mic: s.mic)
+            details
+          }.padding(16).frame(width: 280)
+        }
     }
-    MicNotice(mic: s.mic)
-    if open { details }
   }
 
   @ViewBuilder private var details: some View {
@@ -103,11 +128,19 @@ struct PracticeControls: View {
     } else {
       Text("Target · Whole loop").foregroundStyle(.secondary)
     }
-    StepRow(
-      label: "Dropout", text: String(format: "%.1f beats", config.holdBeats),
-      value: setting(\.holdBeats), range: 0.5...4, step: 0.5)
-    StepRow(
-      label: "Restart count-in", text: "\(config.countIn)", value: setting(\.countIn), range: 1...4)
+    LabeledContent("Dropout") {
+      ScrubValue.linear(
+        "Dropout", String(format: "%.1f beats", config.holdBeats),
+        value: setting(\.holdBeats), range: 0.5...4, step: 0.5, reset: 1.5, perPoint: 0.04
+      )
+      .frame(width: 90)
+    }
+    LabeledContent("Restart count-in") {
+      ScrubValue.integer(
+        "Restart count-in", "\(config.countIn) beats",
+        value: setting(\.countIn), range: 1...4, reset: 2
+      ).frame(width: 90)
+    }
   }
 }
 
@@ -118,13 +151,14 @@ struct MicToggle: View {
     Toggle(isOn: Binding(get: { mic.enabled }, set: { _ in s.perform(.microphone) })) {
       HStack(spacing: 5) {
         Image(systemName: mic.signalPresent ? "waveform" : "mic.fill")
-        Text(mic.enabled ? "On" : "Off")
+        Text(mic.armed ? "Armed" : "Auto")
       }
-    }.toggleStyle(.button).controlSize(.small)
+    }.toggleStyle(DeckToggle(color: .cycle)).controlSize(.small)
       .tip(
         "Mic Auto-Restart",
         "Listens while you play and restarts the loop when you stop. Use headphones or direct input.",
-        keys: ["⇧⌘L"])
+        keys: ["⇧⌘L"]
+      )
       .accessibilityLabel("Mic Auto-Restart")
       .accessibilityValue(mic.signalPresent ? "Signal" : "Quiet")
   }
@@ -134,9 +168,11 @@ struct MicNotice: View {
   let mic: MicControl
   var body: some View {
     if mic.bluetooth {
-      Label("Bluetooth mic may switch playback to mono (HFP). Use a built-in or USB mic.",
-        systemImage: "exclamationmark.triangle.fill")
-        .padding(8).background(.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+      Label(
+        "Bluetooth mic may switch playback to mono (HFP). Use a built-in or USB mic.",
+        systemImage: "exclamationmark.triangle.fill"
+      )
+      .padding(8).background(.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
     } else if !mic.message.isEmpty {
       Text(mic.message)
     }

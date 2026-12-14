@@ -177,10 +177,13 @@ private struct TempoControl: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Recording tempo").font(.headline)
       if manual {
-        StepRow(
-          label: "Tempo", text: String(format: "%.1f BPM", bpm),
-          value: Binding(get: { s.p.bpm }, set: { s.setTempo($0, barOne: s.p.grid) }),
-          range: 20...400)
+        LabeledContent("Tempo") {
+          ScrubValue.linear(
+            "Tempo", String(format: "%.1f BPM", bpm),
+            value: Binding(get: { s.p.bpm }, set: { s.setTempo($0, barOne: s.p.grid) }),
+            range: 20...400, step: 0.1, reset: 120, perPoint: 0.5
+          ).frame(width: 90)
+        }
       } else {
         Text(String(format: "≈ %.1f BPM detected", bpm)).monospacedDigit()
         Button("Manual tempo") { s.setTempo(bpm, barOne: s.p.grid) }
@@ -200,12 +203,24 @@ private struct TempoControl: View {
 }
 
 private struct SpeedControl: View {
+  @State private var trainer = false
   let s: Session
 
   var body: some View {
     VStack(spacing: 4) {
       HStack(spacing: 4) {
-        caption("Speed")
+        Button {
+          trainer.toggle()
+        } label: {
+          HStack(spacing: 4) {
+            caption("Speed")
+            Image(systemName: s.p.trainer ? "arrow.up.right.circle.fill" : "chevron.down")
+              .foregroundStyle(s.p.trainer ? Color.loopInk : .ink)
+            if s.p.trainer { Text("\(s.p.target)%").font(.caption).foregroundStyle(Color.loopInk) }
+          }
+        }.buttonStyle(.plain).accessibilityLabel("Speed trainer")
+          .tip("Speed trainer", "Raise playback speed automatically after repeated loops.")
+          .popover(isPresented: $trainer) { SpeedTrainer(s: s) }
         Spacer(minLength: 0)
         Button("\(Int((s.speed * 100).rounded()))%") { s.perform(.normal) }
           .font(.system(size: 13, weight: .bold).monospacedDigit())
@@ -232,26 +247,23 @@ private struct PitchControl: View {
   @State private var open = false
 
   var body: some View {
-    HStack(spacing: 4) {
+    VStack(spacing: 4) {
       Button {
         open.toggle()
       } label: {
-        VStack(spacing: 4) {
-          HStack(spacing: 3) {
-            caption("Pitch")
-            Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(Color.ink)
-          }
-          Text("\(s.p.semitones) st").font(.system(size: 16, weight: .semibold).monospacedDigit())
-            .foregroundStyle(s.tone || s.p.snap || s.p.cents != 0 ? Color.cue : .primary)
-        }.contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .tip("Tuning", "Fine pitch, concert pitch correction and reference tone.")
-      .popover(isPresented: $open) { tuning }
-      Stepper("Pitch in semitones", value: s.binding(\.semitones), in: -12...12)
-        .labelsHidden().accessibilityLabel("Pitch in semitones")
-        .accessibilityValue(String(s.p.semitones))
-    }.fixedSize().frame(width: 72)
+        HStack(spacing: 3) {
+          caption("Pitch")
+          Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(Color.ink)
+        }
+      }.buttonStyle(.plain)
+        .tip("Tuning", "Fine pitch, concert pitch correction and reference tone.")
+        .popover(isPresented: $open) { tuning }
+      ScrubValue.integer(
+        "Pitch in semitones", "\(s.p.semitones) st",
+        value: s.binding(\.semitones), range: -12...12, reset: 0
+      )
+      .foregroundStyle(s.tone || s.p.snap || s.p.cents != 0 ? Color.cue : .primary)
+    }.frame(width: 72)
   }
 
   private var tuning: some View {

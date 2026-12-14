@@ -13,7 +13,7 @@ import UniformTypeIdentifiers
     withExtendedLifetime(delegate) { app.run() }
   }
   let document = PracticeDocument()
-  let preferences = Preferences()
+  var preferences: Preferences { document.preferences }
   private let youtube = YouTubeImport()
   private var youtubePanel: NSPanel?
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -128,6 +128,9 @@ final class PracticeWindow: NSWindow {
       }
       if mods.isEmpty {
         switch key {
+        case "e":
+          if !event.isARepeat { session.toggleEQ() }
+          return
         case "z":
           if !event.isARepeat { session.timeline.fit(session.p.a..<session.p.b) }
           return
@@ -182,7 +185,10 @@ final class PracticeWindow: NSWindow {
   let window = PracticeWindow(
     contentRect: NSRect(x: 0, y: 0, width: 1160, height: 740),
     styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-  var session: Session?
+  let preferences = Preferences()
+  var session: Session? {
+    didSet { preferences.current.session = session }
+  }
   var loading = false
   override func makeWindowControllers() {
     window.title = "Shedcraft"
@@ -341,16 +347,6 @@ final class PracticeWindow: NSWindow {
   }
 }
 
-@MainActor func practiceWorkspace(_ session: Session) -> NSSplitViewController {
-  let split = NSSplitViewController()
-  let rack = NSHostingController(rootView: Rack(s: session))
-  let sidebar = NSSplitViewItem(viewController: rack)
-  sidebar.minimumThickness = 250
-  sidebar.maximumThickness = 320
-  sidebar.canCollapse = true
-  split.addSplitViewItem(sidebar)
-  let deck = NSSplitViewItem(viewController: NSHostingController(rootView: Deck(s: session)))
-  deck.minimumThickness = 675
-  split.addSplitViewItem(deck)
-  return split
+@MainActor func practiceWorkspace(_ session: Session) -> NSViewController {
+  NSHostingController(rootView: Deck(s: session))
 }
