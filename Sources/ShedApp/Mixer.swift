@@ -122,6 +122,7 @@ extension Session {
       generator: ModelID.beats.rawValue, source: p.primarySource)
     edit { project in
       do { try project.replaceGrid(detected) }
+      catch let error as GridEditError { message = error.localizedDescription }
       catch { message = "Detected beats conflict with locked bars. Keeping the current grid." }
     }
   }

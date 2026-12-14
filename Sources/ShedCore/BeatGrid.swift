@@ -193,8 +193,68 @@ public struct BeatGrid: Codable, Equatable, Sendable {
   }
 }
 
+public enum GridEditError: LocalizedError {
+  case insufficientDownbeats
+
+  public var errorDescription: String? {
+    "The new grid cannot fit every section. Kept the previous grid."
+  }
+}
+
 extension Project {
   public var resolvedGrid: BeatGrid { beatGrid ?? .manual(self, meter: .common) }
+
+  // Reserve enough loopable spans for later sections before choosing the
+  // nearest downbeat for each shared edge. Fail before changing the project.
+  private mutating func snapSections(to grid: BeatGrid, following old: BeatGrid? = nil) throws {
+    guard sections.count > 1 else { return }
+    let cuts = grid.beats.filter(\.isDownbeat).map(\.sourceFrame)
+    let minimum = minimumLoopFrames
+    var latest = [Int]()
+    var limit = primarySource.frameCount
+    var index = cuts.count
+    for _ in sections.dropFirst() {
+      while index > 0 && limit - cuts[index - 1] < minimum { index -= 1 }
+      guard index > 0, cuts[index - 1] >= minimum else {
+        throw GridEditError.insufficientDownbeats
+      }
+      index -= 1
+      latest.append(index)
+      limit = cuts[index]
+    }
+
+    index = 0
+    for (i, last) in zip(sections.indices.dropFirst(), latest.reversed()) {
+      var target = sections[i].startFrame
+      // Dragging a lock moves the same beats, including interpolated ones.
+      if let old, let j = old.index(at: target), old.beats[j].sourceFrame == target {
+        target = grid.beats[j].sourceFrame
+      }
+      let earliest = sections[i - 1].startFrame + minimum
+      while index < last && cuts[index] < earliest { index += 1 }
+      while index < last && abs(cuts[index + 1] - target) < abs(cuts[index] - target) {
+        index += 1
+      }
+      sections[i - 1].endFrame = cuts[index]
+      sections[i].startFrame = cuts[index]
+      index += 1
+    }
+  }
+
+  public mutating func setMeter(_ meter: Meter) throws {
+    var next = resolvedGrid
+    next.setMeter(meter)
+    try snapSections(to: next)
+    beatGrid = next
+  }
+
+  public mutating func lockBar(_ bar: Int, at frame: SourceFrame) throws {
+    let old = resolvedGrid
+    var next = old
+    try next.lock(bar: bar, at: frame, frameCount: primarySource.frameCount)
+    try snapSections(to: next, following: old)
+    beatGrid = next
+  }
 
   // Apply to the live project after analysis. Fail atomically if the new
   // prediction cannot represent a locked bar. Never discard a user's lock.
@@ -208,6 +268,7 @@ extension Project {
           bar: lock.barNumber, at: lock.sourceFrame, frameCount: primarySource.frameCount)
       }
     }
+    try snapSections(to: result)
     beatGrid = result
   }
 
@@ -219,6 +280,8 @@ extension Project {
     next.grid = barOne
     if let old = beatGrid {
       try next.replaceGrid(.manual(next, meter: old.meter))
+    } else if next.sections.count > 1 {
+      try next.snapSections(to: next.resolvedGrid)
     }
     self = next
   }

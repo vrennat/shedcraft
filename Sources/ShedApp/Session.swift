@@ -313,23 +313,21 @@ extension Player: Transport {}
   func setTempo(_ bpm: Double, barOne: Int64) {
     edit { project in
       do { try project.useManualTempo(bpm, barOne: barOne) }
+      catch let error as GridEditError { message = error.localizedDescription }
       catch { message = "Tempo change would lose a locked bar." }
     }
   }
   func setMeter(_ meter: Meter) {
     edit { project in
-      var next = timing
-      next.setMeter(meter)
-      project.beatGrid = next
+      do { try project.setMeter(meter) }
+      catch { message = error.localizedDescription }
     }
   }
   func lockBar(_ bar: Int, at frame: Int64) {
     edit { project in
-      var next = timing
-      do {
-        try next.lock(bar: bar, at: frame, frameCount: length)
-        project.beatGrid = next
-      } catch { message = "Barline would cross another lock or the recording boundary." }
+      do { try project.lockBar(bar, at: frame) }
+      catch let error as GridEditError { message = error.localizedDescription }
+      catch { message = "Barline would cross another lock or the recording boundary." }
     }
   }
   func tap() {
@@ -398,6 +396,7 @@ extension Player: Transport {}
         project.markers.append(Marker(tier, "\(tier.rawValue.capitalized) \(number)", frame))
         if tier != .section && timing.generatorID == "manual" {
           do { try project.useManualTempo(project.bpm, barOne: frame) }
+          catch let error as GridEditError { message = error.localizedDescription }
           catch { message = "Marker added. Keeping locked barlines." }
         }
       }

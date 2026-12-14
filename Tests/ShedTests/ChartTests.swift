@@ -173,6 +173,84 @@ private final class ChartPlayer: Transport {
   }
 }
 
+@Test @MainActor func sectionGridEdits() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var project = try await example(dir)
+  project.renameSection(id: project.sections[1].id, to: "Verse")
+  let file = dir.appendingPathComponent("test.wav")
+  let s = Session(
+    try await Track.open(file), url: file, player: ChartPlayer(),
+    recovery: RecoverySnapshot(in: dir))
+  defer { s.close() }
+  s.undo.groupsByEvent = false
+  s.undo.beginUndoGrouping()
+  s.edit { $0 = project }
+  s.undo.endUndoGrouping()
+
+  func check(_ boundary: SourceFrame) {
+    var expected = project.sections
+    expected[0].endFrame = boundary
+    expected[1].startFrame = boundary
+    #expect(s.p.sections == expected)
+    #expect(s.p.chords == project.chords)
+    #expect(ChartRow.rows(s.p).compactMap(\.section) == expected)
+    s.undo.undo()
+    #expect(s.p == project)
+  }
+  s.undo.beginUndoGrouping()
+  s.lockBar(2, at: 103200)
+  s.undo.endUndoGrouping()
+  check(103200)
+  s.undo.beginUndoGrouping()
+  s.setMeter(Meter(3, 4))
+  s.undo.endUndoGrouping()
+  check(84000)
+  s.undo.beginUndoGrouping()
+  s.setTempo(120, barOne: 0)
+  s.undo.endUndoGrouping()
+  check(96000)
+}
+
+@Test func sectionGridReplacement() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  p.beatGrid = nil
+  try p.useManualTempo(120, barOne: 4000)
+  #expect(p.sections.map(\.startFrame) == [0, 100000])
+  let grid = try BeatGrid.detected(
+    [0, 20000, 40000, 60000, 80000, 100000], downbeats: [0, 80000],
+    generator: "test", source: p.primarySource)
+  try p.replaceGrid(grid)
+  #expect(p.sections.map(\.startFrame) == [0, 80000])
+  #expect(p.sections.map(\.endFrame) == [80000, 144000])
+  let before = p
+  #expect(throws: Error.self) { try p.useManualTempo(60, barOne: 0) }
+  #expect(p == before)
+}
+
+@Test func crowdedSectionGrid() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  p.sections = [
+    SongSection(startFrame: 0, endFrame: 60000, label: "Intro"),
+    SongSection(startFrame: 60000, endFrame: 108000, label: "Verse"),
+    SongSection(startFrame: 108000, endFrame: 144000, label: "Chorus"),
+  ]
+  let ids = p.sections.map(\.id)
+  // Both cuts prefer 64000. The final downbeat leaves too little audio to loop.
+  let grid = try BeatGrid.detected(
+    [0, 15000, 30000, 47000, 64000, 105000, 143999],
+    downbeats: [0, 30000, 64000, 143999], generator: "test", source: p.primarySource)
+  try p.replaceGrid(grid)
+  #expect(p.sections.map(\.startFrame) == [0, 30000, 64000])
+  #expect(p.sections.map(\.endFrame) == [30000, 64000, 144000])
+  #expect(p.sections.map(\.id) == ids)
+  try p.validate()
+}
+
 @Test @MainActor func chartEditor() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
