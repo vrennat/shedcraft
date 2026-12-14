@@ -25,6 +25,7 @@
 		3C8370D8CE98ABE1FC51A9AF /* Partials.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 774CAB8C010C7EBEAECE1C79 /* Partials.cpp */; };
 		3E9956B873D766DFE9916FEC /* Demucs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A2BFDADBE3EA8F890ED6C4C /* Demucs.swift */; };
 		407B7D38887284980E7ABDD0 /* PCM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F879FD66053F60CB5D0A169 /* PCM.swift */; };
+		4459667A1F3B12304B41E3D8 /* ChartState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18DAC1DFDAEC4A165EE5F5C6 /* ChartState.swift */; };
 		4979BC2222A10831B9BB5518 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F9003126F19F2DEF4F09C3FB /* Assets.xcassets */; };
 		4B75DE8950B5F6D65266509C /* EQBand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93D63A76A39B3AB281195096 /* EQBand.swift */; };
 		4E8CFCDEB0A0234F397DD79C /* LiveTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C99480914837521F3EDB42 /* LiveTimer.swift */; };
@@ -175,6 +176,7 @@
 		0FE60E7725343D7CA1FEF881 /* Project.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Project.swift; sourceTree = "<group>"; };
 		149CD8FF70EF53114CA5B507 /* YouTubeImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeImport.swift; sourceTree = "<group>"; };
 		155FC4AD5A72DC14D8C29ADE /* Grains.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Grains.cpp; sourceTree = "<group>"; };
+		18DAC1DFDAEC4A165EE5F5C6 /* ChartState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartState.swift; sourceTree = "<group>"; };
 		1D1731090753E6776C283DD7 /* Recovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recovery.swift; sourceTree = "<group>"; };
 		28AACAF832CB8A68401C5661 /* Wave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wave.swift; sourceTree = "<group>"; };
 		2D068FF28AF14D7786FFB360 /* ChordChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordChart.swift; sourceTree = "<group>"; };
@@ -392,6 +394,7 @@
 			children = (
 				54C72A14F22A86D271685E47 /* App.swift */,
 				DA6388FA92D04A31B74E6768 /* ChartPrint.swift */,
+				18DAC1DFDAEC4A165EE5F5C6 /* ChartState.swift */,
 				2D068FF28AF14D7786FFB360 /* ChordChart.swift */,
 				73D412D6EADF5A50B07D2994 /* Controls.swift */,
 				39672EDCD435E35ADBD88AC5 /* Equalizer.swift */,
@@ -678,6 +681,7 @@
 			files = (
 				08E029241D7BF12817FA61CA /* App.swift in Sources */,
 				B0EF4B7DC06A35DD6403E7DF /* ChartPrint.swift in Sources */,
+				4459667A1F3B12304B41E3D8 /* ChartState.swift in Sources */,
 				33F2A923C65F5684FE21BCA9 /* ChordChart.swift in Sources */,
 				88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */,
 				D2FA919614FB48A9AFFC823C /* Equalizer.swift in Sources */,

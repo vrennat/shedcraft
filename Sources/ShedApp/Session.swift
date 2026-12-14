@@ -73,11 +73,12 @@ extension Player: Transport {
   var phase = ""
   var stemMessage = ""
   var fraction = 0.0
-  var p: Project
+  var p: Project { didSet { chart.update(p, frame: frame) } }
+  let chart: ChartState
   private var diskState: Project?
   var saved: Project
   var location: URL?
-  var frame: Int64
+  var frame: Int64 { didSet { chart.follow(frame) } }
   var playing = false
   var tone = false
   var speed: Double
@@ -119,6 +120,7 @@ extension Player: Transport {
       project.engine = engine
     }
     p = project
+    chart = ChartState(project, frame: project.anchor)
     chartVisible = !project.chords.isEmpty
     timing = project.resolvedGrid
     // Keep the exact JSON state for conflict checks.

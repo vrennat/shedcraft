@@ -186,6 +186,11 @@ func splitChord(_ symbol: String) -> (root: String, rest: String) {
 
 struct ChartOptions: View {
   let s: Session
+  private var notation: Binding<ChordDisplayMode> {
+    Binding(
+      get: { s.chart.project.chordDisplayMode },
+      set: { value in s.edit { $0.chordDisplayMode = value } })
+  }
   var body: some View {
     Menu {
       ForEach([false, true], id: \.self) { minor in
@@ -199,12 +204,12 @@ struct ChartOptions: View {
       }
     } label: {
       Text(
-        s.p.keys.first.map {
-          "Key  " + ChordSymbol.name($0.tonicPitchClass + s.p.semitones)
+        s.chart.project.keys.first.map {
+          "Key  " + ChordSymbol.name($0.tonicPitchClass + s.chart.project.semitones)
             + ($0.isMinor ? " minor" : " major")
         } ?? "Set key")
     }.fixedSize()
-    Picker("Notation", selection: s.binding(\.chordDisplayMode)) {
+    Picker("Notation", selection: notation) {
       ForEach(ChordDisplayMode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
     }.labelsHidden().pickerStyle(.segmented).frame(width: 215)
       .tip("Notation", "Show chords as letters, Roman numerals or Nashville numbers.")
@@ -223,7 +228,7 @@ func chordText(_ label: String, size: CGFloat) -> Text {
 struct ChordChart: View {
   let s: Session
   var body: some View {
-    if s.p.chords.isEmpty {
+    if s.chart.lines.isEmpty {
       Group {
         if s.job != nil {
           JobProgress(s: s)
@@ -232,7 +237,7 @@ struct ChordChart: View {
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
-      ChartBody(s: s, lines: ChartLine.lines(ChartBar.bars(s.p), perLine: 4))
+      ChartBody(s: s)
         .onDisappear { s.editingChord = nil }
     }
   }
@@ -240,11 +245,12 @@ struct ChordChart: View {
 
 private struct ChartBody: View {
   let s: Session
-  let lines: [ChartLine]
 
   var body: some View {
-    let cursor = s.editingChord?.position ?? s.frame
-    let current = lines.first { $0.contains(cursor) }?.id
+    let lines = s.chart.lines
+    let current =
+      s.editingChord.flatMap { draft in lines.first { $0.contains(draft.position) }?.id }
+      ?? s.chart.line
     ScrollViewReader { reader in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
@@ -283,7 +289,7 @@ private struct LeadLine: View {
         ForEach(Array(line.bars.enumerated()), id: \.element.id) { i, bar in
           Measure(
             s: s, bar: bar, repeated: i > 0 && bar.matches(line.bars[i - 1]),
-            playhead: bar.contains(s.frame) ? s.frame : nil)
+            playing: s.chart.bar == bar.id)
         }
         ForEach(line.bars.count..<4, id: \.self) { _ in
           Color.clear.frame(maxWidth: .infinity)
@@ -297,8 +303,10 @@ private struct Measure: View {
   let s: Session
   let bar: ChartBar
   let repeated: Bool
-  let playhead: SourceFrame?
+  let playing: Bool
   @State private var hovered = false
+  /// Only the playing bar reads the frame, so only it redraws as the song moves.
+  private var playhead: SourceFrame? { playing ? s.frame : nil }
 
   private var shorthand: Bool {
     repeated && !hovered && playhead == nil
@@ -336,9 +344,9 @@ private struct Measure: View {
   private var timeline: some View {
     GeometryReader { geo in
       let width = geo.size.width
-      if s.p.loop && bar.id < s.p.b && bar.end > s.p.a {
-        let left = width * bar.progress(at: s.p.a)
-        let right = width * bar.progress(at: s.p.b)
+      if let loop = s.chart.loop, bar.id < loop.upperBound, bar.end > loop.lowerBound {
+        let left = width * bar.progress(at: loop.lowerBound)
+        let right = width * bar.progress(at: loop.upperBound)
         Rectangle().fill(Color.loopInk).frame(width: max(0, right - left), height: 2)
           .offset(x: left)
       }
@@ -456,12 +464,12 @@ private struct SectionHeading: View {
   @FocusState private var renaming: Bool
 
   private var progression: String {
-    let all = s.p.romanProgression(in: section)
+    let all = s.chart.project.romanProgression(in: section)
     return all.prefix(8).joined(separator: " – ") + (all.count > 8 ? " …" : "")
   }
 
   var body: some View {
-    let color = Color.section(section, in: s.p)
+    let color = Color.section(section, in: s.chart.project)
     HStack(spacing: 10) {
       Rectangle().fill(color).frame(width: 4, height: 17)
       TextField("Section", text: $draft)
