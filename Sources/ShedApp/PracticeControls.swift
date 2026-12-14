@@ -95,9 +95,11 @@ struct PracticeControls: View {
     } else {
       Text("Target · Whole loop").foregroundStyle(.secondary)
     }
-    Stepper(String(format: "Dropout %.1f beats", config.holdBeats),
-      value: setting(\.holdBeats), in: 0.5...4, step: 0.5)
-    Stepper("Restart count-in \(config.countIn)", value: setting(\.countIn), in: 1...4)
+    StepRow(
+      label: "Dropout", text: String(format: "%.1f beats", config.holdBeats),
+      value: setting(\.holdBeats), range: 0.5...4, step: 0.5)
+    StepRow(
+      label: "Restart count-in", text: "\(config.countIn)", value: setting(\.countIn), range: 1...4)
   }
 }
 

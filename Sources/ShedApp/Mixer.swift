@@ -47,6 +47,12 @@ extension Session {
       guard !session.suspended else { return }
       let next = try result.applying(to: session.p)
       session.edit { $0 = next }
+      // The chart is where chords appear, so show it.
+      session.chartVisible = true
+      session.message =
+        next.sections.count > 1
+        ? "Chords and \(next.sections.count) sections are in the chart. Automatic results need checking."
+        : "Chords are in the chart. No distinct sections were found. Automatic results need checking."
     }
   }
 
@@ -137,8 +143,11 @@ extension Session {
     let detected = try BeatGrid.detected(prediction.beats, downbeats: prediction.downbeats,
       generator: ModelID.beats.rawValue, source: p.primarySource)
     edit { project in
-      do { try project.replaceGrid(detected) }
-      catch let error as GridEditError { message = error.localizedDescription }
+      do {
+        try project.replaceGrid(detected)
+        message =
+          "Detected \(detected.beats.count) beats. Bar lines now follow the recording (Undo to revert)."
+      } catch let error as GridEditError { message = error.localizedDescription }
       catch { message = "Detected beats conflict with locked bars. Keeping the current grid." }
     }
   }
@@ -215,26 +224,39 @@ struct Mixer: View {
   @Bindable var s: Session
   var body: some View {
     EnginePicker(label: "Engine", selection: s.binding(\.engine))
-    Divider()
     Picker("Meter", selection: Binding(get: { s.timing.meter }, set: { s.setMeter($0) })) {
       ForEach(Meter.choices, id: \.self) { meter in
         Text("\(meter.numerator)/\(meter.denominator)").tag(meter)
       }
     }
-    Button("Detect Beats…") { s.detectBeats() }.disabled(s.job != nil)
-    Button("Analyze Chords & Sections") { s.analyze() }.disabled(s.job != nil)
+    VStack(alignment: .leading, spacing: 4) {
+      Button("Detect Beats…") { s.detectBeats() }.disabled(s.job != nil)
+      Text("Moves bar lines to follow the recording.").font(.caption).foregroundStyle(.secondary)
+    }
+    VStack(alignment: .leading, spacing: 4) {
+      Button("Analyze Chords & Sections") { s.analyze() }.disabled(s.job != nil)
+      Text("Fills the chord chart and marks song parts.").font(.caption)
+        .foregroundStyle(.secondary)
+    }
     if s.job != nil {
       ProgressView(value: s.fraction > 0 ? s.fraction : nil) { Text(s.phase) }
       Button("Cancel") { s.job?.cancel() }
-    } else {
-      Divider()
-      Text("Stems").font(.headline)
-      Button("Separate Stems…") { s.separate() }
-      Menu("Import stem…") {
-        ForEach(StemKind.allCases, id: \.self) { kind in
-          Button(kind.rawValue.capitalized) { s.importFile(kind) }
-        }
+    }
+    Divider()
+    SidebarHeader(title: "Stems") {
+      if s.job == nil && !s.p.stems.isEmpty {
+        Menu {
+          Button("Separate Again…") { s.separate() }
+          Menu("Import Stem…") { imports }
+        } label: {
+          Image(systemName: "ellipsis.circle")
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+          .accessibilityLabel("Stem options")
       }
+    }
+    if s.job == nil && s.p.stems.isEmpty {
+      Button("Separate Stems…") { s.separate() }
+      Menu("Import Stem…") { imports }
     }
     if !s.stemMessage.isEmpty { Text(s.stemMessage).font(.callout) }
     if s.missingStems {
@@ -242,13 +264,22 @@ struct Mixer: View {
         "Stem cache missing or damaged. Playing the original. Separate again or reimport the missing tracks."
       )
     } else if !s.p.stems.isEmpty {
-      Toggle(
-        "Play original mix",
-        isOn: Binding(
-          get: { s.p.originalMix == true }, set: { value in s.edit { $0.originalMix = value } }))
+      Picker(
+        "Playback source",
+        selection: Binding(
+          get: { s.p.originalMix == true }, set: { value in s.edit { $0.originalMix = value } })
+      ) {
+        Text("Stems").tag(false)
+        Text("Original mix").tag(true)
+      }.pickerStyle(.segmented).labelsHidden()
     }
     ForEach(s.p.stems) { stem in
       Strip(s: s, stem: stem).disabled(s.assets[stem.id] == nil || s.p.originalMix == true)
+    }
+  }
+  @ViewBuilder private var imports: some View {
+    ForEach(StemKind.allCases, id: \.self) { kind in
+      Button(kind.rawValue.capitalized) { s.importFile(kind) }
     }
   }
 }
@@ -261,31 +292,60 @@ private struct Strip: View {
       get: { stem[keyPath: key] },
       set: { value in s.change(stem.kind) { $0[keyPath: key] = value } })
   }
+  private var color: Color {
+    switch stem.kind {
+    case .drums: .drums
+    case .bass: .bass
+    case .vocals: .vocals
+    case .other: .other
+    }
+  }
   var body: some View {
     let title = stem.kind.rawValue.capitalized
     VStack(alignment: .leading, spacing: 6) {
-      HStack {
+      HStack(spacing: 4) {
+        Circle().fill(color).frame(width: 8, height: 8)
         Text(title).bold()
-        Spacer()
-        Toggle("M", isOn: binding(\.isMuted)).accessibilityLabel("Mute \(title)")
-        Toggle("S", isOn: binding(\.isSoloed)).accessibilityLabel("Solo \(title)")
-        if stem.kind == .bass { Toggle("+8va", isOn: binding(\.octaveUpMonitor)).accessibilityLabel("Bass up one octave") }
-      }.toggleStyle(.button)
-      HStack {
-        Slider(value: binding(\.gainDB), in: -96...12, step: 0.5).accessibilityLabel(
-          "\(title) gain").accessibilityValue(String(format: "%.1f decibels", stem.gainDB))
-        Text(String(format: "%+.1f dB", stem.gainDB)).monospacedDigit()
+        Spacer(minLength: 4)
+        if stem.kind == .bass {
+          Chip(title: "8va", isOn: binding(\.octaveUpMonitor))
+            .help("Hear the bass one octave up").accessibilityLabel("Bass up one octave")
+        }
+        Chip(title: "♯♭", isOn: binding(\.followsGlobalPitch))
+          .help("Follow the song's pitch shift")
+          .accessibilityLabel("\(title) follows global pitch")
+        Chip(title: "M", isOn: binding(\.isMuted), color: .mute)
+          .help("Mute").accessibilityLabel("Mute \(title)")
+        Chip(title: "S", isOn: binding(\.isSoloed), color: .solo)
+          .help("Solo").accessibilityLabel("Solo \(title)")
       }
-      Toggle("Follow Global Pitch", isOn: binding(\.followsGlobalPitch)).accessibilityLabel(
-        "\(title) follows global pitch")
+      HStack(spacing: 6) {
+        Fader(
+          position: Binding(
+            get: { GainTaper.position(of: stem.gainDB) },
+            set: { value in
+              let next = GainTaper.decibels(at: value)
+              if next != stem.gainDB { s.change(stem.kind) { $0.gainDB = next } }
+            }), rest: GainTaper.position(of: 0), color: color
+        )
+        .help("Volume. Double-click for 0 dB.")
+        .accessibilityLabel("\(title) gain")
+        .accessibilityValue(String(format: "%.1f decibels", stem.gainDB))
+        Text(stem.gainDB <= -96 ? "Off" : String(format: "%+.1f", stem.gainDB))
+          .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+          .frame(width: 34, alignment: .trailing)
+      }
       if let external = stem.external {
-        Text(external.name).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+        Text(external.name).font(.caption).lineLimit(1).truncationMode(.middle)
+          .foregroundStyle(.secondary)
         HStack {
           TextField("Frames", value: binding(\.alignmentOffsetFrames), format: .number)
             .accessibilityLabel("Offset in frames, positive delays playback")
           Button("Auto-align") { s.align(stem) }.disabled(s.job != nil)
         }
       }
-    }.controlSize(.small)
+    }
+    .controlSize(.small).padding(10)
+    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
   }
 }

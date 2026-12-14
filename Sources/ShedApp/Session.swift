@@ -467,3 +467,13 @@ extension Player: Transport {}
     }
   }
 }
+
+extension BeatGrid {
+  /// Median beat spacing, so stray detections do not skew the readout.
+  func typicalBPM(rate: Double) -> Double? {
+    guard beats.count > 1 else { return nil }
+    let gaps = zip(beats, beats.dropFirst()).map { $1.sourceFrame - $0.sourceFrame }.sorted()
+    let median = gaps[gaps.count / 2]
+    return median > 0 ? 60 * rate / Double(median) : nil
+  }
+}

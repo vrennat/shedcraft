@@ -239,7 +239,7 @@ final class WaveView: MTKView {
   override func mouseDragged(with event: NSEvent) {
     if scrubbing {
       session?.seek(position(event))
-    } else if draggingHandle || abs(event.locationInWindow.x - oldX) > 3 {
+    } else if draggingHandle || abs(event.locationInWindow.x - oldX) > 6 {
       dragEnd = position(event)
       needsDisplay = true
     }
@@ -329,17 +329,30 @@ struct BarRuler: View {
             right = x + 32
           }
         }
-        for m in s.p.markers
+        // Flags that would collide share the first one's label and a count.
+        var flags = [(x: CGFloat, label: String, more: Int)]()
+        var edge = -CGFloat.infinity
+        for m in s.p.markers.sorted(by: { $0.sourceFrame < $1.sourceFrame })
         where m.sourceFrame >= page.start && m.sourceFrame < page.start + page.span {
           let x = page.x(m.sourceFrame, width)
-          let label = context.resolve(
-            Text(m.label).font(.caption.bold()).foregroundColor(.black))
+          if x < edge {
+            flags[flags.count - 1].more += 1
+          } else {
+            flags.append((x, m.label, 0))
+            let size = context.resolve(Text(m.label).font(.caption.bold()))
+              .measure(in: CGSize(width: width, height: 24))
+            edge = x + size.width + 36
+          }
+        }
+        for flag in flags {
+          let text = flag.more > 0 ? "\(flag.label) +\(flag.more)" : flag.label
+          let label = context.resolve(Text(text).font(.caption.bold()).foregroundColor(.black))
           let size = label.measure(in: CGSize(width: width, height: 24))
           context.fill(
-            Path(roundedRect: CGRect(x: x, y: 3, width: size.width + 8, height: 18),
+            Path(roundedRect: CGRect(x: flag.x, y: 3, width: size.width + 8, height: 18),
               cornerRadius: 3),
             with: .color(Color(red: 0.95, green: 0.52, blue: 0.75)))
-          context.draw(label, at: CGPoint(x: x + 4, y: 12), anchor: .leading)
+          context.draw(label, at: CGPoint(x: flag.x + 4, y: 12), anchor: .leading)
         }
         if let moving {
           let x = page.x(preview, width)

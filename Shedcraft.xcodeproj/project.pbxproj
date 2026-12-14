@@ -60,6 +60,7 @@
 		BCB60BD3398E5CDF6C53F1A7 /* Fourier.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 52D7C475B29EB8817274E0EF /* Fourier.cpp */; };
 		C28BD9CFDFAC7B5CEF6CB668 /* Tempo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04CF17C2F43423D03DC5F7E9 /* Tempo.swift */; };
 		C314D503BDEB11EEECE26B50 /* Grains.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 155FC4AD5A72DC14D8C29ADE /* Grains.cpp */; };
+		C36F4B2EB4255EDFAFB3EB11 /* Sidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50818CC4B02F6F903AE66DFA /* Sidebar.swift */; };
 		C44D933AA8B3FFBCB135D6C9 /* Bungee.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 905BB15E452A68576059F0DD /* Bungee.cpp */; };
 		CE3763E7C2C1DFBEF1B4ABCD /* Microphone.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EF0320625F00427E633A9C1 /* Microphone.swift */; };
 		CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28AACAF832CB8A68401C5661 /* Wave.swift */; };
@@ -182,6 +183,7 @@
 		4C677CE0411456CD70846CD4 /* Timing.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Timing.cpp; sourceTree = "<group>"; };
 		4D7061A568A7C24E0A243217 /* Chart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Chart.swift; sourceTree = "<group>"; };
 		503E40FA23261A06F722F4EF /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		50818CC4B02F6F903AE66DFA /* Sidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidebar.swift; sourceTree = "<group>"; };
 		52D7C475B29EB8817274E0EF /* Fourier.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Fourier.cpp; sourceTree = "<group>"; };
 		54C72A14F22A86D271685E47 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		5F241E3D4422BF6FCB3BAC6B /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
@@ -382,6 +384,7 @@
 				FA96B5832DF9467EBACFDB8C /* PracticeControls.swift */,
 				86796D2AC32532350812A5F0 /* Session.swift */,
 				F1D4F39439D46ADD7907EC0C /* Settings.swift */,
+				50818CC4B02F6F903AE66DFA /* Sidebar.swift */,
 				28AACAF832CB8A68401C5661 /* Wave.swift */,
 				149CD8FF70EF53114CA5B507 /* YouTubeImport.swift */,
 			);
@@ -661,6 +664,7 @@
 				785B1687893C023BEAAB5F2C /* PracticeControls.swift in Sources */,
 				0321E1D64F8ABF9D8343AE97 /* Session.swift in Sources */,
 				83457435C807A45EE8D59464 /* Settings.swift in Sources */,
+				C36F4B2EB4255EDFAFB3EB11 /* Sidebar.swift in Sources */,
 				CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */,
 				5D9B76C556EA6FF6DD2C0918 /* YouTubeImport.swift in Sources */,
 			);

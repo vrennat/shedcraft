@@ -144,6 +144,7 @@ struct YouTubeImportView: View {
       HStack {
         Text("Saves audio to Music/Shedcraft. Use only recordings you have the right to download.")
           .font(.caption).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
         Spacer()
         if model.job != nil { Button("Cancel") { model.cancel() } }
         Button("Download") { model.start() }.buttonStyle(.borderedProminent)

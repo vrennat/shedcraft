@@ -10,29 +10,9 @@ struct Rack: View {
         Divider()
         PracticeControls(s: s)
         Divider()
-        Text("Monitor").font(.title2.bold())
-        Picker("Channels", selection: s.binding(\.mode)) {
-          ForEach(ChannelMode.allCases, id: \.self) { Text($0.title).tag($0) }
-        }.labelsHidden()
-        HStack {
-          Text("Equalizer").font(.headline)
-          Spacer()
-          Button("Flat") { s.edit { $0.eq = Array(repeating: 0, count: 5) } }
-        }
-        ForEach(0..<5, id: \.self) { i in
-          HStack {
-            Text(["80", "250", "1k", "4k", "12k"][i]).frame(width: 32, alignment: .leading)
-            Slider(value: s.binding(\.eq[i]), in: -15...15, step: 1).accessibilityLabel(
-              ["80 hertz", "250 hertz", "1 kilohertz", "4 kilohertz", "12 kilohertz"][i])
-              .accessibilityValue("\(Int(s.p.eq[i])) decibels")
-            Text(String(format: "%+.0f", s.p.eq[i])).monospacedDigit().frame(width: 28)
-          }
-        }
+        Equalizer(s: s)
         Divider()
-        Toggle("Speed trainer", isOn: s.binding(\.trainer)).font(.headline)
-        Stepper("Add \(s.p.step)%", value: s.binding(\.step), in: 1...10)
-        Stepper("Every \(s.p.passes) passes", value: s.binding(\.passes), in: 1...100)
-        Stepper("Target \(s.p.target)%", value: s.binding(\.target), in: 25...200)
+        SpeedTrainer(s: s)
         Divider()
         Menu(s.learning == nil ? "MIDI learn…" : "Cancel · press pedal") {
           if s.learning != nil { Button("Cancel") { s.learning = nil } }
@@ -41,9 +21,66 @@ struct Rack: View {
           }
         }
         if let action = s.learning { Text("Press a note or CC for \(action.rawValue).") }
-        Text(s.message).font(.callout).foregroundStyle(.secondary)
-      }.padding(18).tint(Color("AccentColor"))
-    }.frame(minWidth: 230, idealWidth: 255)
+      }.padding(16).tint(Color("AccentColor"))
+    }.frame(minWidth: 250, idealWidth: 270)
+  }
+}
+
+struct Equalizer: View {
+  let s: Session
+  private static let bands = [
+    ("80", "80 hertz"), ("250", "250 hertz"), ("1k", "1 kilohertz"), ("4k", "4 kilohertz"),
+    ("12k", "12 kilohertz"),
+  ]
+  var body: some View {
+    SidebarHeader(title: "Equalizer") {
+      Button("Flat") { s.edit { $0.eq = Array(repeating: 0, count: 5) } }
+        .controlSize(.small).disabled(s.p.eq.allSatisfy { $0 == 0 })
+    }
+    HStack(spacing: 0) {
+      ForEach(Self.bands.indices, id: \.self) { i in
+        let gain = Int(s.p.eq[i])
+        VStack(spacing: 4) {
+          Text(gain == 0 ? "0" : String(format: "%+d", gain)).font(.caption.monospacedDigit())
+            .foregroundStyle(gain == 0 ? .secondary : .primary)
+          Fader(
+            position: Binding(
+              get: { Double(s.p.eq[i] + 15) / 30 },
+              set: { value in
+                let next = Float((value * 30).rounded() - 15)
+                if next != s.p.eq[i] { s.edit { $0.eq[i] = next } }
+              }), rest: 0.5, vertical: true, step: 1 / 30
+          )
+          .frame(height: 110)
+          .accessibilityLabel(Self.bands[i].1).accessibilityValue("\(gain) decibels")
+          Text(Self.bands[i].0).font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity)
+      }
+    }.help("Drag a band. Double-click to reset it.")
+    Picker("Channels", selection: s.binding(\.mode)) {
+      ForEach(ChannelMode.allCases, id: \.self) { Text($0.title).tag($0) }
+    }
+  }
+}
+
+struct SpeedTrainer: View {
+  let s: Session
+  var body: some View {
+    SidebarHeader(title: "Speed trainer") {
+      Toggle("Speed trainer", isOn: s.binding(\.trainer)).labelsHidden().toggleStyle(.switch)
+        .controlSize(.small)
+    }
+    Group {
+      StepRow(label: "Speed up by", text: "\(s.p.step)%", value: s.binding(\.step), range: 1...10)
+      StepRow(
+        label: "Every", text: s.p.passes == 1 ? "1 pass" : "\(s.p.passes) passes",
+        value: s.binding(\.passes), range: 1...100)
+      StepRow(
+        label: "Up to", text: "\(s.p.target)%", value: s.binding(\.target), range: 25...200)
+    }.disabled(!s.p.trainer)
+    if s.p.trainer && !s.p.loop {
+      Text("Turn on Loop to start training.").font(.callout).foregroundStyle(.secondary)
+    }
   }
 }
 
@@ -53,6 +90,15 @@ struct Deck: View {
     let seconds = Double(s.frame) / s.rate
     return String(
       format: "%02d:%05.2f", Int(seconds) / 60, seconds.truncatingRemainder(dividingBy: 60))
+  }
+  /// Rounds without `step:`, which draws a row of tick marks.
+  private func snapped(_ key: WritableKeyPath<Project, Double>, to step: Double) -> Binding<Double> {
+    Binding(
+      get: { s.p[keyPath: key] },
+      set: { value in
+        let next = (value / step).rounded() * step
+        if next != s.p[keyPath: key] { s.edit { $0[keyPath: key] = next } }
+      })
   }
   var beat: BeatAnchor? { s.timing.index(at: s.frame).map { s.timing.beats[$0] } }
   var body: some View {
@@ -72,7 +118,7 @@ struct Deck: View {
         Divider().frame(height: 36)
         Text("\(Int((s.speed*100).rounded()))%").monospacedDigit().font(.title2.bold()).frame(
           width: 64)
-        Slider(value: s.binding(\.speedRatio), in: 0.25...2, step: 0.01).accessibilityLabel("Speed")
+        Slider(value: snapped(\.speedRatio, to: 0.01), in: 0.25...2).accessibilityLabel("Speed")
           .accessibilityValue("\(Int((s.p.speedRatio*100).rounded())) percent")
         Button("100%") { s.perform(.normal) }.accessibilityLabel("Reset playback speed")
         Stepper("\(s.p.semitones) st", value: s.binding(\.semitones), in: -12...12)
@@ -88,7 +134,7 @@ struct Deck: View {
         Spacer()
         Text(
           String(format: "%+.0f ¢", s.p.snap ? -s.p.primarySource.detectedTuningCents : s.p.cents))
-        Slider(value: s.binding(\.cents), in: -50...50, step: 1).frame(width: 140).disabled(
+        Slider(value: snapped(\.cents, to: 1), in: -50...50).frame(width: 140).disabled(
           s.p.snap
         ).accessibilityLabel("Fine pitch").accessibilityValue("\(Int(s.p.cents)) cents")
       }
@@ -110,6 +156,16 @@ struct Deck: View {
           .accessibilityValue(String(format: "%.1f times", s.zoom))
       }
       MicNotice(mic: s.mic)
+      if !s.message.isEmpty {
+        HStack {
+          Label(s.message, systemImage: "info.circle")
+          Spacer()
+          Button("Dismiss", systemImage: "xmark") { s.message = "" }
+            .labelStyle(.iconOnly).buttonStyle(.plain)
+        }
+        .font(.callout).padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+      }
       VSplitView {
         VStack(spacing: 0) {
           BarRuler(s: s)
@@ -133,7 +189,12 @@ struct Deck: View {
           Stepper(String(format: "%.1f BPM", s.p.bpm), value: Binding(
             get: { s.p.bpm }, set: { s.setTempo($0, barOne: s.p.grid) }), in: 20...400)
         } else {
-          Button("Manual tempo") { s.setTempo(s.p.bpm, barOne: s.p.grid) }
+          if let bpm = s.timing.typicalBPM(rate: s.rate) {
+            Text(String(format: "≈ %.1f BPM detected", bpm)).monospacedDigit()
+          }
+          Button("Manual tempo") {
+            s.setTempo(s.timing.typicalBPM(rate: s.rate) ?? s.p.bpm, barOne: s.p.grid)
+          }
         }
         Toggle("Click", isOn: s.binding(\.metronome))
         Picker("Count-in", selection: s.binding(\.countIn)) {
