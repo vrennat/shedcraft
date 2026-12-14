@@ -94,9 +94,9 @@ from A0 to C8 at source pitch. The roll shares the waveform’s barlines, zoom,
 seek and loop gestures. Use the VoiceOver Actions menu to step by bar.
 
 Turn on Loop to transcribe A–B only. Otherwise **Detect notes** uses the
-whole source. On first use, review the Basic Pitch license and choose
-**Download model**. The app verifies the pinned Spotify archive and runs
-Core ML locally. The spectrogram works without it. Yellow traces show
+whole source. Importing a recording downloads the pinned models once
+(about 155 MB; licenses are in the third-party notices). The app verifies each
+archive and runs Core ML locally. The spectrogram works without it. Yellow traces show
 detected notes and pitch movement. VoiceOver reads sounding note names.
 Results stay in memory for that source and range. Export before closing.
 

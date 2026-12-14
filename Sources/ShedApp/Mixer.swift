@@ -86,30 +86,7 @@ extension Session {
       let range = rollRange
       let pcm = rollPCM
       run("Checking model") { session in
-        let data = await Task.detached(priority: .utility) { try? manager.installed() }.value
-        try Task.checkCancellation()
-        let archive: Data
-        if let data {
-          archive = data
-        } else {
-          guard !session.suspended, let window = NSApp.keyWindow else { return }
-          let sheet = NSAlert()
-          let m = manager.model
-          sheet.messageText = "Download \(m.displayName)?"
-          sheet.informativeText = """
-            \(m.weightsLicenseSummary)
-
-            Code license · \(m.codeLicense)
-            \(m.upstreamURL.absoluteString)
-
-            \(ByteCountFormatter.string(fromByteCount: Int64(m.sizeBytes), countStyle: .file)) from \(m.url.host ?? ""). The model stays in Application Support until you remove it.
-            """
-          sheet.addButton(withTitle: "Download model")
-          sheet.addButton(withTitle: "Cancel")
-          guard await sheet.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
-          try Task.checkCancellation()
-          archive = try await manager.download(progress: session.report("Downloading"))
-        }
+        let archive = try await session.archive(manager)
         try Task.checkCancellation()
         session.fraction = 0
         switch id {
@@ -157,46 +134,61 @@ extension Session {
     return prediction
   }
 
-  /// A model already on this Mac. Never downloads or asks.
-  private func downloaded(_ id: ModelID) async throws -> (model: Model, archive: Data)? {
-    guard let url = Bundle.main.url(forResource: "registry", withExtension: "json") else {
-      return nil
-    }
-    let manager = try ModelDownloadManager(registry: url, id: id)
+  /// The model's archive, downloading it first when this Mac doesn't have it yet.
+  private func archive(_ manager: ModelDownloadManager) async throws -> Data {
     let data = await Task.detached(priority: .utility) { try? manager.installed() }.value
     try Task.checkCancellation()
-    return data.map { (manager.model, $0) }
+    if let data { return data }
+    let name = manager.model.displayName
+    let size = ByteCountFormatter.string(
+      fromByteCount: Int64(manager.model.sizeBytes), countStyle: .file)
+    phase = "Downloading \(name) (\(size))"
+    fraction = 0
+    let downloaded = try await manager.download(progress: report("Downloading \(name) (\(size))"))
+    try Task.checkCancellation()
+    return downloaded
   }
 
-  /// What a new recording gets without being asked: beats and a first chart, then stems,
-  /// then the chart read again from the stems.
+  private func fetch(_ id: ModelID) async throws -> (model: Model, archive: Data) {
+    guard let url = Bundle.main.url(forResource: "registry", withExtension: "json") else {
+      throw CocoaError(.fileNoSuchFile)
+    }
+    let manager = try ModelDownloadManager(registry: url, id: id)
+    return (manager.model, try await archive(manager))
+  }
+
+  /// What a new recording gets without being asked: every model, then beats and a first
+  /// chart, then stems, then the chart read again from the stems.
   func autoAnalyze(after tempo: Task<Void, Never>) {
     run("Listening to the recording") { session in
       await tempo.value
       try Task.checkCancellation()
-      var missing = [String]()
-      if let beats = try await session.downloaded(.beats) {
+      var failed = [String]()
+      // One stage failing, say a download while offline, doesn't stop the others.
+      @MainActor func stage(_ name: String, _ work: @MainActor () async throws -> Void) async throws {
+        do { try await work() } catch {
+          try Task.checkCancellation()
+          failed.append("\(name): \(error.localizedDescription)")
+        }
+      }
+      try await stage("Note model") { _ = try await session.fetch(.pitch) }
+      try await stage("Beats") {
+        let beats = try await session.fetch(.beats)
         let before = session.p
         let prediction = try await session.predictBeats(beats.model, beats.archive)
         try session.installBeats(prediction, startedWith: before)
         if session.p.beatGrid != nil { try await session.chart(after: session.message) }
-      } else {
-        missing.append("beat")
       }
-      if let demucs = try await session.downloaded(.demucs) {
+      try await stage("Stems") {
+        let demucs = try await session.fetch(.demucs)
         try await session.splitStems(demucs.model, demucs.archive)
         if session.p.chartOrigin != nil {
           let shown = session.chartVisible
           try await session.chart()
           session.chartVisible = shown
         }
-      } else {
-        missing.append("stem")
       }
-      if !missing.isEmpty {
-        session.message =
-          "Download the \(missing.joined(separator: " and ")) models once to analyze new recordings automatically."
-      }
+      if !failed.isEmpty { session.message = failed.joined(separator: " ") }
     }
   }
 

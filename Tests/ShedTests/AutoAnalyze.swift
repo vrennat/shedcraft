@@ -5,8 +5,9 @@ import Testing
 
 @testable import ShedApp
 
-/// Importing must never stop to download a model or ask about one.
-@Test @MainActor func importAnalysisWithoutModelsAsksForNothing() async throws {
+/// A stage that can't get its model is reported, and the rest still runs.
+/// The test bundle has no model registry, so nothing is downloaded here.
+@Test @MainActor func importAnalysisReportsEveryStageItCannotRun() async throws {
   let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: dir) }
@@ -20,7 +21,7 @@ import Testing
   session.autoAnalyze(after: Task {})
   await session.job?.value
   #expect(session.job == nil)
-  #expect(session.message.contains("beat and stem"))
+  #expect(session.message.contains("Beats:") && session.message.contains("Stems:"))
   #expect(!session.dirty)
 }
 
