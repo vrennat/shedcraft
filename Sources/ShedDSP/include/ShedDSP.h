@@ -42,6 +42,9 @@ AVAudioSourceNode *shedSourceNode(AudioTransportGraph *, AVAudioFormat *)
 #endif
 // Stage a copy on the producer thread. The next send publishes all changes.
 bool shedStage(AudioTransportGraph *, int slot, const float *l, const float *r, int64_t n);
+// On the producer, stage strictly increasing source positions for the next
+// successful send. An empty table restores the constant tempo fallback.
+bool shedStageBeats(AudioTransportGraph *, const int64_t *frames, int64_t count);
 bool shedFailed(AudioTransportGraph *);
 void shedDestroy(AudioTransportGraph *);
 // -1 leaves frame or playing unchanged. Settings are copied.

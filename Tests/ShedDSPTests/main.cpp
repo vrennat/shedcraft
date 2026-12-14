@@ -51,6 +51,9 @@ int main() {
     s.voices[i] = {i ? -3.0 : 0.0, .25f, 0};
   }
   s.mask = 15;
+  s.click = true;
+  int64_t beats[] = {0, 10000, 28000, 41000};
+  assert(shedStageBeats(graph, beats, 4));
   s.pitch = -3;
   for (int engine : {ShedSignalsmith, ShedBungee}) {
     s.engine = engine;
@@ -82,6 +85,8 @@ int main() {
   assert(!shedFailed(graph));
   for (int i = 0; i < 50; i++) {
     s.speed = .25 + .25 * (i % 8);
+    beats[1] = 10000 + i;
+    assert(shedStageBeats(graph, beats, 4));
     s.pitch = (i % 25) - 12;
     s.engine = i % 2 ? ShedSignalsmith : ShedBungee;
     s.voices[1].pitch = s.pitch + 12.5;

@@ -12,7 +12,7 @@ private let registry = URL(fileURLWithPath: #filePath).deletingLastPathComponent
     "Models/registry.json")
 
 private func fakeModel(_ dir: URL, _ bytes: Data) throws -> Model {
-  let real = try Model.read(registry)
+  let real = try Model.read(registry, id: .demucs)
   let file = dir.appendingPathComponent("fixture")
   try bytes.write(to: file)
   return Model(
@@ -38,7 +38,7 @@ private func fixtureSplit(_ song: PCM, _ p: Project, _ progress: ProgressHandler
 }
 
 private var installedArchiveExists: Bool {
-  guard let model = try? Model.read(registry) else { return true }
+  guard let model = try? Model.read(registry, id: .demucs) else { return true }
   let path = URL.applicationSupportDirectory
     .appendingPathComponent("Shedcraft/Models/\(model.id)/\(model.sha256).zip")
   return FileManager.default.fileExists(atPath: path.path)
@@ -62,7 +62,7 @@ private func checkReconstruction(_ song: PCM, _ assets: [StemAsset]) {
 extension StemTests {
   @Test(.enabled(if: installedArchiveExists))
   func installedDemucs() async throws {
-    let manager = try ModelDownloadManager(registry: registry)
+    let manager = try ModelDownloadManager(registry: registry, id: .demucs)
     let archive = try #require(try manager.installed())
     let model = try Demucs(model: manager.model, archive: archive)
     let dir = try temporary()
@@ -175,7 +175,7 @@ extension StemTests {
       let file = dir.appendingPathComponent("bad.json")
       try text.replacingOccurrences(of: a, with: b).write(
         to: file, atomically: true, encoding: .utf8)
-      #expect(throws: Error.self) { try Model.read(file) }
+      #expect(throws: Error.self) { try Model.read(file, id: .demucs) }
     }
     let model = try fakeModel(dir, Data([1, 2, 3]))
     try FileManager.default.createSymbolicLink(
@@ -323,7 +323,7 @@ extension StemTests {
       let input = try await Track.open(URL(fileURLWithPath: mode))
       song = input.pcm
       project = input.project
-      let manager = try ModelDownloadManager(registry: registry)
+      let manager = try ModelDownloadManager(registry: registry, id: .demucs)
       let data = try #require(try manager.installed())
       separator = try Demucs(model: manager.model, archive: data)
     }
@@ -368,7 +368,9 @@ extension StemTests {
     let tree = "Test.mlpackage/Data/com.apple.CoreML/"
     let members = [
       "Test.mlpackage/Manifest.json", tree + "model.mlmodel", tree + "weights/weight.bin",
-      "unexpected.txt",
+      "unexpected.txt", "BeatThis.mlmodelc/model.mil", "BeatThis.mlmodelc/metadata.json",
+      "BeatThis.mlmodelc/weights/weight.bin", "BeatThis.mlmodelc/coremldata.bin",
+      "BeatThis.mlmodelc/analytics/coremldata.bin", "BeatThis.mlmodelc/unexpected.txt",
     ]
     for member in members {
       let url = dir.appendingPathComponent(member)
@@ -386,6 +388,12 @@ extension StemTests {
     let archive = try Data(contentsOf: dir.appendingPathComponent("test.zip"))
     let stage = try temporary()
     defer { try? FileManager.default.removeItem(at: stage) }
+    let beatStage = try temporary()
+    defer { try? FileManager.default.removeItem(at: beatStage) }
+    let beatBundle = try ModelID.beats.unpack(archive, in: beatStage)
+    let mil = try Data(contentsOf: beatBundle.appendingPathComponent("model.mil"))
+    #expect(mil == Data("BeatThis.mlmodelc/model.mil".utf8))
+    #expect(!FileManager.default.fileExists(atPath: beatBundle.appendingPathComponent("unexpected.txt").path))
     let package = try Demucs.unpack(archive, in: stage)
     let bytes = try Data(
       contentsOf: package.appendingPathComponent("Data/com.apple.CoreML/weights/weight.bin"))

@@ -61,6 +61,7 @@ private func stage(
 }
 
 public final class Player {
+  private var stagedGrid: BeatGrid?
   private var loaded = [StemKind: UUID]()
   public var renderFailed: Bool { shedFailed(graph) }
   private let graph: OpaquePointer
@@ -92,7 +93,13 @@ public final class Player {
   public func send(
     _ p: Project, audio: StemAudio = [:], tone: Bool, frame: Int64 = -1, playing: Int32 = -1
   ) -> Bool {
-    stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
+    let timing = p.resolvedGrid
+    if timing != stagedGrid {
+      let frames = timing.beats.map(\.sourceFrame)
+      guard shedStageBeats(graph, frames, Int64(frames.count)) else { return false }
+      stagedGrid = timing
+    }
+    return stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
   }
   public func poll() -> Position? {
     var s = ShedStatus()

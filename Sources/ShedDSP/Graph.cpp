@@ -125,12 +125,25 @@ struct Bank {
     return true;
   }
 };
+struct BeatTable {
+  std::vector<int64_t> frames;
+  std::atomic<bool> retired{false};
+
+  double interval(int64_t frame, double fallback) const {
+    if (frames.size() < 2)
+      return fallback;
+    auto next = std::upper_bound(frames.begin(), frames.end(), frame);
+    next = std::clamp(next, frames.begin() + 1, frames.end() - 1);
+    return *next - *(next - 1);
+  }
+};
 struct Command {
   Bank *bank;
   ShedSettings settings;
   int64_t frame;
   int playing;
   Coefficients eq[5];
+  BeatTable *beats = nullptr;
 };
 } // namespace
 
@@ -164,9 +177,22 @@ struct AudioTransportGraph {
   // never on the render thread.
   std::shared_ptr<Stereo> master, stems[4];
   std::vector<std::unique_ptr<Bank>> banks;
+  std::unique_ptr<BeatTable> staged;
+  std::vector<std::unique_ptr<BeatTable>> tables;
   Bank *submitted = nullptr;
   bool modified = false;
   bool submit(Command cmd) {
+    // A table crosses the SPSC queue exactly once. Never replace or reclaim
+    // it on a failed push. The consumer only signals its final use.
+    std::erase_if(tables, [](auto &p) { return p->retired.load(std::memory_order_acquire); });
+    cmd.beats = staged.get();
+    if (!enqueue(cmd))
+      return false;
+    if (staged)
+      tables.push_back(std::move(staged));
+    return true;
+  }
+  bool enqueue(Command cmd) {
     const auto &s = cmd.settings;
     std::erase_if(banks, [](auto &p) { return p->retired.load(std::memory_order_acquire); });
     if (!submitted || modified || submitted->mask != s.mask || submitted->kind != s.engine) {
@@ -195,6 +221,7 @@ struct AudioTransportGraph {
     return commands.push(cmd);
   }
 
+  BeatTable *beats = nullptr;
   Bank *current = nullptr, *previous = nullptr;
   int blend = 0;
   void releasePrevious() {
@@ -262,9 +289,17 @@ struct AudioTransportGraph {
       frame = s.a;
       fraction = 0;
     }
+    if (cmd.beats) {
+      if (beats)
+        beats->retired.store(true, std::memory_order_release);
+      beats = cmd.beats;
+    }
     if (cmd.playing >= 0) {
       playing = start;
-      beatLength = rate * 60 / s.bpm / speed;
+      double local = rate * 60 / s.bpm;
+      if (beats)
+        local = beats->interval(frame, local);
+      beatLength = local / speed;
       countdown = start && (restart || !paused) ? std::round(beatLength * s.countIn) : 0;
     }
     if (cmd.playing >= 0)
@@ -313,6 +348,11 @@ struct AudioTransportGraph {
         std::fill_n(r, n, 0);
       }
       double beat = rate * 60 / s.bpm;
+      const auto *grid = active && s.click && beats && !beats->frames.empty()
+                             ? &beats->frames : nullptr;
+      // One binary search per block handles seeks, loops and table changes.
+      size_t next = grid ? std::upper_bound(grid->begin(), grid->end(), frame) -
+                               grid->begin() : 0;
       for (int i = 0; i < n; i++) {
         float a = l[i], b = r[i];
         // Store dry history. A second transition during the fade must not
@@ -351,6 +391,12 @@ struct AudioTransportGraph {
               click(fmod(ceil(countdown / beatLength) * beatLength - countdown,
                          beatLength));
           --countdown;
+        } else if (grid) {
+          const double pos = frame + fraction + i * speed;
+          while (next < grid->size() && (*grid)[next] <= pos)
+            ++next;
+          if (next)
+            cue = click((pos - (*grid)[next - 1]) / speed);
         } else if (active && s.click) {
           double pos = fmod(frame - s.grid + fraction + i * speed, beat);
           cue = click((pos < 0 ? pos + beat : pos) / speed);
@@ -417,6 +463,18 @@ bool shedStage(AudioTransportGraph *g, int slot, const float *l, const float *r,
     return false;
   g->stems[slot] = std::make_shared<Stereo>(l, r, n);
   g->modified = true;
+  return true;
+}
+bool shedStageBeats(AudioTransportGraph *g, const int64_t *frames, int64_t count) {
+  if (count < 0 || count > g->length || (count && !frames))
+    return false;
+  for (int64_t i = 0; i < count; ++i)
+    if (frames[i] < 0 || frames[i] >= g->length || (i && frames[i] <= frames[i - 1]))
+      return false;
+  auto table = std::make_unique<BeatTable>();
+  if (count)
+    table->frames.assign(frames, frames + count);
+  g->staged = std::move(table);
   return true;
 }
 bool shedFailed(AudioTransportGraph *g) { return g->failed.exchange(false); }

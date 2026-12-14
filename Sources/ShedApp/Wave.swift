@@ -109,13 +109,14 @@ final class WaveView: MTKView {
       }
       line(pos, min(0.96, max(0.012, peak)), selected ? green : blue)
     }
-    if !overview && Double(span) / s.beatLength < Double(w) / 8 {
-      var k = Int(ceil(Double(start - s.p.grid) / s.beatLength))
-      while true {
-        let f = s.p.grid + Int64(Double(k) * s.beatLength)
-        if f >= start + span { break }
-        line(x(f), k % 4 == 0 ? 1 : 0.45, [0.31, 0.44, 0.52, 1])
-        k += 1
+    if !overview {
+      let grid = s.timing
+      let first = grid.index(at: start) ?? 0
+      let end = (grid.index(at: start + span - 1) ?? -1) + 1
+      if end > first && end - first < w / 8 {
+        for beat in grid.beats[first..<end] where beat.sourceFrame >= start {
+          line(x(beat.sourceFrame), beat.isDownbeat ? 1 : 0.45, [0.31, 0.44, 0.52, 1])
+        }
       }
     }
     for m in s.p.markers where m.sourceFrame >= start && m.sourceFrame < start + span {

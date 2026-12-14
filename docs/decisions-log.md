@@ -30,3 +30,24 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
 - Use immutable, UUID-qualified stem WAV names to keep undo and interrupted
   saves from replacing an earlier mix. Preserve M1's 128-frame absolute
   waveform peaks in a checksummed float32 file keyed to the decoded source.
+
+## M3 · 2026-12-13 · Codex
+
+- Use Beat This! final0 for the optional beat tracker. The existing
+  [MIT Core ML conversion](https://huggingface.co/jessengatai/supracut-beat-this/tree/33fe1a5a3edb44f6063d71e549d8ea774a41eaa1)
+  matches the supplied PyTorch reference model and avoids a conversion
+  toolchain or new hosting. Pin revision, length and SHA-256 in the registry.
+  Load the verified precompiled bundle directly. Tanner’s no-weights rule
+  applies to both models. Without a download, use manual tempo and bar one.
+- Use a linear-phase windowed-sinc resampler in the beat front end to
+  approximate upstream soxr HQ without a new dependency. A short input to
+  upstream has exactly six context frames at each end. The pinned fixed
+  tensor lacks a length input. With plain zero fill, pooled beat/downbeat
+  F1 was 97.11% / 94.50% over seven reference clips. Mask excess positions
+  at temporal attention and convolution inputs in the temporary MIL program
+  for clips shorter than 1,488 mel frames. This preserves the precompiled
+  interface and weights and requires no compilation. The mask is specific
+  to this pin. Recheck all seven fixtures before changing models.
+  With the mask, beat and downbeat F1 were both 100% on each clip
+  (n=7, SD 0 percentage points, ±70 ms, 357 beats and 154 downbeats).
+  This measures agreement with PyTorch final0, not human annotations.

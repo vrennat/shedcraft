@@ -1,21 +1,28 @@
 import CryptoKit
 import Foundation
 
+public enum ModelID: String, CaseIterable, Sendable {
+  case demucs = "htdemucs_v4_4stem"
+  case beats = "beat_this_final0"
+}
+
 public struct Model: Decodable, Sendable {
   public let id, displayName, sha256, codeLicense, weightsLicenseSummary: String
   public let url, upstreamURL: URL
   public let sizeBytes: Int
 
-  public static func read(_ registry: URL) throws -> Model {
+  public static func read(_ registry: URL, id: ModelID) throws -> Model {
     struct Registry: Decodable { let registryVersion: Int, models: [Model] }
     guard registry.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
     let list = try JSONDecoder().decode(Registry.self, from: Data(contentsOf: registry))
-    guard list.registryVersion == 1, list.models.count == 1, let model = list.models.first,
-      model.id == "htdemucs_v4_4stem",
-      model.url.scheme == "https", model.url.host == "huggingface.co",
-      model.url.user == nil, model.url.password == nil, model.url.port == nil,
-      model.sha256.utf8.count == 64, model.sha256.allSatisfy(\.isHexDigit),
-      (1...200_000_000).contains(model.sizeBytes)
+    guard list.registryVersion == 1, list.models.count == ModelID.allCases.count,
+      Set(list.models.map(\.id)) == Set(ModelID.allCases.map(\.rawValue)),
+      list.models.allSatisfy({ model in
+        model.url.scheme == "https" && model.url.host == "huggingface.co"
+          && model.url.user == nil && model.url.password == nil && model.url.port == nil
+          && model.sha256.utf8.count == 64 && model.sha256.allSatisfy(\.isHexDigit)
+          && (1...200_000_000).contains(model.sizeBytes)
+      }), let model = list.models.first(where: { $0.id == id.rawValue })
     else { throw CocoaError(.fileReadCorruptFile) }
     return model
   }
@@ -89,7 +96,7 @@ final class HTTPS: NSObject, URLSessionTaskDelegate {
 private final class ModelDirectory {
   let fd: Int32
   init(_ support: URL, id: String) throws {
-    guard support.isFileURL, id == "htdemucs_v4_4stem" else {
+    guard support.isFileURL, ModelID(rawValue: id) != nil else {
       throw CocoaError(.fileWriteInvalidFileName)
     }
     var parent = open(support.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -139,9 +146,9 @@ public struct ModelDownloadManager: Sendable {
   let support: URL
   let fetch: @Sendable (Model, Range<Int>) async throws -> Data
   let block: Int
-  public init(registry: URL) throws {
+  public init(registry: URL, id: ModelID) throws {
     self.init(
-      try Model.read(registry), support: URL.applicationSupportDirectory, block: 4 << 20,
+      try Model.read(registry, id: id), support: URL.applicationSupportDirectory, block: 4 << 20,
       fetch: HTTPS.fetch)
   }
   init(
@@ -195,5 +202,70 @@ public struct ModelDownloadManager: Sendable {
       }
       throw error
     }
+  }
+}
+
+extension ModelID {
+  // The only input is the verified archive snapshot. Stream individual
+  // members to fixed names, never extract archive-supplied paths or links.
+  func unpack(_ data: Data, in directory: URL) throws -> URL {
+    let zip = directory.appendingPathComponent("source.zip")
+    try data.write(to: zip, options: .withoutOverwriting)
+    func unzip(_ arguments: [String], limit: Int) throws -> Data {
+      let process = Process()
+      let pipe = Pipe()
+      process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+      process.arguments = arguments
+      process.environment = ["LC_ALL": "C"]
+      process.standardOutput = pipe
+      process.standardError = FileHandle.nullDevice
+      try process.run()
+      defer { if process.isRunning { process.terminate() } }
+      var result = Data()
+      while let block = try pipe.fileHandleForReading.read(upToCount: 1 << 20), !block.isEmpty {
+        try Task.checkCancellation()
+        guard result.count + block.count <= limit else { throw CocoaError(.fileReadTooLarge) }
+        result.append(block)
+      }
+      process.waitUntilExit()
+      guard process.terminationStatus == 0 else { throw CocoaError(.fileReadCorruptFile) }
+      return result
+    }
+    let names = String(decoding: try unzip(["-Z1", zip.path], limit: 65536), as: UTF8.self)
+      .split(separator: "\n").map(String.init)
+    let prefix: String, package: URL, members: [String]
+    switch self {
+    case .demucs:
+      let manifests = names.filter {
+        $0.hasSuffix(".mlpackage/Manifest.json") && !$0.hasPrefix("__MACOSX/")
+      }
+      guard manifests.count == 1, let manifest = manifests.first,
+        manifest.wholeMatch(of: /[a-zA-Z0-9_-]+\.mlpackage\/Manifest\.json/) != nil
+      else { throw CocoaError(.fileReadCorruptFile) }
+      prefix = String(manifest.dropLast("Manifest.json".count))
+      package = directory.appendingPathComponent("HTDemucs.mlpackage")
+      members = [
+        "Manifest.json", "Data/com.apple.CoreML/model.mlmodel",
+        "Data/com.apple.CoreML/weights/weight.bin",
+      ]
+    case .beats:
+      prefix = "BeatThis.mlmodelc/"
+      package = directory.appendingPathComponent("BeatThis.mlmodelc")
+      members = [
+        "weights/weight.bin", "metadata.json", "model.mil", "coremldata.bin",
+        "analytics/coremldata.bin",
+      ]
+    }
+    for member in members {
+      guard names.filter({ $0 == prefix + member }).count == 1 else {
+        throw CocoaError(.fileReadCorruptFile)
+      }
+      let dest = package.appendingPathComponent(member)
+      try FileManager.default.createDirectory(
+        at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+      let bytes = try unzip(["-p", zip.path, prefix + member], limit: 256 << 20)
+      try bytes.write(to: dest, options: .withoutOverwriting)
+    }
+    return package
   }
 }

@@ -51,7 +51,7 @@ struct Deck: View {
     return String(
       format: "%02d:%05.2f", Int(seconds) / 60, seconds.truncatingRemainder(dividingBy: 60))
   }
-  var beat: Int { Int(floor(Double(s.frame - s.p.grid) / s.beatLength)) }
+  var beat: BeatAnchor? { s.timing.index(at: s.frame).map { s.timing.beats[$0] } }
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(spacing: 14) {
@@ -63,7 +63,7 @@ struct Deck: View {
         .buttonStyle(.borderedProminent).accessibilityLabel(s.playing ? "Stop to anchor" : "Play")
         VStack(alignment: .leading) {
           Text(time).font(.title.monospacedDigit().bold())
-          Text("Bar \(Int(floor(Double(beat)/4))+1) · Beat \((beat%4+4)%4+1)").foregroundStyle(
+          Text(beat.map { "Bar \($0.barNumber) · Beat \($0.beatInBar)" } ?? "Pickup").foregroundStyle(
             .secondary)
         }
         Divider().frame(height: 36)
@@ -109,7 +109,12 @@ struct Deck: View {
       }
       HStack {
         Button("Tap tempo") { s.tap() }
-        Stepper(String(format: "%.1f BPM", s.p.bpm), value: s.binding(\.bpm), in: 20...400)
+        if s.timing.generatorID == "manual" {
+          Stepper(String(format: "%.1f BPM", s.p.bpm), value: Binding(
+            get: { s.p.bpm }, set: { s.setTempo($0, barOne: s.p.grid) }), in: 20...400)
+        } else {
+          Button("Manual tempo") { s.setTempo(s.p.bpm, barOne: s.p.grid) }
+        }
         Toggle("Click", isOn: s.binding(\.metronome))
         Picker("Count-in", selection: s.binding(\.countIn)) {
           Text("Off").tag(0)

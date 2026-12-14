@@ -18,6 +18,7 @@ struct EnginePicker: View {
 extension Session {
   var monitor: Project {
     var result = p
+    result.beatGrid = timing
     if p.originalMix == true || missingStems { result.stems = [] }
     return result
   }
@@ -35,11 +36,15 @@ extension Session {
     }
   }
 
-  func separate() {
+  func separate() { runModel(.demucs) }
+  func detectBeats() { runModel(.beats) }
+
+  private func runModel(_ id: ModelID) {
     guard job == nil, let url = Bundle.main.url(forResource: "registry", withExtension: "json")
     else { return }
     do {
-      let manager = try ModelDownloadManager(registry: url)
+      let manager = try ModelDownloadManager(registry: url, id: id)
+      let initial = p
       run("Checking model") { session in
         let data = await Task.detached(priority: .utility) { try? manager.installed() }.value
         try Task.checkCancellation()
@@ -59,23 +64,55 @@ extension Session {
 
             \(m.sizeBytes / 1_000_000) MB from Hugging Face. The model stays in Application Support until you remove it.
             """
-          sheet.addButton(withTitle: "Download and Separate")
+          sheet.addButton(withTitle: id == .beats ? "Download and Detect Beats" : "Download and Separate")
           sheet.addButton(withTitle: "Cancel")
           guard await sheet.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
           try Task.checkCancellation()
           archive = try await manager.download(progress: session.report("Downloading"))
         }
         try Task.checkCancellation()
-        session.phase = "Preparing HTDemucs"
         session.fraction = 0
-        let separator = try Demucs(model: manager.model, archive: archive)
-        let result = try await separator.split(
-          session.track.pcm, source: session.p.primarySource,
-          progress: session.report("Separating"))
-        try Task.checkCancellation()
-        session.install(result)
+        switch id {
+        case .demucs:
+          session.phase = "Preparing HTDemucs"
+          let separator = try Demucs(model: manager.model, archive: archive)
+          let result = try await separator.split(
+            session.track.pcm, source: session.p.primarySource,
+            progress: session.report("Separating"))
+          try Task.checkCancellation()
+          session.install(result)
+        case .beats:
+          session.phase = "Detecting beats"
+          let tracker = try await Task.detached(priority: .utility) {
+            try BeatThis(model: manager.model, archive: archive)
+          }.value
+          try Task.checkCancellation()
+          let prediction = try await tracker.track(session.track.pcm, progress: session.report("Detecting beats"))
+          try Task.checkCancellation()
+          try session.installBeats(prediction, startedWith: initial)
+        }
       }
     } catch { stemMessage = error.localizedDescription }
+  }
+
+  func installBeats(_ prediction: BeatPrediction, startedWith initial: Project) throws {
+    guard !suspended, initial.id == p.id, initial.primarySource.sha256 == p.primarySource.sha256,
+      initial.grid == p.grid, initial.bpm == p.bpm,
+      (initial.beatGrid?.generatorID ?? "manual") == timing.generatorID
+    else {
+      message = "Kept your newer tempo settings."
+      return
+    }
+    guard !prediction.beats.isEmpty else {
+      message = "No beats detected. Keeping the current grid."
+      return
+    }
+    let detected = try BeatGrid.detected(prediction.beats, downbeats: prediction.downbeats,
+      generator: ModelID.beats.rawValue, source: p.primarySource)
+    edit { project in
+      do { try project.replaceGrid(detected) }
+      catch { message = "Detected beats conflict with locked bars. Keeping the current grid." }
+    }
   }
 
   private func install(_ additions: [StemAsset]) {
@@ -151,11 +188,18 @@ struct Mixer: View {
   var body: some View {
     EnginePicker(label: "Engine", selection: s.binding(\.engine))
     Divider()
-    Text("Stems").font(.headline)
+    Picker("Meter", selection: Binding(get: { s.timing.meter }, set: { s.setMeter($0) })) {
+      ForEach(Meter.choices, id: \.self) { meter in
+        Text("\(meter.numerator)/\(meter.denominator)").tag(meter)
+      }
+    }
+    Button("Detect Beats…") { s.detectBeats() }.disabled(s.job != nil)
     if s.job != nil {
       ProgressView(value: s.fraction > 0 ? s.fraction : nil) { Text(s.phase) }
       Button("Cancel") { s.job?.cancel() }
     } else {
+      Divider()
+      Text("Stems").font(.headline)
       Button("Separate Stems…") { s.separate() }
       Menu("Import stem…") {
         ForEach(StemKind.allCases, id: \.self) { kind in

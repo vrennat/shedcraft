@@ -9,59 +9,13 @@ public struct Demucs: StemSeparator {
   private let archive: Data
   public init(model: Model, archive: Data) throws {
     try model.verify(archive)
+    guard model.id == ModelID.demucs.rawValue else { throw CocoaError(.fileReadCorruptFile) }
     self.model = model
     self.archive = archive
   }
 
-  // The only input is the verified archive snapshot. Stream individual
-  // members to fixed names, never extract archive-supplied paths or links.
   static func unpack(_ data: Data, in directory: URL) throws -> URL {
-    let zip = directory.appendingPathComponent("source.zip")
-    try data.write(to: zip, options: .withoutOverwriting)
-    func unzip(_ arguments: [String], limit: Int) throws -> Data {
-      let process = Process()
-      let pipe = Pipe()
-      process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-      process.arguments = arguments
-      process.environment = ["LC_ALL": "C"]
-      process.standardOutput = pipe
-      process.standardError = FileHandle.nullDevice
-      try process.run()
-      defer { if process.isRunning { process.terminate() } }
-      var result = Data()
-      while let block = try pipe.fileHandleForReading.read(upToCount: 1 << 20), !block.isEmpty {
-        try Task.checkCancellation()
-        guard result.count + block.count <= limit else { throw CocoaError(.fileReadTooLarge) }
-        result.append(block)
-      }
-      process.waitUntilExit()
-      guard process.terminationStatus == 0 else { throw CocoaError(.fileReadCorruptFile) }
-      return result
-    }
-    let names = String(decoding: try unzip(["-Z1", zip.path], limit: 65536), as: UTF8.self)
-      .split(separator: "\n").map(String.init)
-    let manifests = names.filter {
-      $0.hasSuffix(".mlpackage/Manifest.json") && !$0.hasPrefix("__MACOSX/")
-    }
-    guard manifests.count == 1, let manifest = manifests.first,
-      manifest.wholeMatch(of: /[a-zA-Z0-9_-]+\.mlpackage\/Manifest\.json/) != nil
-    else { throw CocoaError(.fileReadCorruptFile) }
-    let prefix = String(manifest.dropLast("Manifest.json".count))
-    let package = directory.appendingPathComponent("HTDemucs.mlpackage")
-    for member in [
-      "Manifest.json", "Data/com.apple.CoreML/model.mlmodel",
-      "Data/com.apple.CoreML/weights/weight.bin",
-    ] {
-      guard names.filter({ $0 == prefix + member }).count == 1 else {
-        throw CocoaError(.fileReadCorruptFile)
-      }
-      let dest = package.appendingPathComponent(member)
-      try FileManager.default.createDirectory(
-        at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-      let bytes = try unzip(["-p", zip.path, prefix + member], limit: 256 << 20)
-      try bytes.write(to: dest, options: .withoutOverwriting)
-    }
-    return package
+    try ModelID.demucs.unpack(data, in: directory)
   }
 
   public func split(_ pcm: PCM, source: AudioSourceRef, progress: ProgressHandler) async throws

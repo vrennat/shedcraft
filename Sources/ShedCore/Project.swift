@@ -99,6 +99,11 @@ public struct Project: Codable, Equatable, Sendable {
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var eq = [Float](repeating: 0, count: 5)
+  public var beatGrid: BeatGrid?
+  public var sections = [SongSection]()
+  public var chords = [ChordEvent]()
+  public var keys = [KeySegment]()
+  public var chordDisplayMode = ChordDisplayMode.concert
   public var markers = [Marker]()
   public var savedLoops = [SavedLoop]()
   public var pitch: Double {
@@ -164,6 +169,7 @@ public struct Project: Codable, Equatable, Sendable {
         (readingLegacy || n < minimumLoopFrames) ? valid($0.a, $0.b) : validLoop($0.a, $0.b)
       })
     else { throw CocoaError(.fileReadCorruptFile) }
+    try validateChart()
   }
 }
 public struct TapTempo: Sendable {

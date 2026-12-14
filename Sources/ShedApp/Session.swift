@@ -81,7 +81,7 @@ extension Player: Transport {}
   @ObservationIgnored private var timer: Timer?
   var rate: Double { p.primarySource.sampleRate }
   var length: Int64 { p.primarySource.frameCount }
-  var beatLength: Double { rate * 60 / p.bpm }
+  private(set) var timing: BeatGrid
   var dirty: Bool { recovered || p != saved }
 
   init(
@@ -99,6 +99,7 @@ extension Player: Transport {}
       project.engine = engine
     }
     p = project
+    timing = project.resolvedGrid
     // Keep the exact JSON state for conflict checks. Expanding a legacy
     // selection for playback alone must not cause an implicit save on close.
     diskState = track.diskState
@@ -195,6 +196,9 @@ extension Player: Transport {}
     }
     undo.registerUndo(withTarget: self) { target in
       MainActor.assumeIsolated { target.edit { $0 = old } }
+    }
+    if old.beatGrid != next.beatGrid || old.bpm != next.bpm || old.grid != next.grid {
+      timing = next.resolvedGrid
     }
     p = next
     let restore = (undo.isUndoing || undo.isRedoing) && old.anchor != p.anchor
@@ -303,12 +307,31 @@ extension Player: Transport {}
     frame = a
     send(frame: a)
   }
+  func setTempo(_ bpm: Double, barOne: Int64) {
+    edit { project in
+      do { try project.useManualTempo(bpm, barOne: barOne) }
+      catch { message = "Tempo change would lose a locked bar." }
+    }
+  }
+  func setMeter(_ meter: Meter) {
+    edit { project in
+      var next = timing
+      next.setMeter(meter)
+      project.beatGrid = next
+    }
+  }
+  func lockBar(_ bar: Int, at frame: Int64) {
+    edit { project in
+      var next = timing
+      do {
+        try next.lock(bar: bar, at: frame, frameCount: length)
+        project.beatGrid = next
+      } catch { message = "Barline would cross another lock or the recording boundary." }
+    }
+  }
   func tap() {
     if let bpm = tempo.tap(at: ProcessInfo.processInfo.systemUptime) {
-      edit {
-        $0.bpm = bpm
-        $0.grid = frame
-      }
+      setTempo(bpm, barOne: frame)
     }
   }
   func perform(_ action: Action, fine: Bool = false) {
@@ -331,7 +354,7 @@ extension Player: Transport {}
     case .rewind: send(frame: p.anchor)
     case .anchor: edit { $0.anchor = frame }
     case .back, .forward:
-      seek(frame + Int64((beatLength * 4).rounded()) * (action == .back ? -1 : 1))
+      seek(timing.adjacentBar(from: frame, forward: action == .forward, in: p))
     case .next, .previous:
       let starts = Array(
         Set([Int64(0)] + p.markers.filter { $0.tier == .section }.map(\.sourceFrame))
@@ -362,7 +385,10 @@ extension Player: Transport {}
       edit { project in
         let number = project.markers.filter { $0.tier == tier }.count + 1
         project.markers.append(Marker(tier, "\(tier.rawValue.capitalized) \(number)", frame))
-        if tier != .section { project.grid = frame }
+        if tier != .section && timing.generatorID == "manual" {
+          do { try project.useManualTempo(project.bpm, barOne: frame) }
+          catch { message = "Marker added. Keeping locked barlines." }
+        }
       }
       if tier == .beat { tap() }
     case .slower, .faster:
