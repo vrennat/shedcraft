@@ -69,21 +69,3 @@ import Testing
   pull(1920)
   #expect(status.speed == 1.5)
 }
-
-@Test func openLegacyTinyLoop() async throws {
-  let dir = try temporary()
-  defer { try? FileManager.default.removeItem(at: dir) }
-  var p = try await makeProject(dir, fixture())
-  let url = dir.appendingPathComponent("Old.shed")
-  try PackageStore.save(p, to: url)
-  p.b = 12
-  p.loop = true
-  p.savedLoops = [SavedLoop("Last note", 47980, 48000)]
-  try JSONEncoder().encode(p).write(
-    to: url.appendingPathComponent("project.json"), options: .atomic)
-  let track = try await Track.open(url)
-  #expect(track.diskState == p)
-  #expect(track.project.b == 2400)
-  #expect(track.project.savedLoops.first?.a == 45600)
-  try track.save(track.project, to: url, replacing: track.diskState)
-}

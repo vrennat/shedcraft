@@ -150,12 +150,25 @@ struct StepRow<Value: Strideable>: View {
   }
 }
 
+/// A section title that folds its section away.
 struct SidebarHeader<Trailing: View>: View {
   let title: String
+  @Binding var open: Bool
   @ViewBuilder var trailing: Trailing
   var body: some View {
     HStack {
-      Text(title).font(.headline)
+      Button {
+        open.toggle()
+      } label: {
+        HStack(spacing: 5) {
+          Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+            .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
+          Text(title).font(.headline)
+        }.contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityAddTraits(.isHeader)
+      .accessibilityValue(open ? "Expanded" : "Collapsed")
       Spacer()
       trailing
     }

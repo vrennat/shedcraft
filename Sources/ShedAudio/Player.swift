@@ -18,7 +18,7 @@ extension Project {
     for stem in stems {
       let i = stem.kind.slot
       if stem.kind == config.target { s.targetStem = Int32(i + 1) }
-      if originalMix != true { s.mask |= 1 << i }
+      if !originalMix { s.mask |= 1 << i }
       voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
       voices[i].offset = stem.alignmentOffsetFrames
       if !stem.isMuted && (!solo || stem.isSoloed) {
@@ -38,7 +38,7 @@ extension Project {
     s.passes = trainer ? Int32(passes) : 0
     s.mode = Int32(mode.rawValue)
     s.countIn = Int32(countIn)
-    s.eq = (eq[0], eq[1], eq[2], eq[3], eq[4])
+    EQ.write(bands, to: &s.bands)
     s.click = metronome
     s.tone = tone
     return s
@@ -152,7 +152,7 @@ public enum Bounce {
     defer { shedDestroy(graph) }
     var settings = project.settings()
     var loaded = [StemKind: UUID]()
-    guard project.originalMix == true || stage(graph, project, audio, &loaded)
+    guard project.originalMix || stage(graph, project, audio, &loaded)
     else { throw CocoaError(.fileReadCorruptFile) }
     settings.loop = loop
     settings.click = false

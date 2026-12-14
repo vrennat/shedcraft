@@ -64,6 +64,7 @@ extension Player: PracticeInput {}
 
 struct PracticeControls: View {
   let s: Session
+  @AppStorage("sidebar.mic") private var open = false
   private func setting<T>(_ key: WritableKeyPath<PracticeConfig, T>) -> Binding<T> {
     Binding(get: { s.p.resolvedPractice[keyPath: key] }, set: { value in
       s.edit { project in
@@ -74,9 +75,15 @@ struct PracticeControls: View {
     })
   }
   var body: some View {
+    SidebarHeader(title: "Mic Auto-Restart", open: $open) {
+      if s.mic.enabled { Text("On").font(.caption.bold()).foregroundStyle(.green) }
+    }
+    if open { details }
+  }
+
+  @ViewBuilder private var details: some View {
     let mic = s.mic
     let config = s.p.resolvedPractice
-    Text("Mic Auto-Restart").font(.headline)
     if mic.enabled && mic.message.isEmpty {
       if !s.p.loop || !s.playing {
         Text("Play a loop to listen for notes.")
@@ -113,7 +120,10 @@ struct MicToggle: View {
         Text("Mic Auto-Restart")
       }
     }.toggleStyle(.button)
-      .help("Use headphones or direct input (Command-Shift-L)")
+      .tip(
+        "Mic Auto-Restart",
+        "Listens while you play and restarts the loop when you stop. Use headphones or direct input.",
+        keys: ["⇧⌘L"])
       .accessibilityLabel("Mic Auto-Restart")
       .accessibilityValue(mic.signalPresent ? "Signal" : "Quiet")
   }

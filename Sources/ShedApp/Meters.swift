@@ -85,19 +85,108 @@ struct LevelBar: View {
   }
 }
 
-/// Meter and held peak, lined up under a fader.
-struct StemMeter: View {
+/// A stem's volume fader and level meter in one bar. Both use the fader's dB travel,
+/// so the handle reads directly against the signal.
+struct MeterFader: View {
   let meters: Meters
   let slot: Int
+  @Binding var position: Double
+  let color: Color
+  @Environment(\.isEnabled) private var enabled
+  private let knob: CGFloat = 7
+
   var body: some View {
     let meter = meters.stems[slot]
-    HStack(spacing: 6) {
-      LevelBar(meter: meter).padding(.horizontal, 2)
-      Text(meter.peak <= LevelMeter.floor ? "–∞" : String(format: "%.0f", meter.peak))
-        .font(.caption2.monospacedDigit())
-        .foregroundStyle(meter.clipped ? .red : .secondary)
-        .frame(width: 34, alignment: .trailing)
+    GeometryReader { geo in
+      Canvas { context, size in draw(meter, in: context, size: size) }
+        .contentShape(Rectangle())
+        .gesture(
+          DragGesture(minimumDistance: 0).onChanged { value in
+            let fraction = (value.location.x - knob / 2) / max(1, geo.size.width - knob)
+            position = min(1, max(0, Double(fraction)))
+          }
+        )
+        .simultaneousGesture(
+          TapGesture(count: 2).onEnded { position = GainTaper.position(of: 0) })
     }
+    .frame(height: 18)
+    .opacity(enabled ? 1 : 0.4)
+    .focusable(enabled, interactions: .activate)
+    .onMoveCommand { move in
+      if move == .up || move == .right { position = min(1, position + 0.02) }
+      if move == .down || move == .left { position = max(0, position - 0.02) }
+    }
+    .accessibilityAdjustableAction {
+      position = min(1, max(0, position + ($0 == .increment ? 0.02 : -0.02)))
+    }
+  }
+
+  private func draw(_ meter: LevelMeter, in context: GraphicsContext, size: CGSize) {
+    let travel = max(1, size.width - knob)
+    func x(_ p: Double) -> CGFloat { knob / 2 + CGFloat(p) * travel }
+    func at(_ db: Float) -> CGFloat { x(GainTaper.position(of: Double(db))) }
+    let track = CGRect(x: 0, y: 2, width: size.width, height: size.height - 4)
+    var clipped = context
+    clipped.clip(to: Path(roundedRect: track, cornerRadius: 4))
+    clipped.fill(Path(track), with: .color(.primary.opacity(0.1)))
+    if meter.level > LevelMeter.floor {
+      let warm = at(-12) / size.width, hot = at(0) / size.width
+      let gradient = Gradient(stops: [
+        .init(color: .green, location: 0), .init(color: .green, location: warm - 0.02),
+        .init(color: .yellow, location: warm), .init(color: .yellow, location: hot - 0.01),
+        .init(color: .red, location: hot),
+      ])
+      clipped.fill(
+        Path(CGRect(x: 0, y: track.minY, width: at(meter.level), height: track.height)),
+        with: .linearGradient(
+          gradient, startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+    }
+    if meter.peak > LevelMeter.floor {
+      clipped.fill(
+        Path(CGRect(x: at(meter.peak) - 1, y: track.minY, width: 2, height: track.height)),
+        with: .color(meter.clipped ? .red : .primary.opacity(0.7)))
+    }
+    // How far the fader sits from unity, in the stem's colour.
+    let unity = at(0), handle = x(position)
+    clipped.fill(
+      Path(
+        CGRect(x: min(unity, handle), y: track.maxY - 3, width: abs(handle - unity), height: 3)),
+      with: .color(color))
+    context.fill(
+      Path(CGRect(x: unity - 0.5, y: track.minY, width: 1, height: track.height)),
+      with: .color(.primary.opacity(0.35)))
+    var shadowed = context
+    shadowed.addFilter(.shadow(color: .black.opacity(0.5), radius: 1.5))
+    shadowed.fill(
+      Path(
+        roundedRect: CGRect(x: handle - knob / 2, y: 0, width: knob, height: size.height),
+        cornerRadius: 2.5), with: .color(.white))
+  }
+}
+
+/// Live readout for a stem's tooltip.
+struct StemReadout: View {
+  let meters: Meters
+  let slot: Int
+  let gain: Double
+  var body: some View {
+    let meter = meters.stems[slot]
+    let text = { (db: Float) in db <= LevelMeter.floor ? "–∞" : String(format: "%.1f", db) }
+    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 2) {
+      GridRow {
+        Text("Fader").foregroundStyle(.secondary)
+        Text(gain <= -96 ? "Off" : String(format: "%+.1f dB", gain))
+      }
+      GridRow {
+        Text("Level").foregroundStyle(.secondary)
+        Text(text(meter.level) + " dBFS")
+      }
+      GridRow {
+        Text("Peak").foregroundStyle(.secondary)
+        Text(text(meter.peak) + " dBFS").foregroundStyle(meter.clipped ? .red : .primary)
+      }
+    }
+    .font(.caption.monospacedDigit()).frame(width: 150, alignment: .leading)
   }
 }
 
@@ -114,6 +203,6 @@ struct OutputMeter: View {
         .font(.caption2.monospacedDigit())
         .foregroundStyle(meters.output.contains(where: \.clipped) ? .red : .secondary)
         .frame(width: 34, alignment: .trailing)
-    }.help("Output level in dBFS")
+    }.tip("Output", "What you hear after the equalizer, left and right, in dBFS.")
   }
 }

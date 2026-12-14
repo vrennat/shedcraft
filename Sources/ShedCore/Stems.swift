@@ -34,13 +34,3 @@ public struct StemTrack: Codable, Equatable, Sendable, Identifiable {
     followsGlobalPitch = kind != .drums
   }
 }
-
-// Schema 1 documents written before M2 have no engine or mixer keys.
-extension KeyedDecodingContainer {
-  func decode(_ type: StretchEngine.Type, forKey key: Key) throws -> StretchEngine {
-    try decodeIfPresent(type, forKey: key) ?? .signalsmith
-  }
-  func decode(_ type: [StemTrack].Type, forKey key: Key) throws -> [StemTrack] {
-    try decodeIfPresent(type, forKey: key) ?? []
-  }
-}

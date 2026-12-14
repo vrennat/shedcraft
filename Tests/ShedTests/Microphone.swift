@@ -78,10 +78,9 @@ private final class DeviceProbe: PracticeInput {
   defer { try? FileManager.default.removeItem(at: dir) }
   var p = try await makeProject(dir, fixture())
   let decoder = JSONDecoder()
-  let legacy = try decoder.decode(Project.self, from: JSONEncoder().encode(p))
-  #expect(legacy.practice == nil)
-  #expect(legacy.settings().holdBeats == 1.5 && legacy.settings().restartBeats == 2)
-  #expect(legacy.settings().targetStem == 0)
+  #expect(p.practice == nil)
+  #expect(p.settings().holdBeats == 1.5 && p.settings().restartBeats == 2)
+  #expect(p.settings().targetStem == 0)
   var practice = PracticeConfig()
   practice.target = .bass
   practice.holdBeats = 2.5

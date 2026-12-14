@@ -19,7 +19,7 @@ public enum PackageStore {
     let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
     guard let size, size <= 16 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
     let project = try JSONDecoder().decode(Project.self, from: Data(contentsOf: file))
-    try project.validate(readingLegacy: true)
+    try project.validate()
     return project
   }
   public static func save(

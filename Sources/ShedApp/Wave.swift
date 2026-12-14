@@ -296,7 +296,7 @@ struct SectionStrip: View {
               .frame(width: max(0, page.x(section.endFrame, width) - x - 1), height: 24)
               .background(selected ? Color.accentColor.opacity(0.45) : Color.blue.opacity(0.18))
               .clipped().contentShape(Rectangle())
-          }.buttonStyle(.plain).help("Loop \(section.label)").offset(x: x)
+          }.buttonStyle(.plain).tip("Section \(section.label)", "Click to loop this part.").offset(x: x)
         }
       }.frame(width: width, alignment: .leading)
     }.frame(height: 24)
@@ -401,7 +401,7 @@ struct BarRuler: View {
           s.lockBar(bar.barNumber, at: s.frame)
         }
       }
-      .help("Drag a barline to lock it. Zoom in for closely spaced bars.")
+      .tip("Bar lines", "Drag one to move and lock it. Zoom in when bars are close together.")
     }.frame(height: 24)
   }
 }

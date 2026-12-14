@@ -28,11 +28,24 @@ struct Rack: View {
 
 struct SpeedTrainer: View {
   let s: Session
+  @AppStorage("sidebar.trainer") private var open = false
   var body: some View {
-    SidebarHeader(title: "Speed trainer") {
-      Toggle("Speed trainer", isOn: s.binding(\.trainer)).labelsHidden().toggleStyle(.switch)
-        .controlSize(.small)
+    SidebarHeader(title: "Speed trainer", open: $open) {
+      Toggle(
+        "Speed trainer",
+        isOn: Binding(
+          get: { s.p.trainer },
+          set: { on in
+            if on { open = true }
+            s.binding(\.trainer).wrappedValue = on
+          })
+      ).labelsHidden().toggleStyle(.switch).controlSize(.small)
+        .tip("Speed trainer", "Speeds up a loop step by step after a set number of passes.")
     }
+    if open { steps }
+  }
+
+  @ViewBuilder private var steps: some View {
     Group {
       StepRow(label: "Speed up by", text: "\(s.p.step)%", value: s.binding(\.step), range: 1...10)
       StepRow(
@@ -73,6 +86,7 @@ struct Deck: View {
           Image(systemName: s.playing ? "stop.fill" : "play.fill").frame(width: 36, height: 28)
         }
         .buttonStyle(.borderedProminent).accessibilityLabel(s.playing ? "Stop to anchor" : "Play")
+        .tip(s.playing ? "Stop" : "Play", "Stopping returns to where you started.", keys: ["Space"])
         VStack(alignment: .leading) {
           Text(time).font(.title.monospacedDigit().bold())
           Text(beat.map { "Bar \($0.barNumber) · Beat \($0.beatInBar)" } ?? "Pickup").foregroundStyle(
@@ -84,6 +98,7 @@ struct Deck: View {
         Slider(value: snapped(\.speedRatio, to: 0.01), in: 0.25...2).accessibilityLabel("Speed")
           .accessibilityValue("\(Int((s.p.speedRatio*100).rounded())) percent")
         Button("100%") { s.perform(.normal) }.accessibilityLabel("Reset playback speed")
+          .tip("Normal speed", "− and = step slower and faster.", keys: ["0"])
         Stepper("\(s.p.semitones) st", value: s.binding(\.semitones), in: -12...12)
           .accessibilityLabel("Pitch in semitones")
           .accessibilityValue(String(s.p.semitones))
@@ -93,7 +108,9 @@ struct Deck: View {
           String(format: "A = %.1f Hz", 440 * pow(2, s.p.primarySource.detectedTuningCents / 1200))
         ).monospacedDigit()
         Toggle("Snap to A440", isOn: s.binding(\.snap)).toggleStyle(.button)
+          .tip("Snap to A440", "Retunes this recording to concert pitch so your instrument matches.")
         Toggle("440 Hz tone", isOn: $s.tone).toggleStyle(.button).onChange(of: s.tone) { s.send() }
+          .tip("Reference tone", "Plays A at 440 Hz to tune against.")
         Spacer()
         Text(
           String(format: "%+.0f ¢", s.p.snap ? -s.p.primarySource.detectedTuningCents : s.p.cents))
@@ -108,8 +125,9 @@ struct Deck: View {
       HStack {
         Toggle("Loop", isOn: s.binding(\.loop)).toggleStyle(.button)
           .disabled(!s.p.validLoop(s.p.a, s.p.b))
-        Button("Set A") { s.perform(.start) }
-        Button("Set B") { s.perform(.end) }
+          .tip("Loop", "Repeats from A to B.", keys: ["L"])
+        Button("Set A") { s.perform(.start) }.tip("Loop start", "Sets A at the playhead.", keys: ["I"])
+        Button("Set B") { s.perform(.end) }.tip("Loop end", "Sets B at the playhead.", keys: ["O"])
         Text(String(format: "%.2f – %.2f s", Double(s.p.a) / s.rate, Double(s.p.b) / s.rate))
           .monospacedDigit()
         Spacer()
@@ -132,22 +150,33 @@ struct Deck: View {
       VSplitView {
         VStack(spacing: 0) {
           BarRuler(s: s)
-          Wave(s: s, overview: false).frame(minHeight: 60)
+          // Leave the chart and notes room to breathe when they are open.
+          Wave(s: s, overview: false)
+            .frame(
+              minHeight: 60, idealHeight: 150,
+              maxHeight: s.chartVisible || s.rollVisible ? 220 : .infinity)
         }.clipShape(.rect(cornerRadius: 7))
         if s.rollVisible { PianoRoll(s: s).frame(minHeight: 160, idealHeight: 250) }
-        if s.chartVisible { ChordChart(s: s).frame(minHeight: 132, idealHeight: 220) }
-      }
-      HStack {
-        Toggle("Chart", isOn: $s.chartVisible).toggleStyle(.button).help("Show or hide chart (C)")
-        Toggle("Piano roll", isOn: $s.rollVisible).toggleStyle(.button).help("Show or hide piano roll (P)")
-        Text("Shift-drag to scrub").foregroundStyle(.secondary)
-        Spacer()
-        ForEach([Action.section, .bar, .beat], id: \.self) { a in
-          Button("+ " + a.rawValue) { s.perform(a) }
+        if s.chartVisible {
+          ChordChart(s: s).frame(minHeight: 160, idealHeight: 460, maxHeight: .infinity)
         }
       }
       HStack {
-        Button("Tap tempo") { s.tap() }
+        Toggle("Chart", isOn: $s.chartVisible).toggleStyle(.button)
+          .tip("Chord chart", "Show or hide the chart.", keys: ["C"])
+        Toggle("Piano roll", isOn: $s.rollVisible).toggleStyle(.button)
+          .tip("Piano roll", "Show or hide detected notes.", keys: ["P"])
+        Text("Shift-drag to scrub").foregroundStyle(.secondary)
+        Spacer()
+        Button("+ " + Action.section.rawValue) { s.perform(.section) }
+          .tip("Mark a section", "Adds a song part at the playhead.", keys: ["⇧M"])
+        Button("+ " + Action.bar.rawValue) { s.perform(.bar) }
+          .tip("Mark a bar", "Adds a bar line at the playhead.", keys: ["M"])
+        Button("+ " + Action.beat.rawValue) { s.perform(.beat) }
+          .tip("Mark a beat", "Adds a beat at the playhead.", keys: ["B"])
+      }
+      HStack {
+        Button("Tap tempo") { s.tap() }.tip("Tap tempo", "Tap along to set the BPM.")
         if s.timing.generatorID == "manual" {
           Stepper(String(format: "%.1f BPM", s.p.bpm), value: Binding(
             get: { s.p.bpm }, set: { s.setTempo($0, barOne: s.p.grid) }), in: 20...400)
@@ -160,10 +189,12 @@ struct Deck: View {
           }
         }
         Toggle("Click", isOn: s.binding(\.metronome))
+          .tip("Metronome", "Clicks on every beat.", keys: ["K"])
         Picker("Count-in", selection: s.binding(\.countIn)) {
           Text("Off").tag(0)
           ForEach(1...4, id: \.self) { Text("\($0)").tag($0) }
         }.frame(width: 130)
+          .tip("Count-in", "Bars of clicks before playback starts.", keys: ["⇧K"])
         if s.count > 0 { Text("\(s.count)").font(.title.bold()).foregroundStyle(.orange) }
         Spacer()
         Menu("Jump to marker") {

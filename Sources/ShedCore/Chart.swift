@@ -100,18 +100,3 @@ extension Project {
     try beatGrid?.validate(for: primarySource)
   }
 }
-
-extension KeyedDecodingContainer {
-  func decode(_ type: [SongSection].Type, forKey key: Key) throws -> [SongSection] {
-    try decodeIfPresent(type, forKey: key) ?? []
-  }
-  func decode(_ type: [ChordEvent].Type, forKey key: Key) throws -> [ChordEvent] {
-    try decodeIfPresent(type, forKey: key) ?? []
-  }
-  func decode(_ type: [KeySegment].Type, forKey key: Key) throws -> [KeySegment] {
-    try decodeIfPresent(type, forKey: key) ?? []
-  }
-  func decode(_ type: ChordDisplayMode.Type, forKey key: Key) throws -> ChordDisplayMode {
-    try decodeIfPresent(type, forKey: key) ?? .concert
-  }
-}

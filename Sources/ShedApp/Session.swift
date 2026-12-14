@@ -120,12 +120,9 @@ extension Player: Transport {
     }
     p = project
     timing = project.resolvedGrid
-    // Keep the exact JSON state for conflict checks. Expanding a legacy
-    // selection for playback alone must not cause an implicit save on close.
+    // Keep the exact JSON state for conflict checks.
     diskState = track.diskState
-    var clean = track.diskState ?? project
-    clean.expandLegacyLoops()
-    saved = clean
+    saved = track.diskState ?? project
     frame = track.project.anchor
     speed = track.project.speedRatio
     if !recovered && url.pathExtension.lowercased() == "shed" { location = url }

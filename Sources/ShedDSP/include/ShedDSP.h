@@ -13,6 +13,20 @@ bool shedStretch(int engine, double rate, double speed, double pitch,
                  float *outL, float *outR, int64_t outputFrames);
 
 typedef struct AudioTransportGraph AudioTransportGraph;
+enum {
+  ShedBandOff,
+  ShedBandBell,
+  ShedBandLowShelf,
+  ShedBandHighShelf,
+  ShedBandLowCut,
+  ShedBandHighCut,
+  ShedBandNotch
+};
+enum { ShedBandCount = 16 };
+typedef struct {
+  int kind;
+  float frequency, gain, q;
+} ShedBand;
 typedef struct {
   double pitch;
   float gain;
@@ -24,7 +38,7 @@ typedef struct {
   double speed, pitch, bpm, step, target;
   int64_t a, b, grid;
   int passes, mode, countIn;
-  float eq[5];
+  ShedBand bands[16]; // indexed by the band's stable slot
   bool loop, click, tone;
   int targetStem; // 0 for whole loop, otherwise slot + 1
   double holdBeats;
@@ -67,9 +81,9 @@ enum { ShedScopeSize = 4096 };
 // The newest mono samples after the equalizer, oldest first, without click or
 // tone. For display only: a block being written may be torn.
 void shedScope(const AudioTransportGraph *, float *samples, int count);
-// Combined gain in decibels of the five equalizer bands at each frequency.
-void shedEqResponse(double rate, const float gains[5], const double *hz,
-                    float *db, int count);
+// Combined gain in decibels of the equalizer bands at each frequency.
+void shedEqResponse(double rate, const ShedBand *bands, int bandCount,
+                    const double *hz, float *db, int count);
 void shedRender(AudioTransportGraph *, float *, float *, int frames);
 // Offline only. The caller supplies a beat of stereo audio and two 12-bin
 // outputs, ordered C through B. The bank is reused for the whole recording.

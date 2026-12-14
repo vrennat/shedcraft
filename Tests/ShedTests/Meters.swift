@@ -48,11 +48,56 @@ private func render(_ graph: OpaquePointer, frames: Int) {
 }
 
 @Test func equalizerCurveMatchesItsBands() {
-  let db = EQ.response(gains: [0, 0, 6, 0, -9], rate: 48000, at: [20, 1000, 12000])
+  let bells = [
+    EQBand(slot: 0, frequency: 1000, gain: 6), EQBand(slot: 1, frequency: 12000, gain: -9),
+  ]
+  let db = EQ.response(of: bells, rate: 48000, at: [20, 1000, 12000])
   #expect(abs(db[0]) < 0.5)
   #expect(abs(db[1] - 6) < 0.3)
   #expect(abs(db[2] + 9) < 0.3)
-  #expect(EQ.response(gains: [0, 0, 0, 0, 0], rate: 48000, at: [500]) == [0])
+  #expect(EQ.response(of: [], rate: 48000, at: [500]) == [0])
+}
+
+@Test func equalizerShapesDoWhatTheyAreNamed() {
+  func response(_ kind: EQBand.Kind, gain: Float = 0, at hz: [Double]) -> [Float] {
+    EQ.response(
+      of: [EQBand(slot: 3, kind: kind, frequency: 1000, gain: gain, q: 0.707)], rate: 48000, at: hz)
+  }
+  let ends: [Double] = [30, 1000, 18000]
+  let low = response(.lowShelf, gain: 6, at: ends)
+  #expect(abs(low[0] - 6) < 0.2 && abs(low[1] - 3) < 0.2 && abs(low[2]) < 0.2)
+  let high = response(.highShelf, gain: -6, at: ends)
+  #expect(abs(high[0]) < 0.2 && abs(high[2] + 6) < 0.2)
+  let lowCut = response(.lowCut, at: ends)
+  #expect(lowCut[0] < -50 && abs(lowCut[1] + 3) < 0.2 && abs(lowCut[2]) < 0.2)
+  let highCut = response(.highCut, at: ends)
+  #expect(abs(highCut[0]) < 0.2 && highCut[2] < -40)
+  #expect(response(.notch, at: [1000])[0] < -60)
+}
+
+@Test func equalizerBandsReplaceTheFiveFixedOnes() async throws {
+  let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await makeProject(dir, fixture(1))
+  p.changeBand(2) { $0.gain = 5 }
+  #expect(p.bands.map(\.frequency) == [80, 250, 1000, 4000, 12000])
+  #expect(p.bands[2].gain == 5 && !p.isEqualizerFlat)
+
+  let added = p.addBand(.bell, frequency: 50000, gain: 40)
+  #expect(added == 5 && p.bands.count == 6)
+  #expect(p.bands[5].frequency == 20000 && p.bands[5].gain == 15)
+  p.removeBand(0)
+  #expect(p.addBand(.lowCut, frequency: 40, gain: 9) == 0)
+  #expect(p.bands.first { $0.slot == 0 }?.gain == 0)
+  while p.addBand(.bell, frequency: 500, gain: 0) != nil {}
+  #expect(p.bands.count == EQBand.limit)
+  try p.validate()
+  let copy = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(p))
+  #expect(copy == p)
+
+  p.resetEqualizer()
+  #expect(p.isEqualizerFlat && p.bands.count == 5)
 }
 
 @Test func analyzerFindsATone() throws {

@@ -40,16 +40,46 @@ struct Peak {
   }
   float take() { return value.exchange(0, std::memory_order_relaxed); }
 };
-constexpr double bandHz[] = {80, 250, 1000, 4000, 12000};
 struct Coefficients {
   double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
-  static Coefficients peak(double hz, double db, double rate) {
-    if (!db || hz >= rate / 2)
+  // Robert Bristow-Johnson's cookbook filters. Invalid bands pass through.
+  static Coefficients of(ShedBand band, double rate) {
+    double hz = band.frequency, q = band.q, db = band.gain;
+    bool shapes = band.kind == ShedBandBell || band.kind == ShedBandLowShelf ||
+                  band.kind == ShedBandHighShelf;
+    if (band.kind <= ShedBandOff || band.kind > ShedBandNotch ||
+        !(hz > 0 && hz < rate / 2 && q > 0 && std::isfinite(db)) ||
+        (shapes && db == 0))
       return {};
-    double w = 2 * M_PI * hz / rate, alpha = sin(w) * .5, a = pow(10, db / 40),
-           norm = 1 / (1 + alpha / a);
-    return {(1 + alpha * a) * norm, -2 * cos(w) * norm, (1 - alpha * a) * norm,
-            -2 * cos(w) * norm, (1 - alpha / a) * norm};
+    double w = 2 * M_PI * hz / rate, c = cos(w), alpha = sin(w) / (2 * q),
+           a = pow(10, db / 40), r = 2 * std::sqrt(a) * alpha;
+    auto norm = [](double b0, double b1, double b2, double a0, double a1,
+                   double a2) {
+      return Coefficients{b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0};
+    };
+    switch (band.kind) {
+    case ShedBandBell:
+      return norm(1 + alpha * a, -2 * c, 1 - alpha * a, 1 + alpha / a, -2 * c,
+                  1 - alpha / a);
+    case ShedBandLowShelf:
+      return norm(a * ((a + 1) - (a - 1) * c + r),
+                  2 * a * ((a - 1) - (a + 1) * c),
+                  a * ((a + 1) - (a - 1) * c - r), (a + 1) + (a - 1) * c + r,
+                  -2 * ((a - 1) + (a + 1) * c), (a + 1) + (a - 1) * c - r);
+    case ShedBandHighShelf:
+      return norm(a * ((a + 1) + (a - 1) * c + r),
+                  -2 * a * ((a - 1) + (a + 1) * c),
+                  a * ((a + 1) + (a - 1) * c - r), (a + 1) - (a - 1) * c + r,
+                  2 * ((a - 1) - (a + 1) * c), (a + 1) - (a - 1) * c - r);
+    case ShedBandLowCut:
+      return norm((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + alpha, -2 * c,
+                  1 - alpha);
+    case ShedBandHighCut:
+      return norm((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + alpha, -2 * c,
+                  1 - alpha);
+    default:
+      return norm(1, -2 * c, 1, 1 + alpha, -2 * c, 1 - alpha);
+    }
   }
 };
 struct Biquad {
@@ -161,7 +191,7 @@ struct Command {
   ShedSettings settings;
   int64_t frame;
   int playing;
-  Coefficients eq[5];
+  Coefficients eq[ShedBandCount];
   BeatTable *beats = nullptr;
 };
 } // namespace
@@ -193,7 +223,7 @@ struct AudioTransportGraph {
   std::atomic<float> scope[ShedScopeSize]{};
   std::atomic<unsigned> scoped{0};
   Command config{};
-  Biquad filters[2][5]{};
+  Biquad filters[2][ShedBandCount]{};
   int fadeSize, fade = 0, passes = 0;
   int64_t frame = 0;
   double fraction = 0, speed = 1, countdown = 0, beatLength = 0, phase = 0,
@@ -476,7 +506,7 @@ struct AudioTransportGraph {
           a = b = (a - b) * .5f;
           break;
         }
-        for (int k = 0; k < 5; k++) {
+        for (int k = 0; k < ShedBandCount; k++) {
           a = filters[0][k].filter(a, config.eq[k]);
           b = filters[1][k].filter(b, config.eq[k]);
         }
@@ -643,8 +673,8 @@ bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
           v.offset >= -g->length && v.offset <= g->length))
       return false;
   Command c{nullptr, s, frame, playing, {}};
-  for (int i = 0; i < 5; i++)
-    c.eq[i] = Coefficients::peak(bandHz[i], s.eq[i], g->rate);
+  for (int i = 0; i < ShedBandCount; i++)
+    c.eq[i] = Coefficients::of(s.bands[i], g->rate);
   return g->submit(c);
 }
 bool shedPoll(AudioTransportGraph *g, ShedStatus *status) {
@@ -663,20 +693,24 @@ void shedScope(const AudioTransportGraph *g, float *samples, int count) {
     samples[i] = g->scope[(end - count + i) % ShedScopeSize].load(
         std::memory_order_relaxed);
 }
-void shedEqResponse(double rate, const float gains[5], const double *hz,
-                    float *db, int count) {
-  Coefficients bands[5];
-  for (int k = 0; k < 5; ++k)
-    bands[k] = Coefficients::peak(bandHz[k], gains[k], rate);
+void shedEqResponse(double rate, const ShedBand *bands, int bandCount,
+                    const double *hz, float *db, int count) {
+  Coefficients filters[ShedBandCount];
+  bandCount = std::clamp(bandCount, 0, int(ShedBandCount));
+  for (int k = 0; k < bandCount; ++k)
+    filters[k] = Coefficients::of(bands[k], rate);
   for (int i = 0; i < count; ++i) {
     double w = 2 * M_PI * std::min(hz[i], rate / 2) / rate, total = 0;
-    for (auto &k : bands) {
+    for (int n = 0; n < bandCount; ++n) {
+      auto &k = filters[n];
       auto power = [w](double a, double b, double c) {
         double re = a + b * cos(w) + c * cos(2 * w),
                im = b * sin(w) + c * sin(2 * w);
         return re * re + im * im;
       };
-      total += 10 * log10(power(k.b0, k.b1, k.b2) / power(1, k.a1, k.a2));
+      // Floor a cut's zero so the curve stays finite.
+      total += 10 * log10(std::max(1e-12, power(k.b0, k.b1, k.b2)) /
+                          power(1, k.a1, k.a2));
     }
     db[i] = float(total);
   }

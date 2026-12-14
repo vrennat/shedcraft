@@ -407,3 +407,20 @@ private final class ChartPlayer: Transport {
   s.close()
   #expect(!s.playing && player.sent.last == 0)
 }
+
+@Test func chartBarsMergeHeldChordsIntoLines() async throws {
+  #expect(splitChord("Bbm7").root == "Bb" && splitChord("Bbm7").rest == "m7")
+  #expect(splitChord("IVmaj7").root == "IV" && splitChord("IVmaj7").rest == "maj7")
+  #expect(splitChord("b7").root == "b7" && splitChord("C/E").rest == "/E")
+
+  let span = { (start: SourceFrame, end: SourceFrame, ticks: Int) in
+    ChartBar.Span(start: start, end: end, duration: ticks, label: "C")
+  }
+  let bar = ChartBar(number: 1, spans: [span(0, 100, 3), span(100, 500, 1)])
+  #expect(bar.progress(at: 50) == 0.375 && bar.progress(at: 300) == 0.875)
+  let bars = (0...9).map {
+    ChartBar(number: $0, spans: [span(SourceFrame($0) * 10, SourceFrame($0) * 10 + 10, 1)])
+  }
+  #expect(ChartLine.lines(bars, perLine: 4).map { $0.bars.map(\.number) }
+    == [[0], [1, 2, 3, 4], [5, 6, 7, 8], [9]])
+}

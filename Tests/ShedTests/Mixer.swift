@@ -52,18 +52,11 @@ import Testing
     }
   }
 
-  @Test func legacyAndMixerState() async throws {
+  @Test func mixerState() async throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }
     let song = fixture(2)
     var p = try await makeProject(dir, song)
-    var json = try #require(
-      JSONSerialization.jsonObject(with: JSONEncoder().encode(p)) as? [String: Any])
-    json.removeValue(forKey: "engine")
-    json.removeValue(forKey: "stems")
-    let old = try JSONDecoder().decode(
-      Project.self, from: JSONSerialization.data(withJSONObject: json))
-    #expect(old == p)
     var audio = StemAudio()
     for kind in [StemKind.drums, .bass] {
       let stem = StemTrack(

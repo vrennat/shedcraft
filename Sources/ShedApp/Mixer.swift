@@ -181,7 +181,7 @@ extension Session {
     guard !suspended else { return }
     for asset in additions { assets[asset.track.id] = asset }
     edit { project in
-      project.originalMix = nil
+      project.originalMix = false
       for asset in additions {
         var next = asset.track
         if let old = project.stems.first(where: { $0.kind == next.kind }) {
@@ -247,6 +247,7 @@ extension Session {
 
 struct Mixer: View {
   @Bindable var s: Session
+  @AppStorage("sidebar.stems") private var open = true
   var body: some View {
     EnginePicker(label: "Engine", selection: s.binding(\.engine))
     Picker("Meter", selection: Binding(get: { s.timing.meter }, set: { s.setMeter($0) })) {
@@ -254,21 +255,22 @@ struct Mixer: View {
         Text("\(meter.numerator)/\(meter.denominator)").tag(meter)
       }
     }
-    VStack(alignment: .leading, spacing: 4) {
+    HStack(spacing: 6) {
       Button("Detect Beats…") { s.detectBeats() }.disabled(s.job != nil)
-      Text("Moves bar lines to follow the recording.").font(.caption).foregroundStyle(.secondary)
-    }
-    VStack(alignment: .leading, spacing: 4) {
-      Button("Analyze Chords & Sections") { s.analyze() }.disabled(s.job != nil)
-      Text("Fills the chord chart and marks song parts.").font(.caption)
-        .foregroundStyle(.secondary)
+        .tip("Detect beats", "Finds the beats and moves bar lines to follow the recording.")
+      Button("Analyze…") { s.analyze() }.disabled(s.job != nil)
+        .tip(
+          "Analyze chords and sections",
+          "Fills the chord chart and marks song parts. Finds the beats first if needed. Better after separating stems."
+        )
+        .accessibilityLabel("Analyze chords and sections")
     }
     if s.job != nil {
       ProgressView(value: s.fraction > 0 ? s.fraction : nil) { Text(s.phase) }
       Button("Cancel") { s.job?.cancel() }
     }
     Divider()
-    SidebarHeader(title: "Stems") {
+    SidebarHeader(title: "Stems", open: $open) {
       if s.job == nil && !s.p.stems.isEmpty {
         Menu {
           Button("Separate Again…") { s.separate() }
@@ -279,6 +281,10 @@ struct Mixer: View {
           .accessibilityLabel("Stem options")
       }
     }
+    if open { stems }
+  }
+
+  @ViewBuilder private var stems: some View {
     if s.job == nil && s.p.stems.isEmpty {
       Button("Separate Stems…") { s.separate() }
       Menu("Import Stem…") { imports }
@@ -292,14 +298,14 @@ struct Mixer: View {
       Picker(
         "Playback source",
         selection: Binding(
-          get: { s.p.originalMix == true }, set: { value in s.edit { $0.originalMix = value } })
+          get: { s.p.originalMix }, set: { value in s.edit { $0.originalMix = value } })
       ) {
         Text("Stems").tag(false)
         Text("Original mix").tag(true)
       }.pickerStyle(.segmented).labelsHidden()
     }
     ForEach(s.p.stems) { stem in
-      Strip(s: s, stem: stem).disabled(s.assets[stem.id] == nil || s.p.originalMix == true)
+      Strip(s: s, stem: stem).disabled(s.assets[stem.id] == nil || s.p.originalMix)
     }
   }
   @ViewBuilder private var imports: some View {
@@ -327,40 +333,53 @@ private struct Strip: View {
   }
   var body: some View {
     let title = stem.kind.rawValue.capitalized
-    VStack(alignment: .leading, spacing: 6) {
+    let slot = stem.kind.slot
+    let meters = s.meters, gain = stem.gainDB
+    VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 4) {
         Circle().fill(color).frame(width: 8, height: 8)
         Text(title).bold()
         Spacer(minLength: 4)
         if stem.kind == .bass {
           Chip(title: "8va", isOn: binding(\.octaveUpMonitor))
-            .help("Hear the bass one octave up").accessibilityLabel("Bass up one octave")
+            .tip(
+              "Octave up", "Hear the bass an octave higher to pick out notes. The file is unchanged.",
+              keys: ["⌘8"]
+            )
+            .accessibilityLabel("Bass up one octave")
         }
         Chip(title: "♯♭", isOn: binding(\.followsGlobalPitch))
-          .help("Follow the song's pitch shift")
+          .tip(
+            "Follow pitch shift",
+            "When on, this stem moves with the song's semitone and fine tuning controls."
+          )
           .accessibilityLabel("\(title) follows global pitch")
         Chip(title: "M", isOn: binding(\.isMuted), color: .mute)
-          .help("Mute").accessibilityLabel("Mute \(title)")
+          .tip("Mute \(title.lowercased())", keys: ["⌥\(slot + 1)"])
+          .accessibilityLabel("Mute \(title)")
         Chip(title: "S", isOn: binding(\.isSoloed), color: .solo)
-          .help("Solo").accessibilityLabel("Solo \(title)")
+          .tip("Solo \(title.lowercased())", keys: ["⌘\(slot + 1)"])
+          .accessibilityLabel("Solo \(title)")
       }
       HStack(spacing: 6) {
-        Fader(
+        MeterFader(
+          meters: meters, slot: slot,
           position: Binding(
             get: { GainTaper.position(of: stem.gainDB) },
             set: { value in
               let next = GainTaper.decibels(at: value)
               if next != stem.gainDB { s.change(stem.kind) { $0.gainDB = next } }
-            }), rest: GainTaper.position(of: 0), color: color
+            }), color: color
         )
-        .help("Volume. Double-click for 0 dB.")
+        .tip("\(title) level", "Drag to set the volume. Double-click for 0 dB.") {
+          AnyView(StemReadout(meters: meters, slot: slot, gain: gain))
+        }
         .accessibilityLabel("\(title) gain")
         .accessibilityValue(String(format: "%.1f decibels", stem.gainDB))
         Text(stem.gainDB <= -96 ? "Off" : String(format: "%+.1f", stem.gainDB))
           .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
           .frame(width: 34, alignment: .trailing)
       }
-      StemMeter(meters: s.meters, slot: stem.kind.slot)
       if let external = stem.external {
         Text(external.name).font(.caption).lineLimit(1).truncationMode(.middle)
           .foregroundStyle(.secondary)
@@ -371,7 +390,7 @@ private struct Strip: View {
         }
       }
     }
-    .controlSize(.small).padding(10)
+    .controlSize(.small).padding(.horizontal, 10).padding(.vertical, 7)
     .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
   }
 }

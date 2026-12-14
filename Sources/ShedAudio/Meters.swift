@@ -1,4 +1,5 @@
 import Accelerate
+import ShedCore
 import ShedDSP
 
 /// What the meters draw: linear peaks and the newest equalized samples.
@@ -12,15 +13,36 @@ public struct Levels: Sendable {
 }
 
 public enum EQ {
-  /// The fixed band centres in `Graph.cpp`.
-  public static let bands: [Double] = [80, 250, 1000, 4000, 12000]
-
   /// The curve the audio graph applies, in decibels.
-  public static func response(gains: [Float], rate: Double, at hz: [Double]) -> [Float] {
+  public static func response(of bands: [EQBand], rate: Double, at hz: [Double]) -> [Float] {
     var db = [Float](repeating: 0, count: hz.count)
-    guard gains.count == bands.count else { return db }
-    shedEqResponse(rate, gains, hz, &db, Int32(hz.count))
+    let list = bands.filter(\.isEnabled).map(native)
+    shedEqResponse(rate, list, Int32(list.count), hz, &db, Int32(hz.count))
     return db
+  }
+
+  private static func native(_ band: EQBand) -> ShedBand {
+    let kind =
+      switch band.kind {
+      case .bell: ShedBandBell
+      case .lowShelf: ShedBandLowShelf
+      case .highShelf: ShedBandHighShelf
+      case .lowCut: ShedBandLowCut
+      case .highCut: ShedBandHighCut
+      case .notch: ShedBandNotch
+      }
+    return ShedBand(
+      kind: Int32(kind), frequency: Float(band.frequency), gain: band.gain, q: band.q)
+  }
+
+  /// Places each enabled band at its slot in the graph's fixed table.
+  static func write<T>(_ bands: [EQBand], to table: inout T) {
+    withUnsafeMutableBytes(of: &table) { raw in
+      let slots = raw.bindMemory(to: ShedBand.self)
+      for band in bands where band.isEnabled && slots.indices.contains(band.slot) {
+        slots[band.slot] = native(band)
+      }
+    }
   }
 }
 
