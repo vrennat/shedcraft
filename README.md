@@ -5,9 +5,9 @@
 
 Learn songs by ear.
 
-An offline music practice player for Apple Silicon, macOS 15+. Apache-2.0.
+An offline music practice player for Apple Silicon, macOS 26+. Apache-2.0.
 
-With Xcode 16+ selected, run from the repository root.
+With Xcode 26+ selected, run from the repository root.
 
 ```sh
 swift test
@@ -39,7 +39,7 @@ and between autosaves. After a crash, choose Recover on launch and save
 the recovered copy as a new project. Keep the source recording. If access
 is lost, select it again. Shedcraft checks its SHA-256 and decoded format.
 Save a Copy preserves a separate project after a conflict.
-Command-E offers audio and chart formats. Export audio to a **new** WAV or M4A
+Command-E offers audio, chart and detected-note formats. Export audio to a **new** WAV or M4A
 path. The active trainer speed applies during playback. The click, count-in and reference tone are monitor-only.
 
 ## Beats and chord charts
@@ -65,6 +65,41 @@ notation, MusicXML 4.0 with chord symbols and rehearsal marks, or MIDI with
 chord notes, tempo changes and section markers. Choose a new file. MusicXML
 and MIDI use transposed Concert pitch. Chart exports cover the full song
 at source timing regardless of practice speed.
+
+## Piano roll and note export
+
+Press P to switch to the piano roll or hide it. C switches back to the chart.
+Choose the original or an aligned stem. Blue shows tuned constant-Q energy
+from A0 to C8 at source pitch. The roll shares the waveform’s barlines, zoom,
+seek and loop gestures. Use the VoiceOver Actions menu to step by bar.
+
+Turn on Loop to transcribe A–B only. Otherwise **Detect notes** uses the
+whole source. On first use, review the Basic Pitch license and choose
+**Download model**. The app verifies the pinned Spotify archive and runs
+Core ML locally. The spectrogram works without it. Yellow traces show
+detected notes and pitch movement. VoiceOver reads sounding note names.
+Results stay in memory for that source and range. Export before closing.
+
+Choose **Export MIDI** or Command-E. Raw MIDI preserves timing at 120 BPM.
+Beat-quantized MIDI snaps to the current grid and follows tempo changes.
+Both start at the selection origin, preserve trailing rests and use source
+note numbers. Pitch curves are visual only. Choose a new destination.
+
+## YouTube practice
+
+Use File → Practice with YouTube (Command-Y). Paste an HTTPS video link and
+choose Load video. This opens YouTube’s official online player in a separate
+window. YouTube controls availability, seeking precision and playback rates
+within 0.25–2×. Use Space, I, O, L, M and Backspace for playback, boundaries,
+looping, markers and restart. Set a count-in and tempo for restarts. Markers
+are temporary. A–B loops can have a gap while YouTube seeks.
+
+Use headphones and a hardware microphone. With a loop enabled, Command-Shift-L
+arms mic restart. Two attacks followed by 0.8 seconds of quiet restart the
+loop without stem gating. Only input levels drive this control. Shedcraft
+never captures or stores YouTube media. For waveform, pitch, stems, drum lock,
+beat or chord analysis, open a local recording you have rights to use.
+The [yt-dlp helper](https://github.com/yt-dlp/yt-dlp) is external.
 
 ## Stems and pitch
 
@@ -110,11 +145,14 @@ The offline runner checks for an explicit socket denial before running Swift
 Testing and the C++ render probe. Use `--already-restricted` inside an existing
 outbound-denied sandbox. RTSan requires a compatible Clang or Homebrew LLVM 20+.
 See the [M1 results and manual checks](docs/m1-verification.md),
-[M2 results](docs/m2-verification.md), [M3 results](docs/m3-verification.md) and [blind listening protocol](docs/bakeoff.md).
+[M2 results](docs/m2-verification.md), [M3 results](docs/m3-verification.md), [M5 results](docs/m5-verification.md) and [blind listening protocol](docs/bakeoff.md).
 
-Run `scripts/package-dmg.sh` without release variables for an unsigned local
+Run `scripts/package-dmg.sh` without release variables for an ad-hoc signed local
 image in .build/distribution. Move an existing image before rerunning. For an
 authorized release, SHED_DEVELOPER_ID selects a Developer ID Application
 identity and SHED_NOTARY_PROFILE selects a stored notarytool keychain profile.
-Supplying the profile submits the disk image to Apple and staples the ticket.
+Supplying both submits the app and disk image to Apple, staples each ticket
+and checks Gatekeeper. Regenerate the notices after registry changes with
+`scripts/generate-notices.sh > ThirdPartyNotices.md` after editing the static
+credits in `scripts/notices-base.md` as needed.
 Keep credentials outside the repository.

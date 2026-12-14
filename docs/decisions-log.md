@@ -80,3 +80,34 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
   Concert pitch at source timing for interchange. MIDI uses a single track
   with chord voicings, meter, tempo changes and section markers. Use a new
   destination for each export to protect existing recordings and projects.
+
+## M5 · 2026-12-14
+
+- Tanner set macOS 26 and Xcode 26 as the floor. The target and CI changes
+  belong to `fix/ci`. This branch adds the microphone usage description.
+- Codex chose the [Spotify 0.4.0 wheel](https://pypi.org/project/basic-pitch/0.4.0/#files)
+  as the immutable upstream archive. The official Core ML package is inside
+  it. The existing download manager checks the full byte count and SHA-256
+  before extracting three fixed members. No Python installation, conversion,
+  remote inference or bundled model is needed.
+- Codex kept the tuned 88-key CQT independent of Basic Pitch. Compute it
+  on demand for the original or offset-corrected stem. Share Metal drawing
+  and the pinned page with the waveform. Keep generated data in memory so
+  opening the roll makes no project edits. A changed source, alignment or
+  active range invalidates note display and export.
+- Codex used source pitch and a selection-relative time origin for note
+  MIDI. Raw timing uses a fixed 120 BPM clock. Quantized timing follows
+  grid pulses and clips at selection ends. Coalesce repeated same-key
+  attacks that snap together and retain final rests. Display contour bends
+  in the roll only to avoid bending simultaneous notes on a shared channel.
+- Tanner requires only the official embedded YouTube player. Codex used a
+  nonpersistent WKWebView with the app ID as the base URL per
+  [YouTube’s embed requirements](https://developers.google.com/youtube/terms/required-minimum-functionality).
+  YouTube stays separate from local documents, audio processing, exports
+  and diagnostics. Poll transport state, use only hardware mic channel
+  levels, and clear the detector outside A–B. This path has no stem mask
+  and does not implement M4 local-file restart.
+- Codex chose separate app and image notarization for authorized releases
+  so the app carries its own stapled ticket after copying. Assess the app
+  as executable and the DMG as a signed container. Local builds use ad-hoc
+  signing. See [M5 verification](m5-verification.md) for remaining gates.
