@@ -104,12 +104,20 @@ final class WaveView: MTKView {
     needsDisplay = true
   }
   override func draw(_ rect: NSRect) {
-    guard let s = session, let device, let pipeline, let drawable = currentDrawable,
+    guard let drawable = currentDrawable,
       let pass = currentRenderPassDescriptor,
       let command = queue?.makeCommandBuffer(),
       let encoder = command.makeRenderCommandEncoder(descriptor: pass)
     else { return }
-    let w = max(1, Int(drawableSize.width))
+    encode(encoder, size: drawableSize)
+    encoder.endEncoding()
+    command.present(drawable)
+    command.commit()
+  }
+
+  func encode(_ encoder: MTLRenderCommandEncoder, size: CGSize) {
+    guard let s = session, let device, let pipeline else { return }
+    let w = max(1, Int(size.width))
     var data = [SIMD4<Float>]()
     data.reserveCapacity(w * 4 + 256)
     func x(_ frame: Int64) -> Float { WavePage.metalX(frame, start: start, span: span) }
@@ -125,8 +133,8 @@ final class WaveView: MTKView {
     let a = min(dragStart ?? s.p.a, dragEnd ?? s.p.b)
     let b = max(dragStart ?? s.p.a, dragEnd ?? s.p.b)
     let loop = s.p.loop || dragEnd != nil
-    let blue: SIMD4<Float> = [0.34, 0.71, 0.91, 1]
-    let green: SIMD4<Float> = [0.15, 0.84, 0.65, 1]
+    let blue: SIMD4<Float> = [0.34, 0.62, 0.80, 1]
+    let green: SIMD4<Float> = [0.21, 0.75, 0.64, 1]
     if roll {
       if let spectrum {
         for pixel in 0..<w {
@@ -154,7 +162,7 @@ final class WaveView: MTKView {
           let next = note.start + (note.end - note.start) * Int64(j + 1) / count
           if next < start || t >= start + span { continue }
           let y = (Float(note.key) - 20.5 + Float(note.bends[j]) / 3) / 44 - 1
-          for dy: Float in [0, 2 / Float(max(1, drawableSize.height))] {
+          for dy: Float in [0, 2 / Float(max(1, size.height))] {
             data.append([x(t), y + dy, 0, 1])
             data.append([1, 0.8, 0.25, 1])
             data.append([x(next), y + dy, 0, 1])
@@ -200,16 +208,15 @@ final class WaveView: MTKView {
     }
     if loop { for k in [a, b] { line(x(k), 1, [0.98, 0.71, 0.16, 1], width: 4) } }
     line(x(s.p.anchor), 0.32, [1, 0.42, 0.1, 1], width: 4)
-    line(x(playhead), 1, [1, 1, 1, 1], width: 3)
+    let cursor = x(playhead)
+    line(cursor - 4 / Float(w), 1, [0.08, 0.10, 0.12, 1], width: 5)
+    line(cursor - 2 / Float(w), 1, [1, 0.59, 0.28, 1], width: 3)
     let buffer = data.withUnsafeBytes {
       device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
     }
     encoder.setRenderPipelineState(pipeline)
     encoder.setVertexBuffer(buffer, offset: 0, index: 0)
     encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: data.count / 2)
-    encoder.endEncoding()
-    command.present(drawable)
-    command.commit()
   }
   private func position(_ event: NSEvent) -> Int64 {
     let fraction = min(
@@ -280,6 +287,7 @@ struct WavePage {
 }
 
 struct SectionStrip: View {
+  @Environment(\.colorScheme) private var scheme
   let s: Session
   var body: some View {
     GeometryReader { geo in
@@ -288,13 +296,19 @@ struct SectionStrip: View {
       ZStack(alignment: .leading) {
         ForEach(s.p.sections) { section in
           let x = page.x(section.startFrame, width)
+          let tint = Color.section(section, in: s.p)
+          let current = section.startFrame <= s.frame && s.frame < section.endFrame
           let selected = s.p.loop && s.p.a == section.startFrame && s.p.b == section.endFrame
           Button {
             s.select(section.startFrame, section.endFrame)
           } label: {
             Text(section.label).font(.callout.bold()).lineLimit(1)
+              .foregroundStyle(current ? (scheme == .dark ? Color.black : .white) : tint)
               .frame(width: max(0, page.x(section.endFrame, width) - x - 1), height: 24)
-              .background(selected ? Color.accentColor.opacity(0.45) : Color.blue.opacity(0.18))
+              .background(current ? tint : tint.opacity(0.14))
+              .overlay(alignment: .bottom) {
+                if selected { Rectangle().fill(Color.signal).frame(height: 3) }
+              }
               .clipped().contentShape(Rectangle())
           }.buttonStyle(.plain).tip("Section \(section.label)", "Click to loop this part.").offset(x: x)
         }
@@ -316,11 +330,12 @@ struct BarRuler: View {
         $0.isDownbeat && $0.barNumber > 0 && $0.sourceFrame >= page.start
           && $0.sourceFrame < page.start + page.span
       }
+      let cursor = page.x(s.frame, width)
       Canvas { context, _ in
         var right: CGFloat = -1
         for bar in bars where bar != moving {
           let x = page.x(bar.sourceFrame, width)
-          let color = bar.isUserLocked ? Color.orange : .primary
+          let color = bar.isUserLocked ? Color.cue : .ink
           context.fill(Path(CGRect(x: x, y: 3, width: 1, height: 21)), with: .color(color))
           if x > right {
             let label = Text(String(bar.barNumber)).font(.caption.monospacedDigit())
@@ -354,6 +369,12 @@ struct BarRuler: View {
             with: .color(Color(red: 0.95, green: 0.52, blue: 0.75)))
           context.draw(label, at: CGPoint(x: flag.x + 4, y: 12), anchor: .leading)
         }
+        var needle = Path()
+        needle.move(to: CGPoint(x: cursor - 5, y: 18))
+        needle.addLine(to: CGPoint(x: cursor + 5, y: 18))
+        needle.addLine(to: CGPoint(x: cursor, y: 24))
+        needle.closeSubpath()
+        context.fill(needle, with: .color(.signal))
         if let moving {
           let x = page.x(preview, width)
           context.fill(Path(CGRect(x: x, y: 0, width: 3, height: 24)), with: .color(.orange))
@@ -362,7 +383,7 @@ struct BarRuler: View {
             at: CGPoint(x: x + 5, y: 12), anchor: .leading)
         }
       }
-      .background(Color.secondary.opacity(0.12))
+      .background(Color.console)
       .contentShape(Rectangle())
       .gesture(
         DragGesture(minimumDistance: 2)

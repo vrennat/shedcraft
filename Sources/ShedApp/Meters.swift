@@ -125,21 +125,25 @@ struct MeterFader: View {
     let travel = max(1, size.width - knob)
     func x(_ p: Double) -> CGFloat { knob / 2 + CGFloat(p) * travel }
     func at(_ db: Float) -> CGFloat { x(GainTaper.position(of: Double(db))) }
-    let track = CGRect(x: 0, y: 2, width: size.width, height: size.height - 4)
+    let track = CGRect(x: 0, y: 3, width: size.width, height: size.height - 6)
     var clipped = context
-    clipped.clip(to: Path(roundedRect: track, cornerRadius: 4))
+    clipped.clip(to: Path(roundedRect: track, cornerRadius: 2))
     clipped.fill(Path(track), with: .color(.primary.opacity(0.1)))
     if meter.level > LevelMeter.floor {
       let warm = at(-12) / size.width, hot = at(0) / size.width
       let gradient = Gradient(stops: [
-        .init(color: .green, location: 0), .init(color: .green, location: warm - 0.02),
-        .init(color: .yellow, location: warm), .init(color: .yellow, location: hot - 0.01),
+        .init(color: color.opacity(0.55), location: 0), .init(color: color, location: warm),
+        .init(color: color, location: hot - 0.01),
         .init(color: .red, location: hot),
       ])
       clipped.fill(
         Path(CGRect(x: 0, y: track.minY, width: at(meter.level), height: track.height)),
         with: .linearGradient(
           gradient, startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+    }
+    for db: Float in [-48, -24, -18, -12, -6, 0, 6] {
+      let notch = CGRect(x: at(db), y: track.minY, width: 1, height: 4)
+      clipped.fill(Path(notch), with: .color(.primary.opacity(0.4)))
     }
     if meter.peak > LevelMeter.floor {
       clipped.fill(

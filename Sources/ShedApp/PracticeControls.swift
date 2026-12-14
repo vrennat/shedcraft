@@ -76,8 +76,9 @@ struct PracticeControls: View {
   }
   var body: some View {
     SidebarHeader(title: "Mic Auto-Restart", open: $open) {
-      if s.mic.enabled { Text("On").font(.caption.bold()).foregroundStyle(.green) }
+      MicToggle(s: s)
     }
+    MicNotice(mic: s.mic)
     if open { details }
   }
 
@@ -116,10 +117,10 @@ struct MicToggle: View {
     let mic = s.mic
     Toggle(isOn: Binding(get: { mic.enabled }, set: { _ in s.perform(.microphone) })) {
       HStack(spacing: 5) {
-        Image(systemName: mic.signalPresent ? "circle.fill" : "circle")
-        Text("Mic Auto-Restart")
+        Image(systemName: mic.signalPresent ? "waveform" : "mic.fill")
+        Text(mic.enabled ? "On" : "Off")
       }
-    }.toggleStyle(.button)
+    }.toggleStyle(.button).controlSize(.small)
       .tip(
         "Mic Auto-Restart",
         "Listens while you play and restarts the loop when you stop. Use headphones or direct input.",

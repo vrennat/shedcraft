@@ -424,3 +424,52 @@ private final class ChartPlayer: Transport {
   #expect(ChartLine.lines(bars, perLine: 4).map { $0.bars.map(\.number) }
     == [[0], [1, 2, 3, 4], [5, 6, 7, 8], [9]])
 }
+
+@Test func repeatMarkRequiresMatchingRhythmAndHarmony() {
+  let first = ChartBar(number: 1, spans: [
+    ChartBar.Span(start: 0, end: 100, duration: 2, label: "Db"),
+    ChartBar.Span(start: 100, end: 200, duration: 2, label: "Ab"),
+  ])
+  var second = ChartBar(number: 2, spans: [
+    ChartBar.Span(start: 200, end: 305, duration: 2, label: "Db"),
+    ChartBar.Span(start: 305, end: 390, duration: 2, label: "Ab"),
+  ])
+  #expect(second.matches(first))
+  second.spans[0].duration = 1
+  second.spans[1].duration = 3
+  #expect(!second.matches(first))
+  second.spans = first.spans
+  second.spans[1] = ChartBar.Span(start: 100, end: 200, duration: 2, label: "Ab7")
+  #expect(!second.matches(first))
+  let gap = ChartBar(number: 3, spans: [
+    ChartBar.Span(start: 390, end: 590, duration: 4, label: nil)
+  ])
+  #expect(!gap.matches(gap))
+}
+
+@Test func chordCueFollowsPlaybackOrder() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  p.chordDisplayMode = .concert
+  let pickup = ChordCue(p, at: 11999)
+  #expect(pickup.now == "N.C." && pickup.next == "Ebm7/Bb")
+  #expect(ChordCue(p, at: 12000).now == "Ebm7/Bb")
+  #expect(ChordCue(p, at: 48000).next == "Ebm")
+  #expect(ChordCue(p, at: 108000).next == nil)
+  p.loop = true
+  p.a = 20000
+  p.b = 108000
+  let wrapped = ChordCue(p, at: 107999)
+  #expect(wrapped.now == "Bb7" && wrapped.next == "Ebm7/Bb")
+  p.b = 48000
+  #expect(ChordCue(p, at: 24000).next == nil)
+  p.loop = false
+  p.chordDisplayMode = .roman
+  #expect(ChordCue(p, at: 48000).now == p.chordLabel(p.chords[2]))
+  p.chords[2].endFrame = 98000
+  let gap = ChordCue(p, at: 98000)
+  #expect(gap.now == nil && gap.next == p.chordLabel(p.chords[3]))
+  p.chords.removeAll()
+  #expect(ChordCue(p, at: 0).next == nil)
+}

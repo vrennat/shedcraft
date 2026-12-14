@@ -249,27 +249,6 @@ struct Mixer: View {
   @Bindable var s: Session
   @AppStorage("sidebar.stems") private var open = true
   var body: some View {
-    EnginePicker(label: "Engine", selection: s.binding(\.engine))
-    Picker("Meter", selection: Binding(get: { s.timing.meter }, set: { s.setMeter($0) })) {
-      ForEach(Meter.choices, id: \.self) { meter in
-        Text("\(meter.numerator)/\(meter.denominator)").tag(meter)
-      }
-    }
-    HStack(spacing: 6) {
-      Button("Detect Beats…") { s.detectBeats() }.disabled(s.job != nil)
-        .tip("Detect beats", "Finds the beats and moves bar lines to follow the recording.")
-      Button("Analyze…") { s.analyze() }.disabled(s.job != nil)
-        .tip(
-          "Analyze chords and sections",
-          "Fills the chord chart and marks song parts. Finds the beats first if needed. Better after separating stems."
-        )
-        .accessibilityLabel("Analyze chords and sections")
-    }
-    if s.job != nil {
-      ProgressView(value: s.fraction > 0 ? s.fraction : nil) { Text(s.phase) }
-      Button("Cancel") { s.job?.cancel() }
-    }
-    Divider()
     SidebarHeader(title: "Stems", open: $open) {
       if s.job == nil && !s.p.stems.isEmpty {
         Menu {
@@ -289,7 +268,6 @@ struct Mixer: View {
       Button("Separate Stems…") { s.separate() }
       Menu("Import Stem…") { imports }
     }
-    if !s.stemMessage.isEmpty { Text(s.stemMessage).font(.callout) }
     if s.missingStems {
       Text(
         "Stem cache missing or damaged. Playing the original. Separate again or reimport the missing tracks."
@@ -390,7 +368,6 @@ private struct Strip: View {
         }
       }
     }
-    .controlSize(.small).padding(.horizontal, 10).padding(.vertical, 7)
-    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+    .controlSize(.small).padding(.vertical, 2)
   }
 }

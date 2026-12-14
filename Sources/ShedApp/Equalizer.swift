@@ -54,7 +54,8 @@ private struct EQGraph: View {
       EqualizerCurve(s: s, selected: $selected)
     }
     .frame(height: height)
-    .background(Color.black.opacity(0.25))
+    .background(Color(red: 0.10, green: 0.11, blue: 0.13))
+    .environment(\.colorScheme, .dark)
     .clipShape(.rect(cornerRadius: 7))
   }
 }
@@ -385,7 +386,7 @@ private struct EqualizerCurve: View {
       area.closeSubpath()
       context.fill(area, with: .color(color(band.slot).opacity(0.22)))
     }
-    context.stroke(curve(bands), with: .color(Color("AccentColor")), lineWidth: 2)
+    context.stroke(curve(bands), with: .color(Color.signal), lineWidth: 2)
     for band in bands {
       let centre = point(band, size)
       let radius: CGFloat = band.slot == selected ? 7 : 5.5

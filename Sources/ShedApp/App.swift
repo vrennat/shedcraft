@@ -272,15 +272,7 @@ final class PracticeWindow: NSWindow {
         let editor = try Session(track, url: url, recovery: recovery)
         session?.close()
         session = editor
-        let split = NSSplitViewController()
-        let sidebar = NSSplitViewItem(
-          sidebarWithViewController: NSHostingController(rootView: Rack(s: editor)))
-        sidebar.minimumThickness = 235
-        sidebar.maximumThickness = 320
-        split.addSplitViewItem(sidebar)
-        split.addSplitViewItem(
-          NSSplitViewItem(viewController: NSHostingController(rootView: Deck(s: editor))))
-        window.contentViewController = split
+        window.contentViewController = practiceWorkspace(editor)
         window.title = track.project.primarySource.name + " — Shedcraft"
         if track.diskState == nil && recovery.state == nil { editor.estimateTempo() }
       } catch {
@@ -326,4 +318,18 @@ final class PracticeWindow: NSWindow {
       }
     }
   }
+}
+
+@MainActor func practiceWorkspace(_ session: Session) -> NSSplitViewController {
+  let split = NSSplitViewController()
+  let rack = NSHostingController(rootView: Rack(s: session))
+  let sidebar = NSSplitViewItem(viewController: rack)
+  sidebar.minimumThickness = 250
+  sidebar.maximumThickness = 320
+  sidebar.canCollapse = true
+  split.addSplitViewItem(sidebar)
+  let deck = NSSplitViewItem(viewController: NSHostingController(rootView: Deck(s: session)))
+  deck.minimumThickness = 675
+  split.addSplitViewItem(deck)
+  return split
 }

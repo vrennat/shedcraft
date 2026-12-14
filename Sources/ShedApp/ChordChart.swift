@@ -63,7 +63,8 @@ struct ChartRow: Identifiable {
   var section: SongSection? { cells[0].section }
   func contains(_ frame: SourceFrame) -> Bool { id <= frame && frame < cells.last!.end }
 
-  func layout(in width: CGFloat, spacing: CGFloat = 0) -> [(cell: ChartScore.Cell, width: CGFloat)] {
+  func layout(in width: CGFloat, spacing: CGFloat = 0) -> [(cell: ChartScore.Cell, width: CGFloat)]
+  {
     let available = max(0, width - spacing * CGFloat(cells.count - 1))
     let ticks = cells.reduce(0) { $0 + $1.duration }
     return cells.map { ($0, available * CGFloat($0.duration) / CGFloat(ticks)) }
@@ -112,6 +113,11 @@ struct ChartBar: Identifiable {
       before += span.duration
     }
     return 1
+  }
+
+  func matches(_ other: ChartBar) -> Bool {
+    spans.count == other.spans.count && spans.allSatisfy { $0.label != nil && $0.label != "—" }
+      && zip(spans, other.spans).allSatisfy { $0.label == $1.label && $0.duration == $1.duration }
   }
 
   static func bars(_ project: Project) -> [ChartBar] {
@@ -178,148 +184,206 @@ func splitChord(_ symbol: String) -> (root: String, rest: String) {
   return (String(symbol[..<end]), String(symbol[end...]))
 }
 
+struct ChartOptions: View {
+  let s: Session
+  var body: some View {
+    Menu {
+      ForEach([false, true], id: \.self) { minor in
+        Section(minor ? "Minor" : "Major") {
+          ForEach(0..<12, id: \.self) { pitch in
+            Button(ChordSymbol.name(pitch) + (minor ? " minor" : " major")) {
+              s.edit { $0.setKey(tonic: (pitch - $0.semitones + 12) % 12, minor: minor) }
+            }
+          }
+        }
+      }
+    } label: {
+      Text(
+        s.p.keys.first.map {
+          "Key  " + ChordSymbol.name($0.tonicPitchClass + s.p.semitones)
+            + ($0.isMinor ? " minor" : " major")
+        } ?? "Set key")
+    }.fixedSize()
+    Picker("Notation", selection: s.binding(\.chordDisplayMode)) {
+      ForEach(ChordDisplayMode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+    }.labelsHidden().pickerStyle(.segmented).frame(width: 215)
+      .tip("Notation", "Show chords as letters, Roman numerals or Nashville numbers.")
+  }
+}
+
+func chordText(_ label: String, size: CGFloat) -> Text {
+  let parts = splitChord(
+    label.replacingOccurrences(of: "b", with: "♭")
+      .replacingOccurrences(of: "#", with: "♯"))
+  let root = Text(parts.root).font(.system(size: size, weight: .semibold))
+  let quality = Text(parts.rest).font(.system(size: size * 0.68, weight: .medium))
+  return Text("\(root)\(quality)")
+}
+
 struct ChordChart: View {
   let s: Session
   var body: some View {
-    VStack(spacing: 6) {
-      HStack {
-        Text("Chord Chart").font(.headline)
-        Spacer()
-        Menu {
-          ForEach([false, true], id: \.self) { minor in
-            Section(minor ? "Minor" : "Major") {
-              ForEach(0..<12, id: \.self) { pitch in
-                Button(ChordSymbol.name(pitch) + (minor ? " minor" : " major")) {
-                  s.edit { $0.setKey(tonic: (pitch - $0.semitones + 12) % 12, minor: minor) }
-                }
-              }
-            }
-          }
-        } label: {
-          Text(
-            s.p.keys.first.map {
-              "Key  " + ChordSymbol.name($0.tonicPitchClass + s.p.semitones)
-                + ($0.isMinor ? " minor" : " major")
-            } ?? "Set key")
-        }.fixedSize()
-        Picker("Notation", selection: s.binding(\.chordDisplayMode)) {
-          ForEach(ChordDisplayMode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-        }.labelsHidden().pickerStyle(.segmented).frame(width: 260)
-          .tip("Notation", "Show chords as letters, Roman numerals or Nashville numbers.")
-      }
-      if s.p.chords.isEmpty {
-        Button("Analyze Chords & Sections") { s.analyze() }
-          .disabled(s.job != nil).frame(maxHeight: .infinity)
-      } else {
-        ChartBody(s: s, bars: ChartBar.bars(s.p))
-      }
-    }.padding(.top, 8)
-      .onDisappear { s.editingChord = nil }
+    if s.p.chords.isEmpty {
+      Button("Analyze Chords & Sections") { s.analyze() }
+        .disabled(s.job != nil).frame(maxHeight: .infinity)
+    } else {
+      ChartBody(s: s, lines: ChartLine.lines(ChartBar.bars(s.p), perLine: 4))
+        .onDisappear { s.editingChord = nil }
+    }
   }
 }
 
 private struct ChartBody: View {
   let s: Session
-  let bars: [ChartBar]
+  let lines: [ChartLine]
 
   var body: some View {
-    GeometryReader { geo in
-      let lines = ChartLine.lines(bars, perLine: geo.size.width >= 560 ? 4 : 2)
-      let perLine = geo.size.width >= 560 ? 4 : 2
-      let cursor = s.editingChord?.position ?? s.frame
-      let current = lines.first { $0.contains(cursor) }?.id
-      ScrollViewReader { reader in
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 6) {
-            ForEach(lines) { line in
-              VStack(alignment: .leading, spacing: 4) {
-                if let section = line.section { SectionHeading(s: s, section: section) }
-                HStack(spacing: 6) {
-                  ForEach(line.bars) { bar in
-                    BarBox(s: s, bar: bar, playhead: bar.contains(s.frame) ? s.frame : nil)
-                  }
-                  // Short lines keep the same bar width as full ones.
-                  ForEach(line.bars.count..<max(line.bars.count, perLine), id: \.self) { _ in
-                    Color.clear.frame(maxWidth: .infinity)
-                  }
-                }
-              }.id(line.id)
-            }
-          }.padding(3)
+    let cursor = s.editingChord?.position ?? s.frame
+    let current = lines.first { $0.contains(cursor) }?.id
+    ScrollViewReader { reader in
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 0) {
+          ForEach(lines) { line in
+            LeadLine(s: s, line: line).id(line.id)
+          }
         }
-        .onChange(of: current, initial: true) { _, id in
-          if let id { withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(id, anchor: .center) } }
+        .padding(.horizontal, 18).padding(.vertical, 6)
+      }
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.height
+      } action: { _ in
+        if let current { reader.scrollTo(current, anchor: .center) }
+      }
+      .onChange(of: current) { _, id in
+        guard let id else { return }
+        withAnimation(.easeInOut(duration: 0.18)) {
+          reader.scrollTo(id, anchor: .center)
         }
-        .onChange(of: s.editingChord?.position) { _, frame in
-          if frame != nil, let current { reader.scrollTo(current, anchor: .center) }
-        }
+      }
+      .onChange(of: s.editingChord?.position) { _, frame in
+        if frame != nil, let current { reader.scrollTo(current, anchor: .center) }
       }
     }
   }
 }
 
-private struct BarBox: View {
+private struct LeadLine: View {
   let s: Session
-  let bar: ChartBar
-  let playhead: SourceFrame?
+  let line: ChartLine
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 7)
     VStack(alignment: .leading, spacing: 0) {
+      if let section = line.section { SectionHeading(s: s, section: section) }
+      HStack(spacing: 0) {
+        ForEach(Array(line.bars.enumerated()), id: \.element.id) { i, bar in
+          Measure(
+            s: s, bar: bar, repeated: i > 0 && bar.matches(line.bars[i - 1]),
+            playhead: bar.contains(s.frame) ? s.frame : nil)
+        }
+        ForEach(line.bars.count..<4, id: \.self) { _ in
+          Color.clear.frame(maxWidth: .infinity)
+        }
+      }.frame(height: 55)
+    }
+  }
+}
+
+private struct Measure: View {
+  let s: Session
+  let bar: ChartBar
+  let repeated: Bool
+  let playhead: SourceFrame?
+  @State private var hovered = false
+
+  private var shorthand: Bool {
+    repeated && !hovered && playhead == nil
+      && !(s.editingChord.map { bar.contains($0.position) } ?? false)
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
       Button {
         s.seek(bar.id)
       } label: {
         Text(bar.number == 0 ? "Pickup" : String(bar.number))
-          .font(.caption2.monospacedDigit())
-          .foregroundStyle(playhead == nil ? .secondary : Color.accentColor)
-          .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+          .font(.system(size: 11, weight: .medium).monospacedDigit())
+          .foregroundStyle(playhead == nil ? Color.ink : .cue)
+          .padding(.leading, 9)
+          .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
+          .contentShape(Rectangle())
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Go to bar \(bar.number)")
+      .buttonStyle(.plain).accessibilityLabel("Go to bar \(bar.number)")
       .tip("Bar \(bar.number)", "Click to play from here.")
-      GeometryReader { geo in
-        let total = CGFloat(bar.spans.reduce(0) { $0 + $1.duration })
-        HStack(spacing: 0) {
-          ForEach(bar.spans) { span in
-            chord(span).frame(width: geo.size.width * CGFloat(span.duration) / max(1, total))
-          }
-        }
-      }.frame(height: 34)
+      symbols
     }
-    .padding(.horizontal, 5).padding(.top, 3).padding(.bottom, 4)
-    .frame(maxWidth: .infinity)
-    .background(Color.primary.opacity(playhead == nil ? 0.05 : 0.1), in: shape)
+    .frame(height: 49)
+    .background(
+      playhead != nil ? Color.signal.opacity(0.15) : Color.primary.opacity(hovered ? 0.05 : 0)
+    )
     .overlay(alignment: .leading) {
-      if let playhead {
-        GeometryReader { geo in
-          Rectangle().fill(Color.accentColor).frame(width: 2)
-            .offset(x: (geo.size.width - 2) * bar.progress(at: playhead))
-        }.allowsHitTesting(false)
-      }
+      Rectangle().fill(Color.ink.opacity(0.35)).frame(width: 1, height: 30)
     }
-    .clipShape(shape)
-    .overlay(shape.stroke(playhead == nil ? Color.primary.opacity(0.1) : .accentColor))
+    .overlay(alignment: .bottom) { timeline }
+    .onHover { hovered = $0 }
+    .zIndex(s.editingChord.map { bar.contains($0.position) } == true ? 1 : 0)
   }
 
-  @ViewBuilder private func chord(_ span: ChartBar.Span) -> some View {
-    if let target = s.editingChord?.position, span.start <= target, target < span.end {
-      // Keep the editor usable even over a very short slice of a beat.
-      SymbolField(s: s, target: target).frame(minWidth: 72).zIndex(1)
+  private var timeline: some View {
+    GeometryReader { geo in
+      let width = geo.size.width
+      if s.p.loop && bar.id < s.p.b && bar.end > s.p.a {
+        let left = width * bar.progress(at: s.p.a)
+        let right = width * bar.progress(at: s.p.b)
+        Rectangle().fill(Color.loopInk).frame(width: max(0, right - left), height: 2)
+          .offset(x: left)
+      }
+      if let playhead {
+        let x = width * bar.progress(at: playhead)
+        Rectangle().fill(Color.signal).frame(width: x, height: 3)
+        Circle().fill(Color.signal).frame(width: 7, height: 7).offset(x: x - 3, y: -2)
+      }
+    }.frame(height: 2).allowsHitTesting(false)
+  }
+
+  private var symbols: some View {
+    GeometryReader { geo in
+      let total = CGFloat(bar.spans.reduce(0) { $0 + $1.duration })
+      HStack(spacing: 0) {
+        ForEach(bar.spans) { span in
+          let width = geo.size.width * CGFloat(span.duration) / max(1, total)
+          chord(span, width: width).frame(width: width)
+            .zIndex(editing(span) ? 1 : 0)
+        }
+      }
+      if shorthand {
+        RepeatMark().frame(maxWidth: .infinity, maxHeight: .infinity)
+          .allowsHitTesting(false).accessibilityHidden(true)
+      }
+    }.frame(height: 31)
+  }
+
+  private func editing(_ span: ChartBar.Span) -> Bool {
+    guard let target = s.editingChord?.position else { return false }
+    return span.start <= target && target < span.end
+  }
+
+  @ViewBuilder private func chord(_ span: ChartBar.Span, width: CGFloat) -> some View {
+    if editing(span), let target = s.editingChord?.position {
+      SymbolField(s: s, target: target).frame(minWidth: 76)
     } else if let label = span.label {
       let active = playhead.map { span.start <= $0 && $0 < span.end } ?? false
-      let parts = splitChord(label)
+      let normal: Color = span.repeats ? .ink : .primary
       Button {
         s.beginChordEdit(at: span.start)
       } label: {
-        (Text(parts.root).font(.system(size: 19, weight: .semibold))
-          + Text(parts.rest).font(.system(size: 13, weight: .medium)))
-          .lineLimit(1).minimumScaleFactor(0.5)
-          .foregroundStyle(span.repeats && !active ? .secondary : .primary)
-          .padding(.horizontal, 3)
+        chordText(label, size: 22)
+          .lineLimit(1).minimumScaleFactor(0.30)
+          .foregroundStyle(active ? Color.black : normal)
+          .opacity(shorthand ? 0 : 1)
+          .padding(.leading, width < 62 ? 3 : 6)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-          .background(
-            active ? Color.accentColor.opacity(0.3) : .clear, in: .rect(cornerRadius: 4)
-          )
+          .background(active ? Color.signal : .clear, in: .rect(cornerRadius: 3))
+          .padding(.horizontal, width < 62 ? 1 : 3).padding(.bottom, 4)
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
@@ -328,6 +392,23 @@ private struct BarBox: View {
       .tip(label, "Click to correct. Return saves, Esc cancels.")
     } else {
       Text("–").foregroundStyle(.secondary).frame(maxWidth: .infinity)
+    }
+  }
+}
+
+/// The single-measure repeat sign has solid dots, unlike a text percent sign.
+private struct RepeatMark: View {
+  var body: some View {
+    Canvas { context, size in
+      let center = CGPoint(x: size.width / 2, y: size.height / 2 - 2)
+      var slash = Path()
+      slash.move(to: CGPoint(x: center.x - 8, y: center.y + 8))
+      slash.addLine(to: CGPoint(x: center.x + 8, y: center.y - 8))
+      context.stroke(slash, with: .color(.ink), lineWidth: 3)
+      for offset in [-5.0, 5.0] {
+        let dot = CGRect(x: center.x + offset - 2, y: center.y + offset - 2, width: 4, height: 4)
+        context.fill(Path(ellipseIn: dot), with: .color(.ink))
+      }
     }
   }
 }
@@ -375,9 +456,12 @@ private struct SectionHeading: View {
   }
 
   var body: some View {
-    HStack {
+    let color = Color.section(section, in: s.p)
+    HStack(spacing: 10) {
+      Rectangle().fill(color).frame(width: 4, height: 17)
       TextField("Section", text: $draft)
-        .font(.headline).textFieldStyle(.plain).frame(width: 115).focused($renaming)
+        .font(.system(size: 15, weight: .bold)).foregroundStyle(color)
+        .textFieldStyle(.plain).frame(width: 116).focused($renaming)
         .onChange(of: section.label, initial: true) { if !renaming { draft = section.label } }
         .onSubmit {
           if let original { s.renameSection(original, to: draft) }
@@ -390,10 +474,10 @@ private struct SectionHeading: View {
         }
         .accessibilityLabel("Section name")
         .tip("Section name", "Type to rename. Return saves.")
-      Text(progression).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+      Rectangle().fill(color.opacity(0.32)).frame(height: 1)
+      Text(progression).font(.callout).foregroundStyle(Color.ink).lineLimit(1)
         .truncationMode(.tail)
         .tip("Progression", progression)
-      Spacer(minLength: 0)
-    }.padding(.top, 5)
+    }.padding(.top, 12).padding(.bottom, 4)
   }
 }

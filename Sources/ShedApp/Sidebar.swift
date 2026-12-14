@@ -36,7 +36,7 @@ struct Fader: View {
   @Binding var position: Double
   let rest: Double
   var vertical = false
-  var color = Color("AccentColor")
+  var color = Color.signal
   var step = 0.02
   @Environment(\.isEnabled) private var enabled
   private let knob: CGFloat = 14
@@ -112,15 +112,15 @@ struct Fader: View {
 struct Chip: View {
   let title: String
   @Binding var isOn: Bool
-  var color = Color("AccentColor")
+  var color = Color.signal
   @Environment(\.isEnabled) private var enabled
 
   var body: some View {
     Button {
       isOn.toggle()
     } label: {
-      Text(title).font(.caption.bold())
-        .foregroundStyle(isOn ? Color.black : .secondary)
+      Text(title).font(.system(size: 11, weight: .bold))
+        .foregroundStyle(isOn ? Color.black : .ink)
         .frame(minWidth: 16).padding(.horizontal, 5).frame(height: 20)
         .background(
           isOn ? AnyShapeStyle(color) : AnyShapeStyle(.primary.opacity(0.1)),
@@ -163,7 +163,7 @@ struct SidebarHeader<Trailing: View>: View {
         HStack(spacing: 5) {
           Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
             .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
-          Text(title).font(.headline)
+          Text(title).font(.system(size: 12, weight: .bold)).tracking(0.35)
         }.contentShape(Rectangle())
       }
       .buttonStyle(.plain)

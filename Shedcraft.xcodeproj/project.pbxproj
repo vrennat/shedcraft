@@ -65,6 +65,7 @@
 		C314D503BDEB11EEECE26B50 /* Grains.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 155FC4AD5A72DC14D8C29ADE /* Grains.cpp */; };
 		C36F4B2EB4255EDFAFB3EB11 /* Sidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50818CC4B02F6F903AE66DFA /* Sidebar.swift */; };
 		C44D933AA8B3FFBCB135D6C9 /* Bungee.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 905BB15E452A68576059F0DD /* Bungee.cpp */; };
+		C7A3DD57B58550D5629DD5A9 /* TransportBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BEAA597B6C9AB82A9D3BFD9 /* TransportBar.swift */; };
 		CDC1823B266C2B6694A59BDA /* Tooltip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */; };
 		CE3763E7C2C1DFBEF1B4ABCD /* Microphone.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EF0320625F00427E633A9C1 /* Microphone.swift */; };
 		CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28AACAF832CB8A68401C5661 /* Wave.swift */; };
@@ -193,6 +194,7 @@
 		52D7C475B29EB8817274E0EF /* Fourier.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Fourier.cpp; sourceTree = "<group>"; };
 		54C72A14F22A86D271685E47 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tooltip.swift; sourceTree = "<group>"; };
+		5BEAA597B6C9AB82A9D3BFD9 /* TransportBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransportBar.swift; sourceTree = "<group>"; };
 		5F241E3D4422BF6FCB3BAC6B /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
 		67DA7738B0DD8E92FC3635CF /* Stretch.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Stretch.cpp; sourceTree = "<group>"; };
 		6B643075358E70531B73E387 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
@@ -399,6 +401,7 @@
 				F1D4F39439D46ADD7907EC0C /* Settings.swift */,
 				50818CC4B02F6F903AE66DFA /* Sidebar.swift */,
 				55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */,
+				5BEAA597B6C9AB82A9D3BFD9 /* TransportBar.swift */,
 				28AACAF832CB8A68401C5661 /* Wave.swift */,
 				149CD8FF70EF53114CA5B507 /* YouTubeImport.swift */,
 			);
@@ -683,6 +686,7 @@
 				83457435C807A45EE8D59464 /* Settings.swift in Sources */,
 				C36F4B2EB4255EDFAFB3EB11 /* Sidebar.swift in Sources */,
 				CDC1823B266C2B6694A59BDA /* Tooltip.swift in Sources */,
+				C7A3DD57B58550D5629DD5A9 /* TransportBar.swift in Sources */,
 				CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */,
 				5D9B76C556EA6FF6DD2C0918 /* YouTubeImport.swift in Sources */,
 			);

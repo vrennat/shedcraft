@@ -119,6 +119,7 @@ extension Player: Transport {
       project.engine = engine
     }
     p = project
+    chartVisible = !project.chords.isEmpty
     timing = project.resolvedGrid
     // Keep the exact JSON state for conflict checks.
     diskState = track.diskState
