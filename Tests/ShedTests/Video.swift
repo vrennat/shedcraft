@@ -67,9 +67,22 @@ import WebKit
   }
   #expect(video.speed == 0.5 && video.time >= 7.5)
   video.loop = VideoLoop(a: 3, b: 8.5, enabled: true)
-  for _ in 0..<70 where video.time > 6 || !video.playing { try await Task.sleep(for: .milliseconds(100)) }
+  for _ in 0..<70 where video.time > 6 || !video.playing {
+    try await Task.sleep(for: .milliseconds(100))
+  }
   try #require(video.playing && video.time >= 2.5 && video.time < 6)
   video.toggle()
   try await Task.sleep(for: .seconds(1))
   #expect(!video.playing)
+}
+
+@Test func micPassage() {
+  var detector = SilenceDetector()
+  let loop = VideoLoop(a: 5, b: 9, enabled: true)
+  var fired = false
+  for (index, time) in [5, 6, 7, 8, 1, 5].enumerated() {
+    let db: Float = index == 0 || index == 2 ? -18 : -60
+    fired = detector.sample(db, now: Double(index), time: Double(time), loop: loop)
+  }
+  #expect(!fired)
 }

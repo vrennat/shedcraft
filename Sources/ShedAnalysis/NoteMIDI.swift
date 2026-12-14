@@ -78,6 +78,9 @@ public enum NoteMIDI {
       ends[note.key] = events.count
       events.append((b, [0x80, UInt8(note.key), 0]))
     }
+    let rawEnd = Int((Double(range.count) * 1920 / rate).rounded())
+    let end = grid == nil ? rawEnd : ticks[ticks.count - 1]
+    events.append((max(end, events.map(\.tick).max() ?? 0), [0xff, 0x2f, 0]))
     var track = Data()
     var last = 0
     for event in events.sorted(by: { $0.tick < $1.tick }) {
@@ -92,7 +95,6 @@ public enum NoteMIDI {
       track.append(contentsOf: event.bytes)
       last = event.tick
     }
-    track.append(contentsOf: [0, 0xff, 0x2f, 0])
     guard track.count <= UInt32.max else { throw CocoaError(.fileWriteOutOfSpace) }
     var file = Data("MThd".utf8)
     file.append(contentsOf: [0, 0, 0, 6, 0, 0, 0, 1, 3, 192])

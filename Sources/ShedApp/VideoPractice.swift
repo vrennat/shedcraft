@@ -51,7 +51,7 @@ struct VideoLink {
   }
 }
 
-struct VideoLoop {
+struct VideoLoop: Equatable {
   var a = 0.0, b = 0.0
   var enabled = false
   var valid: Bool { b - a >= 0.25 }
@@ -61,6 +61,15 @@ struct VideoLoop {
 }
 
 struct SilenceDetector {
+  private var previous: VideoLoop?
+  mutating func sample(_ db: Float, now: Double, time: Double, loop: VideoLoop) -> Bool {
+    if loop != previous || !loop.enabled || time < loop.a || time >= loop.b {
+      self = SilenceDetector()
+      previous = loop
+    }
+    guard loop.enabled, time >= loop.a, time < loop.b else { return false }
+    return update(db: db, now: now)
+  }
   private var attacks = 0
   private var loud = false
   private var quietSince: Double?
@@ -201,7 +210,7 @@ actor VideoMeter {
         rates = available.filter { (0.25...2).contains($0) }
         playing = state == 1
         buffering = state == 3
-        if state != 1 { detector = SilenceDetector() }
+        if state != 1 || time < loop.a || time >= loop.b { detector = SilenceDetector() }
         if time < loop.b { wrapping = false }
         if !wrapping && count == 0 && loop.shouldWrap(time: time, state: state) {
           wrapping = true
@@ -272,8 +281,8 @@ actor VideoMeter {
         while !Task.isCancelled {
           try await Task.sleep(for: .milliseconds(40))
           guard let db = await meter.level() else { throw CocoaError(.featureUnsupported) }
-          if !Task.isCancelled, playing, loop.enabled, count == 0, time >= loop.a, time < loop.b,
-            detector.update(db: db, now: ProcessInfo.processInfo.systemUptime)
+          if !Task.isCancelled, playing, count == 0,
+            detector.sample(db, now: ProcessInfo.processInfo.systemUptime, time: time, loop: loop)
           {
             restart()
           }

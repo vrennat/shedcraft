@@ -126,3 +126,17 @@ func pitchTiming() async throws {
     #expect(data.range(of: Data([0x80, 67, 0])) != nil)
   }
 }
+
+@Test func trailingRest() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await makeProject(dir, fixture(4))
+  p.bpm = 120
+  let note = PitchNote(key: 60, start: 0, end: 24000, bends: [])
+  for snapped in [false, true] {
+    let data = try NoteMIDI.encode(
+      [note], range: 0..<192000, rate: 48000, grid: snapped ? p.resolvedGrid : nil)
+    let delta: [UInt8] = snapped ? [0x87, 0x40] : [0xb4, 0x40]
+    #expect(data.suffix(5) == Data(delta + [0xff, 0x2f, 0]))
+  }
+}
