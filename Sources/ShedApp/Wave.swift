@@ -45,7 +45,17 @@ final class WaveView: MTKView {
     clearColor = MTLClearColorMake(0.042, 0.083, 0.115, 1)
     setAccessibilityElement(true)
     setAccessibilityLabel(overview ? "Song overview" : "Zoomed waveform")
-    setAccessibilityHelp("Click to seek, drag to loop, shift-drag to scrub")
+    setAccessibilityHelp("Use brackets to step by bar, I and O to set loop points, L to toggle looping.")
+    setAccessibilityCustomActions([
+      NSAccessibilityCustomAction(name: "Previous bar") { [weak editor] in
+        editor?.perform(.back)
+        return editor != nil
+      },
+      NSAccessibilityCustomAction(name: "Next bar") { [weak editor] in
+        editor?.perform(.forward)
+        return editor != nil
+      }
+    ])
     guard let device else { return }
     queue = device.makeCommandQueue()
     let shader = """
@@ -358,7 +368,14 @@ struct BarRuler: View {
           s.pinnedWave = nil
         }
       }
+      .accessibilityElement(children: .ignore)
       .accessibilityLabel("Barlines")
+      .accessibilityValue("\(bars.count) visible")
+      .accessibilityAction(named: "Lock nearest visible bar at playhead") {
+        if let bar = bars.min(by: { abs($0.sourceFrame - s.frame) < abs($1.sourceFrame - s.frame) }) {
+          s.lockBar(bar.barNumber, at: s.frame)
+        }
+      }
       .help("Drag a barline to lock it. Zoom in for closely spaced bars.")
     }.frame(height: 24)
   }

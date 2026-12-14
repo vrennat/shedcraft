@@ -269,11 +269,11 @@ private struct Strip: View {
         Spacer()
         Toggle("M", isOn: binding(\.isMuted)).accessibilityLabel("Mute \(title)")
         Toggle("S", isOn: binding(\.isSoloed)).accessibilityLabel("Solo \(title)")
-        if stem.kind == .bass { Toggle("+8va", isOn: binding(\.octaveUpMonitor)) }
+        if stem.kind == .bass { Toggle("+8va", isOn: binding(\.octaveUpMonitor)).accessibilityLabel("Bass up one octave") }
       }.toggleStyle(.button)
       HStack {
         Slider(value: binding(\.gainDB), in: -96...12, step: 0.5).accessibilityLabel(
-          "\(title) gain")
+          "\(title) gain").accessibilityValue(String(format: "%.1f decibels", stem.gainDB))
         Text(String(format: "%+.1f dB", stem.gainDB)).monospacedDigit()
       }
       Toggle("Follow Global Pitch", isOn: binding(\.followsGlobalPitch)).accessibilityLabel(

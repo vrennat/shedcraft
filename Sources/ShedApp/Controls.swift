@@ -71,8 +71,11 @@ struct Deck: View {
         Text("\(Int((s.speed*100).rounded()))%").monospacedDigit().font(.title2.bold()).frame(
           width: 64)
         Slider(value: s.binding(\.speedRatio), in: 0.25...2, step: 0.01).accessibilityLabel("Speed")
-        Button("100%") { s.perform(.normal) }
+          .accessibilityValue("\(Int((s.p.speedRatio*100).rounded())) percent")
+        Button("100%") { s.perform(.normal) }.accessibilityLabel("Reset playback speed")
         Stepper("\(s.p.semitones) st", value: s.binding(\.semitones), in: -12...12)
+          .accessibilityLabel("Pitch in semitones")
+          .accessibilityValue(String(s.p.semitones))
       }
       HStack {
         Text(
@@ -85,7 +88,7 @@ struct Deck: View {
           String(format: "%+.0f ¢", s.p.snap ? -s.p.primarySource.detectedTuningCents : s.p.cents))
         Slider(value: s.binding(\.cents), in: -50...50, step: 1).frame(width: 140).disabled(
           s.p.snap
-        ).accessibilityLabel("Fine pitch")
+        ).accessibilityLabel("Fine pitch").accessibilityValue("\(Int(s.p.cents)) cents")
       }
       VStack(spacing: 2) {
         if !s.p.sections.isEmpty { SectionStrip(s: s) }
@@ -101,6 +104,7 @@ struct Deck: View {
         Spacer()
         Image(systemName: "magnifyingglass").accessibilityHidden(true)
         Slider(value: $s.zoom, in: 1...64).frame(width: 120).accessibilityLabel("Zoom")
+          .accessibilityValue(String(format: "%.1f times", s.zoom))
       }
       VSplitView {
         VStack(spacing: 0) {
