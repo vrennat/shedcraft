@@ -22,7 +22,7 @@ or adding source files regenerate with XcodeGen 2.49 (`xcodegen generate`).
 
 Open a local recording with Command-O. Click either waveform to move the tape
 anchor. Drag to create a loop of at least 50 ms, drag its edges to adjust it, or Shift-drag to scrub.
-Pinch the main waveform or use the zoom slider. Space plays or stops at the
+Space plays or stops at the
 anchor. Shift-Space pauses in place. I and O set loop points, L toggles looping,
 and Backspace restarts with the selected count-in. B taps the tempo and adds
 a beat marker. M adds a bar and Shift-M adds a section. The manual grid defaults
@@ -61,10 +61,21 @@ built-in mic or a USB interface.
 Turn the mic off with the same shortcut. Projects remember your settings
 and always open with the mic off. Shedcraft neither saves nor sends mic audio.
 
+## Timeline
+
+- Drag the numbered ruler down to zoom in and up to zoom out. Drag sideways
+  in the same gesture to pan. Click to seek.
+- Drag the overview box to move the window. Drag either edge to resize it.
+- Scroll horizontally or vertically to pan. Pinch or hold Command or Option
+  while scrolling to zoom around the pointer.
+- Command-Plus and Command-Minus zoom at the playhead, or at the centre if the
+  playhead is offscreen. Z fits A–B and X restores the previous window.
+- F toggles Follow. Panning pauses it until you play again or press F.
+
 ## Beats and chord charts
 
 Set the meter, tap a tempo and place bar one, or choose **Detect Beats** to
-use Beat This! after an optional download. Drag a barline on the numbered
+use Beat This! after an optional download. Shift-drag a barline on the numbered
 ruler above the zoomed waveform to lock it. Locked bars appear in orange.
 Use `[` and `]` to step by bar.
 
@@ -89,21 +100,27 @@ at source timing regardless of practice speed.
 ## Piano roll and note export
 
 Press P to switch to the piano roll or hide it. C switches back to the chart.
-Choose the original or an aligned stem. Blue shows tuned constant-Q energy
-from A0 to C8 at source pitch. The roll shares the waveform’s barlines, zoom,
-seek and loop gestures. Use the VoiceOver Actions menu to step by bar.
+Choose the original or an aligned stem. The roll shares the waveform’s ruler,
+playhead, seek, scrub and loop gestures. It fits the keys to visible notes.
+Drag or scroll on the piano keys to move vertically. Pinch or Command/Option-scroll
+there to zoom vertically. Double-click the keys or choose **Fit keys** to reset.
+VoiceOver reads sounding notes and offers actions to step by bar.
 
-Turn on Loop to transcribe A–B only. Otherwise **Detect notes** uses the
-whole source. Importing a recording downloads the pinned models once
-(about 155 MB; licenses are in the third-party notices). The app verifies each
-archive and runs Core ML locally. The spectrogram works without it. Yellow traces show
-detected notes and pitch movement. VoiceOver reads sounding note names.
-Results stay in memory for that source and range. Export before closing.
+Turn on Loop to transcribe A–B only. Otherwise the whole source is read.
+Importing a recording downloads the pinned models once (about 155 MB; licenses
+are in the third-party notices). The app verifies each archive and runs Core ML
+locally, in the background as the track opens and as stems arrive. The roll
+keeps notes in memory for each source and alignment. Very short and weak notes
+are filtered. The bass stem also filters pitches outside B0–G4 and weaker
+overlapping octaves. **Spectrum** adds faint tuned pitch energy and works
+without the model. Export before closing.
 
 Choose **Export MIDI** or Command-E. Raw MIDI preserves timing at 120 BPM.
 Beat-quantized MIDI snaps to the current grid and follows tempo changes.
 Both start at the selection origin, preserve trailing rests and use source
-note numbers. Pitch curves are visual only. Choose a new destination.
+note numbers. An active loop clips the export to A–B, including notes held
+across the boundaries. Otherwise the file covers the whole recording.
+Choose a new destination.
 
 ## YouTube songs
 

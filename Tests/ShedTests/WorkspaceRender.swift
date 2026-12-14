@@ -4,6 +4,7 @@ import MetalKit
 import ShedCore
 import Testing
 
+@testable import ShedAnalysis
 @testable import ShedApp
 @testable import ShedAudio
 
@@ -91,7 +92,27 @@ private struct SilentTransport: Transport {
   let session = Session(track, url: url, player: SilentTransport())
   session.playing = true
   session.frame = 17 * bar + 21100
-  session.zoom = 6
+  session.refreshRollSources()
+  session.rollVisible = true
+  session.rollStem = .bass
+  session.timeline.fit((15 * bar)..<(25 * bar))
+  session.timeline.resume(session.frame)
+  var notes = [PitchNote]()
+  // Syncopated eighths, held roots and octave jumps around the loop boundaries.
+  let roots = [39, 32, 32, 29, 39, 37, 34, 29, 39, 32]
+  for (index, root) in roots.enumerated() {
+    let rhythm = index.isMultiple(of: 2) ? [0, 3, 4, 6, 7] : [0, 2, 5, 6]
+    let intervals = index.isMultiple(of: 2) ? [0, 7, 12, 7, 5] : [0, 0, 7, 10]
+    for (i, eighth) in rhythm.enumerated() {
+      let start = Int64(15 + index) * bar + Int64(eighth) * bar / 8 + Int64(noise() * 230)
+      let next = i + 1 < rhythm.count ? rhythm[i+1] : 8
+      let end = start + Int64(next - eighth) * bar / 8 - Int64(300 + noise() * 1200)
+      let note = PitchNote(key: root + intervals[i], start: start, end: end,
+        bends: [0, 0, 0, 1, 0, 0, 0], strength: 0.55 + noise() * 0.35)
+      notes.append(note)
+    }
+  }
+  session.rollCache.entries[session.rollInput]?.notes = notes
   session.message =
     "Detected 400 beats. Bar lines now follow the recording (Undo to revert). Chords and 4 sections are in the chart."
   var scope = [Float]()
@@ -180,6 +201,7 @@ private struct SilentTransport: Transport {
     #expect(root.bounds.size == frame.size)
     #expect(workspace.splitView.arrangedSubviews.count == 2)
     #expect(!window.isVisible)
+    try checkTimeSurfaces(root)
     let bitmap = try #require(
       NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width),
@@ -191,5 +213,26 @@ private struct SilentTransport: Transport {
     let suffix = light ? "-light" : ""
     try png.write(to: folder.appendingPathComponent("\(width)x\(height)\(suffix).png"))
     window.contentViewController = nil
+  }
+  session.rollCache.close()
+}
+
+@MainActor private func checkTimeSurfaces(_ root: NSView) throws {
+  var areas = [TimelineInput.Lane: CGRect]()
+  func visit(_ view: NSView) {
+    if let input = view as? TimelineInputView {
+      let rect = input.convert(input.bounds, to: root)
+      areas[input.lane] = rect
+      let middle = CGPoint(x: rect.midX, y: rect.midY)
+      #expect(root.hitTest(root.convert(middle, to: root.superview)) === input)
+    }
+    for child in view.subviews { visit(child) }
+  }
+  visit(root)
+  #expect(areas.count == 4)
+  let wave = try #require(areas[.waveform])
+  for lane in [TimelineInput.Lane.roll, .ruler] {
+    let area = try #require(areas[lane])
+    #expect(area.minX == wave.minX && area.width == wave.width)
   }
 }

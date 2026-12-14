@@ -73,7 +73,23 @@ extension Player: Transport {
   var phase = ""
   var stemMessage = ""
   var fraction = 0.0
-  var p: Project { didSet { chart.update(p, frame: frame) } }
+  // Publish the timeline fields separately. A mixer edit replaces p too.
+  var p: Project {
+    didSet {
+      chart.update(p, frame: frame)
+      if oldValue.anchor != p.anchor { timelineAnchor = p.anchor }
+      if oldValue.sections != p.sections { timelineSections = p.sections }
+      if oldValue.markers != p.markers { timelineMarkers = p.markers }
+      if oldValue.a != p.a || oldValue.b != p.b || oldValue.loop != p.loop {
+        timelineLoop = p.loop ? p.a...p.b : nil
+      }
+      if !rollSources.isEmpty && oldValue.stems != p.stems { refreshRollSources() }
+    }
+  }
+  private(set) var timelineAnchor: Int64
+  private(set) var timelineSections: [SongSection]
+  private(set) var timelineMarkers: [Marker]
+  private(set) var timelineLoop: ClosedRange<Int64>?
   let chart: ChartState
   private var diskState: Project?
   var saved: Project
@@ -83,14 +99,23 @@ extension Player: Transport {
   var tone = false
   var speed: Double
   var count = 0
-  var zoom = 4.0
-  var pinnedWave: WavePage?
+  var timeline: Timeline
+  var trackingTime = false
+  var loopPreview: ClosedRange<Int64>?
+  var barPreview: (bar: BeatAnchor, frame: Int64)?
+  var loopBounds: ClosedRange<Int64>? {
+    loopPreview ?? timelineLoop
+  }
+  func zoomTime(_ factor: Double) {
+    let x = timeline.visible.x(frame, 1)
+    timeline.zoom(by: factor, at: (0...1).contains(x) ? x : 0.5)
+  }
   var chartVisible = false { didSet { if chartVisible { rollVisible = false } } }
   var rollVisible = false { didSet { if rollVisible { chartVisible = false } } }
-  var rollStem: StemKind?
-  var noteInput: RollInput?
-  var noteRange: Range<Int64>?
-  var pitchNotes = [PitchNote]()
+  let rollCache = RollCache()
+  var rollSources = [RollInput]()
+  var rollStem: StemKind? { didSet { rollCache.prioritize(rollInput) } }
+  @ObservationIgnored var pitchCheck: Task<Void, Never>?
   var editingChord: ChordDraft?
   var loopName = ""
   var suspended = false
@@ -100,8 +125,8 @@ extension Player: Transport {
   @ObservationIgnored private var autosave: Task<Void, Never>?
   @ObservationIgnored private var pedals: Pedals?
   @ObservationIgnored private var timer: Timer?
-  var rate: Double { p.primarySource.sampleRate }
-  var length: Int64 { p.primarySource.frameCount }
+  var rate: Double { track.project.primarySource.sampleRate }
+  var length: Int64 { track.project.primarySource.frameCount }
   private(set) var timing: BeatGrid
   var dirty: Bool { recovered || p != saved }
 
@@ -119,6 +144,10 @@ extension Player: Transport {
     {
       project.engine = engine
     }
+    timelineAnchor = project.anchor
+    timelineSections = project.sections
+    timelineMarkers = project.markers
+    timelineLoop = project.loop ? project.a...project.b : nil
     p = project
     chart = ChartState(project, frame: project.anchor)
     chartVisible = !project.chords.isEmpty
@@ -126,6 +155,8 @@ extension Player: Transport {
     // Keep the exact JSON state for conflict checks.
     diskState = track.diskState
     saved = track.diskState ?? project
+    timeline = Timeline(length: project.primarySource.frameCount,
+      rate: project.primarySource.sampleRate, anchor: project.anchor)
     frame = track.project.anchor
     speed = track.project.speedRatio
     if !recovered && url.pathExtension.lowercased() == "shed" { location = url }
@@ -135,6 +166,7 @@ extension Player: Transport {
   convenience init(_ track: Track, url: URL, recovery: RecoverySnapshot) throws {
     let player = try Player(track)
     self.init(track, url: url, player: player, recovery: recovery)
+    prepareRoll()
     do {
       pedals = try Pedals { [weak self] pedal in Task { @MainActor in self?.receive(pedal) } }
     } catch { message = "MIDI unavailable" }
@@ -151,7 +183,12 @@ extension Player: Transport {
       self.mic.signalPresent = pos.signalPresent
       if self.player.renderFailed { self.stemMessage = "Render failed. Try another engine." }
       self.frame = pos.frame
+      if pos.playing && !self.playing { self.timeline.resume(pos.frame) }
       self.playing = pos.playing
+      let page = self.timeline.visible
+      if pos.playing && self.timeline.follows && !self.timeline.paused && !self.trackingTime && (pos.frame < page.start || pos.frame >= page.end) {
+        self.timeline.follow(pos.frame)
+      }
       self.speed = pos.speed
       self.count = pos.count
     }
@@ -169,6 +206,8 @@ extension Player: Transport {
       sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
     }
     job?.cancel()
+    pitchCheck?.cancel()
+    rollCache.close()
     assets.removeAll()
     timer?.invalidate()
     autosave?.cancel()
@@ -325,6 +364,7 @@ extension Player: Transport {
       if k < $0.a || k >= $0.b { $0.loop = false }
     }
     frame = k
+    timeline.reveal(k)
     send(frame: k)
   }
   func select(_ a: Int64, _ b: Int64) {
@@ -337,6 +377,7 @@ extension Player: Transport {
       $0.anchor = a
     }
     frame = a
+    timeline.reveal(a)
     send(frame: a)
   }
   /// Fills in a new recording's tempo. It is recomputed on each open, so it
@@ -399,12 +440,15 @@ extension Player: Transport {
       if playing {
         send(frame: action == .play ? p.anchor : -1, playing: 0)
       } else {
+        timeline.resume(frame)
         send(playing: 1)
       }
       playing.toggle()
     case .microphone:
       if !suspended, let input = player as? any PracticeInput { mic.toggle(input) }
-    case .restart: send(frame: p.loop ? p.a : p.anchor, playing: 1)
+    case .restart:
+      timeline.resume(p.loop ? p.a : p.anchor)
+      send(frame: p.loop ? p.a : p.anchor, playing: 1)
     case .rewind: send(frame: p.anchor)
     case .anchor: edit { $0.anchor = frame }
     case .back, .forward:

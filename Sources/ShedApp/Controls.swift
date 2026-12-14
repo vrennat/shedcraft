@@ -27,8 +27,12 @@ extension Color {
   ]
 
   static func section(_ section: SongSection, in project: Project) -> Color {
+    self.section(section, in: project.sections)
+  }
+
+  static func section(_ section: SongSection, in sections: [SongSection]) -> Color {
     // Reprises share their colour even if the lengths differ.
-    let index = project.sections.firstIndex { $0.label == section.label } ?? 0
+    let index = sections.firstIndex { $0.label == section.label } ?? 0
     return palette[index % palette.count]
   }
 }
@@ -65,8 +69,12 @@ struct Deck: View {
   var body: some View {
     VStack(spacing: 0) {
       TransportBar(s: s)
-      if !s.p.sections.isEmpty { SectionStrip(s: s) }
+      if !s.timelineSections.isEmpty {
+        SectionStrip(s: s, sections: s.timelineSections, song: s.timeline.song, selected: s.timelineLoop)
+      }
       Wave(s: s, overview: true).frame(height: detailed ? 30 : 54)
+        .overlay { TimelineInput(s: s, lane: .overview) }
+        .tip("Song overview", "Drag the box to pan or its edges to resize. Click to seek.")
       LoopBar(s: s)
       GeometryReader { geo in
         tracks(maxWave: min(154, max(88, geo.size.height * 0.18)))
@@ -81,8 +89,15 @@ struct Deck: View {
   private func tracks(maxWave: CGFloat) -> some View {
     VSplitView {
       VStack(spacing: 0) {
-        BarRuler(s: s)
+        HStack(spacing: 0) {
+          if s.rollVisible {
+            Text("Bar").font(.caption.bold()).foregroundStyle(Color.ink).frame(width: PianoRoll.gutter)
+          }
+          BarRuler(s: s)
+        }.background(Color.console)
         Wave(s: s, overview: false)
+          .overlay { TimelineInput(s: s, lane: .waveform) }
+          .padding(.leading, s.rollVisible ? PianoRoll.gutter : 0)
           .frame(
             minHeight: 56, idealHeight: min(maxWave, 110), maxHeight: detailed ? maxWave : .infinity
           )
@@ -91,7 +106,7 @@ struct Deck: View {
         VStack(spacing: 0) {
           ViewBar(s: s)
           if s.chartVisible { ChordChart(s: s) }
-          if s.rollVisible { PianoRoll(s: s).padding(10) }
+          if s.rollVisible { PianoRoll(s: s) }
         }.frame(minHeight: 185, idealHeight: 500, maxHeight: .infinity)
       }
     }
@@ -182,10 +197,7 @@ private struct LoopBar: View {
         }
       }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
       markers
-      Image(systemName: "magnifyingglass").foregroundStyle(Color.ink).accessibilityHidden(true)
-      Slider(value: $s.zoom, in: 1...64).frame(width: 96).accessibilityLabel("Zoom")
-        .accessibilityValue(String(format: "%.1f times", s.zoom))
-        .tip("Zoom", "Pinch to zoom. Shift-drag the waveform to scrub.")
+      TimelineControls(s: s)
     }
     .controlSize(.small).padding(.horizontal, 14).frame(height: 36)
     .background(Color.console)
@@ -302,5 +314,33 @@ struct SpeedTrainer: View {
     if s.p.trainer && !s.p.loop {
       Text("Turn on Loop to start training.").font(.callout).foregroundStyle(.secondary)
     }
+  }
+}
+
+
+private struct TimelineControls: View {
+  let s: Session
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Button("Zoom out", systemImage: "minus.magnifyingglass") { s.zoomTime(0.5) }
+        .tip("Zoom out", "Scroll to pan. Pinch or ⌘/⌥-scroll to zoom at the pointer.", keys: ["⌘−"])
+      Button("Zoom in", systemImage: "plus.magnifyingglass") { s.zoomTime(2) }
+        .tip("Zoom in", "Zoom around the playhead or the centre of the view.", keys: ["⌘+"])
+      Button("Fit A–B", systemImage: "arrow.left.and.right.square") {
+        s.timeline.fit(s.p.a..<s.p.b)
+      }.tip("Fit A–B", "Zoom to the selected loop.", keys: ["Z"])
+      Button("Restore view", systemImage: "arrow.uturn.backward") {
+        s.timeline.restore()
+      }.disabled(s.timeline.previous == nil)
+        .tip("Restore view", "Return to the view before fitting A–B.", keys: ["X"])
+      Toggle(isOn: Binding(
+        get: { s.timeline.follows && !s.timeline.paused },
+        set: { _ in s.timeline.toggleFollow(s.frame) })
+      ) {
+        Label("Follow", systemImage: s.timeline.paused ? "pause.fill" : "arrow.right.to.line")
+      }.toggleStyle(DeckToggle(color: .cycle))
+        .tip("Follow playhead", "Panning pauses follow until playback starts again.", keys: ["F"])
+    }.labelStyle(.iconOnly)
   }
 }

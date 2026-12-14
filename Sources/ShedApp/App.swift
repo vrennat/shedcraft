@@ -121,6 +121,25 @@ final class PracticeWindow: NSWindow {
         if !event.isARepeat { session.rollVisible.toggle() }
         return
       }
+      let key = event.charactersIgnoringModifiers?.lowercased()
+      if mods == .command || mods == [.command, .shift] {
+        if key == "=" || key == "+" { session.zoomTime(2); return }
+        if key == "-" { session.zoomTime(0.5); return }
+      }
+      if mods.isEmpty {
+        switch key {
+        case "z":
+          if !event.isARepeat { session.timeline.fit(session.p.a..<session.p.b) }
+          return
+        case "x":
+          if !event.isARepeat { session.timeline.restore() }
+          return
+        case "f":
+          if !event.isARepeat { session.timeline.toggleFollow(session.frame) }
+          return
+        default: break
+        }
+      }
       let numbers: [UInt16] = [18, 19, 20, 21]
       if let slot = numbers.firstIndex(of: event.keyCode), mods == .command || mods == .option {
         session.perform(mods == .command ? Action.solos[slot] : Action.mutes[slot])
@@ -300,7 +319,7 @@ final class PracticeWindow: NSWindow {
     let noteStart = options.numberOfItems
     options.addItems(withTitles: ["Notes · raw MIDI", "Notes · beat-quantized MIDI"])
     for i in noteStart..<options.numberOfItems {
-      options.item(at: i)?.isEnabled = !session.currentNotes.isEmpty
+      options.item(at: i)?.isEnabled = session.canExportNotes
     }
     options.setAccessibilityLabel("Export format")
     options.selectItem(at: session.p.loop ? 1 : 0)
