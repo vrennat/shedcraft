@@ -141,3 +141,21 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
   the YouTube window can keep the app running.
 - Open: the two modes still use separate silence detectors, and YouTube mode
   has no Bluetooth mono warning.
+
+## Timeline and piano roll · 2026-12-14 · Codex
+
+- Tanner requested a shared time window, readable notes and advance preparation.
+  Codex chose source frames for navigation and full-source detection. Changing
+  A–B clips the MIDI export without restarting transcription. The optional
+  spectrum starts hidden. The original and each aligned stem have separate
+  in-memory results. One note worker and one spectrum worker bound concurrent
+  work independently of the foreground job. Only an explicit download action
+  can open the model license sheet.
+- Codex chose a seven-hop minimum and mean activation of 0.42 to reject short
+  or weak detections. On bass, keep B0–G4 and suppress a weaker upper octave
+  when at least three quarters of it overlaps the lower note. These are
+  heuristics, tested with synthetic detections.
+- Plain ruler drags navigate. Shift-drag retains barline locking. Command-Plus
+  and Command-Minus leave the speed keys free. The overview, ruler, waveform
+  and roll share time coordinates. Static Metal geometry stays resident while
+  playback moves the cursor.

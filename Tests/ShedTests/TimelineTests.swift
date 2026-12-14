@@ -1,0 +1,241 @@
+import AppKit
+import MetalKit
+import ShedCore
+import Testing
+
+@testable import ShedAnalysis
+@testable import ShedApp
+@testable import ShedAudio
+
+@Test func pointerZoomAndDiagonalDrag() {
+  var t = Timeline(length: 1_000_000, rate: 48000, anchor: 400_000)
+  let initial = t.visible
+  for x in [0.0, 0.17, 0.5, 0.91, 1] {
+    t.zoom(by: 2.7, at: x, from: initial)
+    #expect(abs(t.visible.position(x, 1) - initial.position(x, 1)) <= 1)
+  }
+  t.zoom(by: 2, at: 0.2, from: initial, translation: 0.25)
+  #expect(t.visible.span == initial.span / 2)
+  #expect(t.visible.position(0.45, 1) == initial.position(0.2, 1))
+  #expect(t.paused)
+}
+
+@Test func timelineBoundsAndOverviewEdges() {
+  var t = Timeline(length: 100000, rate: 48000, anchor: 0)
+  t.zoom(by: 1e6, at: 0)
+  #expect(t.visible == TimeWindow(start: 0, span: 2400))
+  t.pan(by: .max)
+  #expect(t.visible.end == 100000)
+  t.resize(.left, to: -500)
+  #expect(t.visible == t.song)
+  t.resize(.right, to: 50000)
+  t.resize(.left, to: 70000)
+  #expect(t.visible == TimeWindow(start: 47600, span: 2400))
+  t.resize(.right, to: 1)
+  #expect(t.visible.end == 50000)
+  t.pan(by: .min)
+  #expect(t.visible.start == 0)
+  t.zoom(by: 0.00001, at: 0.9)
+  #expect(t.visible == t.song)
+  var tiny = Timeline(length: 20, rate: 8000, anchor: 19)
+  tiny.zoom(by: 20, at: 1)
+  #expect(tiny.visible == tiny.song)
+}
+
+@Test func fitRestoreAndFollow() {
+  var t = Timeline(length: 200000, rate: 48000, anchor: 0)
+  let original = t.visible
+  t.fit(80000..<95000)
+  #expect(t.visible == TimeWindow(start: 80000, span: 15000))
+  t.fit(80000..<95000)
+  t.pan(by: 1200)
+  t.restore()
+  #expect(t.visible == original && t.previous == nil)
+  t.pan(by: 20000)
+  t.follow(150000)
+  #expect(t.visible.start == 20000)
+  t.resume(150000)
+  #expect(t.visible.start <= 150000 && t.visible.end > 150000)
+  t.toggleFollow(0)
+  t.resume(0)
+  #expect(t.visible.start > 0 && !t.follows)
+  t.fit(-1000..<100)
+  #expect(t.visible == TimeWindow(start: 0, span: 2400))
+  t.fit(199980..<250000)
+  #expect(t.visible.end == 200000)
+}
+
+private struct TestTransport: Transport {
+  var renderFailed: Bool { false }
+  func poll() -> Position? { nil }
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
+    true
+  }
+}
+
+@MainActor private func makeSession(_ dir: URL, seconds: Double = 2) async throws -> Session {
+  let file = dir.appendingPathComponent("fixture.wav")
+  try fixture(seconds).write(file)
+  return Session(
+    try await Track.open(file), url: file, player: TestTransport(),
+    recovery: RecoverySnapshot(in: dir))
+}
+
+@Test @MainActor func timelineGesturesAndKeys() async throws {
+  _ = NSApplication.shared
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  let window = PracticeWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 800, height: 200),
+    styleMask: .titled, backing: .buffered, defer: false)
+  window.session = s
+  window.isReleasedWhenClosed = false
+  defer {
+    window.close()
+    s.close()
+  }
+  func drag(
+    _ lane: TimelineInput.Lane, _ from: CGFloat, _ to: CGFloat, dy: CGFloat = 0,
+    modifiers: NSEvent.ModifierFlags = []
+  ) throws {
+    let view = TimelineInputView(s, lane)
+    window.contentView = view
+    func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws -> NSEvent {
+      try #require(
+        NSEvent.mouseEvent(
+          with: type, location: NSPoint(x: x, y: y),
+          modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    }
+    view.mouseDown(with: try event(.leftMouseDown, from, 150))
+    if from != to || dy != 0 {
+      view.mouseDragged(with: try event(.leftMouseDragged, to, 150 + dy))
+    }
+    view.mouseUp(with: try event(.leftMouseUp, to, 150 + dy))
+    #expect(!s.trackingTime && s.loopPreview == nil)
+  }
+  func key(_ key: String, _ code: UInt16, _ mods: NSEvent.ModifierFlags = []) throws {
+    let event = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: mods,
+        timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: key,
+        charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+    window.sendEvent(event)
+  }
+  try drag(.overview, 100, 200)
+  #expect(s.timeline.visible.start == 12000)
+  try drag(.overview, 300, 400)
+  #expect(s.timeline.visible.end == 48000)
+  try drag(.ruler, 400, 500, dy: -100)
+  let page = s.timeline.visible
+  #expect(page.span == 18000 && page.position(500, 800) == 30000)
+  try drag(.waveform, 100, 600)
+  #expect(s.p.loop && s.p.a == page.position(100, 800))
+  try drag(.roll, 600, 700)
+  #expect(s.p.b == page.position(700, 800))
+  try drag(.roll, 200, 300, modifiers: .shift)
+  #expect(s.frame == page.position(300, 800))
+  try drag(.waveform, 350, 350)
+  #expect(s.frame == page.position(350, 800))
+  try key("z", 6)
+  #expect(s.timeline.visible.start == s.p.a && s.timeline.visible.end == s.p.b)
+  try key("x", 7)
+  #expect(s.timeline.visible == page)
+  try key("=", 24, .command)
+  #expect(s.timeline.visible.span == page.span / 2 && s.p.speedRatio == 1)
+  try key("-", 27, .command)
+  #expect(s.timeline.visible.span == page.span)
+  try key("-", 27)
+  #expect(s.p.speedRatio == 0.95)
+  #expect(!window.isVisible)
+}
+
+@Test @MainActor func metalBufferReuse() async throws {
+  _ = NSApplication.shared
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  defer { s.close() }
+  let device = try #require(MTLCreateSystemDefaultDevice())
+  let desc = MTLTextureDescriptor.texture2DDescriptor(
+    pixelFormat: .bgra8Unorm,
+    width: 800, height: 100, mipmapped: false)
+  desc.usage = .renderTarget
+  let pass = MTLRenderPassDescriptor()
+  pass.colorAttachments[0].texture = device.makeTexture(descriptor: desc)
+  let command = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+  let encoder = try #require(command.makeRenderCommandEncoder(descriptor: pass))
+  for overview in [true, false] {
+    let wave = WaveView(frame: NSRect(x: 0, y: 0, width: 800, height: 100), device: device)
+    wave.configure(s, overview: overview)
+    func draw(_ frame: Int64, width: CGFloat = 800) throws -> MTLBuffer {
+      let geometry = WaveGeometry(
+        visible: s.timeline.visible, loop: s.loopBounds,
+        anchor: s.timelineAnchor, markers: s.timelineMarkers, grid: overview ? nil : s.timing)
+      wave.update(geometry, playhead: frame)
+      wave.encode(encoder, size: CGSize(width: width, height: 100))
+      return try #require(wave.backgroundBuffer)
+    }
+    let first = try draw(0)
+    s.p.changeBand(1) { $0.gain += 1 }
+    for frame in 1...60 { #expect(try draw(Int64(frame * 100)) === first) }
+    s.p.markers.append(Marker(.beat, "beat", 42))
+    let marked = try draw(6100)
+    #expect(marked !== first)
+    let resized = try draw(6200, width: 750)
+    #expect(resized !== marked)
+    s.timeline.pan(by: 800)
+    #expect(try draw(6300, width: 750) !== resized)
+  }
+  encoder.endEncoding()
+  let completed: Bool = await withCheckedContinuation { continuation in
+    command.addCompletedHandler { result in
+      continuation.resume(returning: result.status == .completed)
+    }
+    command.commit()
+  }
+  #expect(completed)
+}
+
+@Test @MainActor func backgroundRollSources() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir, seconds: 0.2)
+  defer { s.close() }
+  s.prepareRoll()
+  await s.pitchCheck?.value
+  #expect(!s.rollVisible && s.job == nil && s.rollCache.missingModel)
+  s.rollCache.use { _, input in
+    dispatchPrecondition(condition: .notOnQueue(.main))
+    return [
+      PitchNote(
+        key: input.kind == .bass ? 33 : 69, start: input.offset,
+        end: input.offset + 4800, bends: [], strength: 0.8)
+    ]
+  }
+  func ready() async throws -> RollData {
+    let data = try #require(s.rollCache.entries[s.rollInput])
+    await s.rollCache.notesTask?.value
+    await s.rollCache.imageTask?.value
+    try #require(data.notes != nil && data.spectrum != nil)
+    return data
+  }
+  let original = try await ready()
+  #expect(s.currentNotes.first?.key == 69)
+  let bass = try StemAsset(s.track.pcm, kind: .bass, generator: "test", source: s.p.primarySource)
+  s.assets[bass.track.id] = bass
+  s.p.stems.append(bass.track)
+  s.rollStem = .bass
+  let before = try await ready()
+  #expect(s.currentNotes.first?.key == 33)
+  s.p.stems[0].alignmentOffsetFrames = 120
+  let aligned = try await ready()
+  #expect(aligned !== before && s.currentNotes.first?.start == 120)
+  s.p.stems[0].gainDB = -3
+  s.rollVisible = true
+  s.p.loop = true
+  #expect(s.rollCache.entries[s.rollInput] === aligned && s.job == nil)
+  s.rollStem = nil
+  #expect(s.rollCache.entries[s.rollInput] === original)
+}

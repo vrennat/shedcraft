@@ -57,7 +57,7 @@ extension Session {
     let next = try result.applying(to: p)
     edit { $0 = next }
     // The chart is where chords appear, so show it.
-    chartVisible = true
+    if !rollVisible { chartVisible = true }
     let found =
       next.sections.count > 1
       ? "Chords and \(next.sections.count) sections are in the chart."
@@ -77,9 +77,6 @@ extension Session {
     do {
       let manager = try ModelDownloadManager(registry: url, id: id)
       let initial = p
-      let input = rollInput
-      let range = rollRange
-      let pcm = rollPCM
       run("Checking model") { session in
         let data = await Task.detached(priority: .utility) { try? manager.installed() }.value
         try Task.checkCancellation()
@@ -109,18 +106,7 @@ extension Session {
         session.fraction = 0
         switch id {
         case .pitch:
-          session.phase = "Detecting notes"
-          let notes = try await BasicPitch.notes(pcm.delayed(by: input.offset), range: range,
-            model: manager.model, archive: archive, progress: session.report("Detecting notes"))
-          try Task.checkCancellation()
-          guard !session.suspended, session.rollInput == input, session.rollRange == range else {
-            session.message = "Source or loop changed. Run note detection again."
-            return
-          }
-          session.noteInput = input
-          session.noteRange = range
-          session.pitchNotes = notes
-          session.message = notes.isEmpty ? "No notes detected." : "Detected \(notes.count) notes."
+          session.rollCache.use(manager.model, archive)
         case .demucs:
           try await session.splitStems(manager.model, archive)
         case .beats:
@@ -153,7 +139,7 @@ extension Session {
   }
 
   /// A model already on this Mac. Never downloads or asks.
-  private func downloaded(_ id: ModelID) async throws -> (model: Model, archive: Data)? {
+  func downloaded(_ id: ModelID) async throws -> (model: Model, archive: Data)? {
     guard let url = Bundle.main.url(forResource: "registry", withExtension: "json") else {
       return nil
     }
