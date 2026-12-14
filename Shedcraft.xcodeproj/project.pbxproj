@@ -27,6 +27,7 @@
 		407B7D38887284980E7ABDD0 /* PCM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F879FD66053F60CB5D0A169 /* PCM.swift */; };
 		4979BC2222A10831B9BB5518 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F9003126F19F2DEF4F09C3FB /* Assets.xcassets */; };
 		4B75DE8950B5F6D65266509C /* EQBand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93D63A76A39B3AB281195096 /* EQBand.swift */; };
+		4E8CFCDEB0A0234F397DD79C /* LiveTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C99480914837521F3EDB42 /* LiveTimer.swift */; };
 		50C61E0C06BEAA8F050152B7 /* BeatThis.swift in Sources */ = {isa = PBXBuildFile; fileRef = E410C382BEBE962DAC72AD62 /* BeatThis.swift */; };
 		545EEC7E0181557EE22D2606 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6B643075358E70531B73E387 /* AudioToolbox.framework */; };
 		55FE69B107E675564F2E2990 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 503E40FA23261A06F722F4EF /* Models.swift */; };
@@ -243,6 +244,7 @@
 		F06AED759DAE0F952EA503EB /* registry.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = registry.json; sourceTree = "<group>"; };
 		F1D4F39439D46ADD7907EC0C /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
+		F3C99480914837521F3EDB42 /* LiveTimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTimer.swift; sourceTree = "<group>"; };
 		F4548418BE53EC2FA2EA051C /* Output.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Output.cpp; sourceTree = "<group>"; };
 		F7C668E97D7FD5BB48BA4528 /* BeatGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeatGrid.swift; sourceTree = "<group>"; };
 		F8DAE04AB2B0A584F7ED5DA2 /* NoteMIDI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteMIDI.swift; sourceTree = "<group>"; };
@@ -393,6 +395,7 @@
 				2D068FF28AF14D7786FFB360 /* ChordChart.swift */,
 				73D412D6EADF5A50B07D2994 /* Controls.swift */,
 				39672EDCD435E35ADBD88AC5 /* Equalizer.swift */,
+				F3C99480914837521F3EDB42 /* LiveTimer.swift */,
 				EA28F5E7D966D447C2939B18 /* Meters.swift */,
 				961FA628F67CB2331E3C593E /* Mixer.swift */,
 				79027723D7F4BDF7473026A1 /* PianoRoll.swift */,
@@ -678,6 +681,7 @@
 				33F2A923C65F5684FE21BCA9 /* ChordChart.swift in Sources */,
 				88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */,
 				D2FA919614FB48A9AFFC823C /* Equalizer.swift in Sources */,
+				4E8CFCDEB0A0234F397DD79C /* LiveTimer.swift in Sources */,
 				2C77B5E9F17AA423C56A8261 /* Meters.swift in Sources */,
 				12AD560D6D99A3BA216670AC /* Mixer.swift in Sources */,
 				E46FEFDC0FFDDCDD2D50078D /* PianoRoll.swift in Sources */,

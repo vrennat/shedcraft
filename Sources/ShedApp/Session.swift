@@ -136,24 +136,22 @@ extension Player: Transport {
     do {
       pedals = try Pedals { [weak self] pedal in Task { @MainActor in self?.receive(pedal) } }
     } catch { message = "MIDI unavailable" }
-    timer = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated {
-        guard let self else { return }
-        self.mic.checkInput()
-        // Meters redraw at half the transport rate.
-        self.ticks += 1
-        if self.ticks % 2 == 0, let levels = self.player.levels() {
-          self.meters.update(levels, rate: self.rate, elapsed: 1 / 30)
-        }
-        guard let pos = self.player.poll() else { return }
-        self.mic.armed = pos.armed
-        self.mic.signalPresent = pos.signalPresent
-        if self.player.renderFailed { self.stemMessage = "Render failed. Try another engine." }
-        self.frame = pos.frame
-        self.playing = pos.playing
-        self.speed = pos.speed
-        self.count = pos.count
+    timer = liveTimer(every: 1 / 60) { [weak self] in
+      guard let self else { return }
+      self.mic.checkInput()
+      // Meters redraw at half the transport rate.
+      self.ticks += 1
+      if self.ticks % 2 == 0, let levels = self.player.levels() {
+        self.meters.update(levels, rate: self.rate, elapsed: 1 / 30)
       }
+      guard let pos = self.player.poll() else { return }
+      self.mic.armed = pos.armed
+      self.mic.signalPresent = pos.signalPresent
+      if self.player.renderFailed { self.stemMessage = "Render failed. Try another engine." }
+      self.frame = pos.frame
+      self.playing = pos.playing
+      self.speed = pos.speed
+      self.count = pos.count
     }
   }
   func close() {
