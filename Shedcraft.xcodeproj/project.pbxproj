@@ -82,6 +82,7 @@
 		E1D5B4B36FEC6DA609FC6FA0 /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ED773DA7C84BA879C8E340F /* Track.swift */; };
 		E46FEFDC0FFDDCDD2D50078D /* PianoRoll.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79027723D7F4BDF7473026A1 /* PianoRoll.swift */; };
 		E4C621BD14A71E8C1E22BA63 /* Stretch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 87F03984B22DE30FA14A50F8 /* Stretch.cpp */; };
+		E57B9EC70109980179A1EF5D /* SectionNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9871DA380362DFFAC5F70B66 /* SectionNames.swift */; };
 		E5D048011829284C1F337534 /* Chroma.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 89013094D8F435051264AE33 /* Chroma.cpp */; };
 		E612278A3CCEE3248A4B3516 /* Window.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D1CD559FE8ACE21BB4A4A66C /* Window.cpp */; };
 		E898573887E3B552B929BCCF /* Chart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D7061A568A7C24E0A243217 /* Chart.swift */; };
@@ -224,6 +225,7 @@
 		93D63A76A39B3AB281195096 /* EQBand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EQBand.swift; sourceTree = "<group>"; };
 		961FA628F67CB2331E3C593E /* Mixer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mixer.swift; sourceTree = "<group>"; };
 		97F58191BD1EE145DE255FC8 /* Sections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sections.swift; sourceTree = "<group>"; };
+		9871DA380362DFFAC5F70B66 /* SectionNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionNames.swift; sourceTree = "<group>"; };
 		A02597C647A956CB8C13FD56 /* libShedDSP.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedDSP.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		A306FC3128DE829B48AA1AFC /* Graph.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Graph.cpp; sourceTree = "<group>"; };
 		AC2BD9C6FAAE4F2C1B84B909 /* Stretcher.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Stretcher.cpp; sourceTree = "<group>"; };
@@ -303,6 +305,7 @@
 				BB5A980360C108B409C7B9AB /* Harmony.swift */,
 				503E40FA23261A06F722F4EF /* Models.swift */,
 				F8DAE04AB2B0A584F7ED5DA2 /* NoteMIDI.swift */,
+				9871DA380362DFFAC5F70B66 /* SectionNames.swift */,
 				97F58191BD1EE145DE255FC8 /* Sections.swift */,
 				EC68DC3D7D7BB2D8951C12F4 /* Separation.swift */,
 				4BA8369FD77F52999209B2AD /* Spectrum.swift */,
@@ -672,6 +675,7 @@
 				5F7CCCB90E98F3C75DD20487 /* Harmony.swift in Sources */,
 				55FE69B107E675564F2E2990 /* Models.swift in Sources */,
 				AB96667441BF98E8F4962EC2 /* NoteMIDI.swift in Sources */,
+				E57B9EC70109980179A1EF5D /* SectionNames.swift in Sources */,
 				1207D0A26537CB7B1E231C69 /* Sections.swift in Sources */,
 				9B370EA121548B824BB3BEF3 /* Separation.swift in Sources */,
 				5EBF58D1B654A307A3145B9F /* Spectrum.swift in Sources */,

@@ -109,7 +109,7 @@ struct HarmonyTests {
     p.bpm = 240
     let actor = AnalysisActor()
     let chart = try await actor.analyze(pcm, project: p) { _ in }
-    #expect(chart.sections.map(\.label) == ["A", "B", "A", "C"])
+    #expect(chart.sections.map(\.label) == ["Chorus", "Part B", "Chorus", "Outro"])
     #expect(chart.sections.map(\.startFrame) == [0, 64000, 128000, 192000])
     #expect(chart.sections.map(\.endFrame) == [64000, 128000, 192000, 256000])
     try chart.applying(to: p).validate()
@@ -369,7 +369,7 @@ extension HarmonyTests {
       starts, downbeats: bars, generator: "test", source: p.primarySource)
     let result = try await AnalysisActor().analyze(pcm, project: p) { _ in }
     #expect(result.sections.map(\.startFrame) == [0, starts[12], starts[24]])
-    #expect(result.sections.map(\.label) == ["A", "B", "A"])
+    #expect(result.sections.map(\.label) == ["Chorus", "Bridge", "Chorus"])
     #expect(
       result.sections.map(\.endFrame) == [starts[12], starts[24], p.primarySource.frameCount])
   }
