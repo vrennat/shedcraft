@@ -92,6 +92,7 @@ private final class DeviceProbe: PracticeInput {
   bass.isMuted = true
   bass.alignmentOffsetFrames = 42
   p.stems = [bass]
+  p.originalMix = false
   var automatic = p
   automatic.practice = nil
   #expect(automatic.settings().targetStem == 2)

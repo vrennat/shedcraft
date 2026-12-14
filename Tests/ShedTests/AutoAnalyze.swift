@@ -23,3 +23,27 @@ import Testing
   #expect(session.message.contains("beat and stem"))
   #expect(!session.dirty)
 }
+
+/// Stems are made in the background, so the recording keeps playing until one is used.
+@Test @MainActor func stemControlsSwitchAwayFromTheOriginalMix() async throws {
+  let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "test.wav")
+  try fixture(1).write(file)
+  let track = try await Track.open(file)
+  let session = Session(
+    track, url: file, player: try Player(track),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  defer { session.close() }
+  let hash = session.p.primarySource.sha256
+  let bass = StemTrack(kind: .bass, generator: "test", source: hash, hash: hash)
+  var project = session.p
+  project.stems = [bass]
+  session.p = project
+  #expect(session.p.originalMix)
+  session.change(.bass) { $0.alignmentOffsetFrames = 42 }
+  #expect(session.p.originalMix)
+  session.change(.bass) { $0.isMuted = true }
+  #expect(!session.p.originalMix)
+}

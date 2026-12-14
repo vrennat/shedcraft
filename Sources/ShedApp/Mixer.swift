@@ -32,7 +32,12 @@ extension Session {
   func change(_ kind: StemKind, _ body: (inout StemTrack) -> Void) {
     edit { project in
       guard let index = project.stems.firstIndex(where: { $0.kind == kind }) else { return }
+      let old = project.stems[index]
       body(&project.stems[index])
+      // Using a stem control means wanting to hear it. Re-timing a stem doesn't.
+      var new = project.stems[index]
+      new.alignmentOffsetFrames = old.alignmentOffsetFrames
+      if new != old { project.originalMix = false }
     }
   }
 
@@ -232,7 +237,6 @@ extension Session {
     guard !suspended else { return }
     for asset in additions { assets[asset.track.id] = asset }
     edit { project in
-      project.originalMix = false
       for asset in additions {
         var next = asset.track
         if let old = project.stems.first(where: { $0.kind == next.kind }) {
@@ -347,7 +351,7 @@ struct Mixer: View {
       }.pickerStyle(.segmented).labelsHidden()
     }
     ForEach(s.p.stems) { stem in
-      Strip(s: s, stem: stem).disabled(s.assets[stem.id] == nil || s.p.originalMix)
+      Strip(s: s, stem: stem).disabled(s.assets[stem.id] == nil).opacity(s.p.originalMix ? 0.6 : 1)
     }
   }
   @ViewBuilder private var imports: some View {

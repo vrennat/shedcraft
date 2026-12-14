@@ -110,7 +110,8 @@ public struct Project: Codable, Equatable, Sendable {
     if muted.count == 1 { config.target = muted[0].kind }
     return config
   }
-  public var originalMix = false
+  /// The recording itself plays until a stem control is used.
+  public var originalMix = true
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var bands = EQBand.defaults
