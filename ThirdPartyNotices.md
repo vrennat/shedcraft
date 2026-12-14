@@ -57,3 +57,36 @@ published by the W3C Music Notation Community Group under the
 [W3C Community Final Specification Agreement](https://www.w3.org/community/about/agreements/final/).
 Original notices remain in the schemas. Shedcraft uses relative imports for
 offline validation and normalizes line endings and trailing whitespace.
+
+## Note transcription and online playback
+
+Shedcraft uses the window and output conventions of Spotify’s
+[Basic Pitch 0.4.0](https://pypi.org/project/basic-pitch/0.4.0/), Apache-2.0.
+The Apache license accompanies the app in LICENSE. Shedcraft implements
+its own Swift note decoder. The optional download supplies the ICASSP 2022
+Core ML package. No Python runtime or Python package is installed.
+
+YouTube playback uses the [YouTube IFrame Player API](https://developers.google.com/youtube/iframe_api_reference)
+through Apple's WebKit. The external yt-dlp project is linked for reference only.
+
+## Optional model downloads
+
+No model files are bundled. The following entries come from Models/registry.json.
+
+### [HTDemucs v4 · 4 stems](https://github.com/adefossez/demucs)
+
+Code license MIT. The conversion is labeled MIT. Upstream weight rights are unclear. Training includes MUSDB18-HQ with research and noncommercial restrictions. Download only for personal research if permitted. No audio is uploaded.
+
+[Archive](https://huggingface.co/mlboydaisuke/coreml-zoo/resolve/0ec3e8810048ca0c5f86ef598942634306a9e2f3/demucs/HTDemucs_SourceSeparation_F32.mlpackage.zip) · SHA-256 `0fbb941e15a5b2fa425d14fe630ed4c14b6dee72780c1f5b2b05f58803bce5f7`
+
+### [Beat This! · beats and downbeats](https://github.com/CPJKU/beat_this)
+
+Code license MIT. Beat This! final0 weights and the third-party Core ML conversion by jessengatai are MIT licensed. Some training recordings are copyrighted or have limited Creative Commons licenses. Assess whether this affects your use. No audio is uploaded.
+
+[Archive](https://huggingface.co/jessengatai/supracut-beat-this/resolve/33fe1a5a3edb44f6063d71e549d8ea774a41eaa1/BeatThis.mlmodelc.zip) · SHA-256 `0464b7497165e82cf68e94bfd3aecf989cb88be3c6ba0ca4ae3f3657cafcd4b5`
+
+### [Basic Pitch · note contours](https://github.com/spotify/basic-pitch)
+
+Code license Apache-2.0. Spotify Basic Pitch weights are Apache-2.0. Training includes datasets with noncommercial terms. Only the Core ML package is unpacked. No Python code runs and no audio is uploaded.
+
+[Archive](https://files.pythonhosted.org/packages/99/0e/3a36d22562daeb0ae3c78ac78da3f8dba96543c5576ed57d4acb8ddbab5b/basic_pitch-0.4.0-py2.py3-none-any.whl) · SHA-256 `738adb503aae7fdfc7d1e1511aa0ce35052315f260a19531ef4c356708425db0`

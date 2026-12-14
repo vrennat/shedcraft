@@ -1,3 +1,4 @@
+import ShedAnalysis
 import AppKit
 import Observation
 import ShedAudio
@@ -74,7 +75,12 @@ extension Player: Transport {}
   var count = 0
   var zoom = 4.0
   var pinnedWave: WavePage?
-  var chartVisible = false
+  var chartVisible = false { didSet { if chartVisible { rollVisible = false } } }
+  var rollVisible = false { didSet { if rollVisible { chartVisible = false } } }
+  var rollStem: StemKind?
+  var noteInput: RollInput?
+  var noteRange: Range<Int64>?
+  var pitchNotes = [PitchNote]()
   var editingChord: ChordDraft?
   var loopName = ""
   var suspended = false

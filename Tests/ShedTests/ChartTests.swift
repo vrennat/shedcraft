@@ -345,3 +345,48 @@ private final class ChartPlayer: Transport {
   s.undo.undo()
   #expect(s.p == project)
 }
+
+@Test @MainActor func rollKeyboardAndVoiceOver() async throws {
+  _ = NSApplication.shared
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appendingPathComponent("input.wav")
+  try fixture().write(file)
+  let session = Session(
+    try await Track.open(file), url: file, player: ChartPlayer(),
+    recovery: RecoverySnapshot(in: dir))
+  let window = PracticeWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 720, height: 250),
+    styleMask: .titled, backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.session = session
+  defer {
+    window.close()
+    session.close()
+  }
+  func key(_ letter: String, repeatKey: Bool = false) throws {
+    let event = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: letter,
+        charactersIgnoringModifiers: letter, isARepeat: repeatKey, keyCode: letter == "p" ? 35 : 8))
+    window.sendEvent(event)
+  }
+  try key("p")
+  try key("p", repeatKey: true)
+  #expect(session.rollVisible && !session.chartVisible)
+  try key("c")
+  #expect(!session.rollVisible && session.chartVisible)
+  let field = NSTextView(frame: window.frame)
+  window.contentView = field
+  try #require(window.makeFirstResponder(field))
+  try key("p")
+  #expect(!session.rollVisible)
+  let view = WaveView(frame: window.frame, device: nil)
+  view.configure(session, overview: false)
+  view.roll = true
+  view.update(frame: 0, project: session.p, zoom: 1)
+  #expect(view.accessibilityLabel() == "Piano roll, A0 to C8")
+  #expect(view.accessibilityCustomActions()?.count == 2)
+  #expect(view.accessibilityValue() as? String == "0 notes. ")
+}

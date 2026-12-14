@@ -23,7 +23,8 @@ struct Rack: View {
           HStack {
             Text(["80", "250", "1k", "4k", "12k"][i]).frame(width: 32, alignment: .leading)
             Slider(value: s.binding(\.eq[i]), in: -15...15, step: 1).accessibilityLabel(
-              "EQ band \(i+1)")
+              ["80 hertz", "250 hertz", "1 kilohertz", "4 kilohertz", "12 kilohertz"][i])
+              .accessibilityValue("\(Int(s.p.eq[i])) decibels")
             Text(String(format: "%+.0f", s.p.eq[i])).monospacedDigit().frame(width: 28)
           }
         }
@@ -55,7 +56,7 @@ struct Deck: View {
   }
   var beat: BeatAnchor? { s.timing.index(at: s.frame).map { s.timing.beats[$0] } }
   var body: some View {
-    VStack(alignment: .leading, spacing: s.chartVisible ? 8 : 14) {
+    VStack(alignment: .leading, spacing: (s.chartVisible || s.rollVisible) ? 8 : 14) {
       HStack(spacing: 14) {
         Button {
           s.perform(.play)
@@ -72,8 +73,11 @@ struct Deck: View {
         Text("\(Int((s.speed*100).rounded()))%").monospacedDigit().font(.title2.bold()).frame(
           width: 64)
         Slider(value: s.binding(\.speedRatio), in: 0.25...2, step: 0.01).accessibilityLabel("Speed")
-        Button("100%") { s.perform(.normal) }
+          .accessibilityValue("\(Int((s.p.speedRatio*100).rounded())) percent")
+        Button("100%") { s.perform(.normal) }.accessibilityLabel("Reset playback speed")
         Stepper("\(s.p.semitones) st", value: s.binding(\.semitones), in: -12...12)
+          .accessibilityLabel("Pitch in semitones")
+          .accessibilityValue(String(s.p.semitones))
       }
       HStack {
         Text(
@@ -86,11 +90,11 @@ struct Deck: View {
           String(format: "%+.0f ¢", s.p.snap ? -s.p.primarySource.detectedTuningCents : s.p.cents))
         Slider(value: s.binding(\.cents), in: -50...50, step: 1).frame(width: 140).disabled(
           s.p.snap
-        ).accessibilityLabel("Fine pitch")
+        ).accessibilityLabel("Fine pitch").accessibilityValue("\(Int(s.p.cents)) cents")
       }
       VStack(spacing: 2) {
         if !s.p.sections.isEmpty { SectionStrip(s: s) }
-        Wave(s: s, overview: true).frame(height: s.chartVisible ? 34 : 58)
+        Wave(s: s, overview: true).frame(height: (s.chartVisible || s.rollVisible) ? 34 : 58)
       }.clipShape(.rect(cornerRadius: 7))
       HStack {
         Toggle("Loop", isOn: s.binding(\.loop)).toggleStyle(.button)
@@ -101,8 +105,9 @@ struct Deck: View {
           .monospacedDigit()
         Spacer()
         MicToggle(s: s)
-        Image(systemName: "magnifyingglass")
+        Image(systemName: "magnifyingglass").accessibilityHidden(true)
         Slider(value: $s.zoom, in: 1...64).frame(width: 120).accessibilityLabel("Zoom")
+          .accessibilityValue(String(format: "%.1f times", s.zoom))
       }
       MicNotice(mic: s.mic)
       VSplitView {
@@ -110,11 +115,13 @@ struct Deck: View {
           BarRuler(s: s)
           Wave(s: s, overview: false).frame(minHeight: 60)
         }.clipShape(.rect(cornerRadius: 7))
+        if s.rollVisible { PianoRoll(s: s).frame(minHeight: 160, idealHeight: 250) }
         if s.chartVisible { ChordChart(s: s).frame(minHeight: 132, idealHeight: 220) }
       }
       HStack {
         Toggle("Chart", isOn: $s.chartVisible).toggleStyle(.button).help("Show or hide chart (C)")
-        Text("Drag a loop · Shift-drag to scrub").foregroundStyle(.secondary)
+        Toggle("Piano roll", isOn: $s.rollVisible).toggleStyle(.button).help("Show or hide piano roll (P)")
+        Text("Shift-drag to scrub").foregroundStyle(.secondary)
         Spacer()
         ForEach([Action.section, .bar, .beat], id: \.self) { a in
           Button("+ " + a.rawValue) { s.perform(a) }

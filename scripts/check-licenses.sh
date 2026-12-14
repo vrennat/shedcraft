@@ -45,3 +45,5 @@ fi
 find Sources/ShedDSP/vendor Resources/Brand/web/fonts Tests/Fixtures/musicxml -type f | LC_ALL=C sort | xargs shasum -a 256 > "$fixture/current"
 diff -u scripts/vendor.sha256 "$fixture/current"
 echo 'Source scan and pinned vendor inventory passed'
+scripts/check-weights.sh
+scripts/generate-notices.sh | diff -u ThirdPartyNotices.md -

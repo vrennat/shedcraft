@@ -150,6 +150,8 @@ private struct ChartBody: View {
             RoundedRectangle(cornerRadius: 5)
               .stroke(active ? Color.accentColor : .clear, lineWidth: 2)
           )
+          .accessibilityLabel("Edit chord \(s.p.chordLabel(chord))")
+          .accessibilityValue(active ? "At playhead" : "")
           .help("Edit concert chord · Return to save · Esc to cancel")
       }
     } else {
@@ -203,6 +205,7 @@ private struct SymbolField: View {
         if s.editingChord?.position == target { s.editingChord?.text = text }
       })
     TextField("Concert", text: draft)
+      .accessibilityLabel("Concert chord symbol")
       .focused($focused)
       .onAppear { focused = true }
       .onSubmit {
@@ -241,6 +244,7 @@ private struct SectionHeading: View {
           original = renaming ? section : nil
           if !renaming { draft = section.label }
         }
+        .accessibilityLabel("Section name")
         .help("Rename section · Return to save")
       ScrollView(.horizontal) {
         Text(s.p.romanProgression(in: section).joined(separator: " – "))
