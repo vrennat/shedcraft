@@ -14,7 +14,7 @@ if [[ -n "$profile" && -z "$identity" ]]; then
     echo "Notarization requires SHED_DEVELOPER_ID" >&2
     exit 2
 fi
-if [[ -e "$image" ]]; then
+if [[ -e "$image" || -L "$image" ]]; then
     echo "Move the previous $image before packaging" >&2
     exit 2
 fi
@@ -28,11 +28,22 @@ sed '/^\*\//q' Sources/ShedDSP/vendor/bungee/pffft/pffft.c > "$app/Contents/Reso
 for library in stretch signalsmith-linear; do
     cp "Sources/ShedDSP/vendor/$library/LICENSE.txt" "$app/Contents/Resources/$library-LICENSE.txt"
 done
+scripts/check-weights.sh "$app/Contents/Resources"
+sign=(--force --options runtime --entitlements scripts/audio.entitlements)
 if [[ -n "$identity" ]]; then
-    codesign --timestamp --options runtime --sign "$identity" --force "$app"
-    codesign --verify --strict "$app"
+    codesign "${sign[@]}" --timestamp --sign "$identity" "$app"
 else
-    echo "Local unsigned build only"
+    echo "Local ad-hoc build only"
+    codesign "${sign[@]}" --timestamp=none --sign - "$app"
+fi
+codesign --verify --strict "$app"
+if [[ -n "$profile" ]]; then
+    ditto -c -k --keepParent "$app" "$stage/app.zip"
+    xcrun notarytool submit "$stage/app.zip" --keychain-profile "$profile" --wait
+    rm "$stage/app.zip"
+    xcrun stapler staple "$app"
+    xcrun stapler validate "$app"
+    spctl --assess --type execute --verbose "$app"
 fi
 ln -s /Applications "$stage/Applications"
 hdiutil create -volname Shedcraft -srcfolder "$stage" -format UDZO "$image"
@@ -43,5 +54,7 @@ if [[ -n "$profile" ]]; then
     xcrun notarytool submit "$image" --keychain-profile "$profile" --wait
     xcrun stapler staple "$image"
     xcrun stapler validate "$image"
+    spctl --assess --type open --context context:primary-signature --verbose "$image"
 fi
+hdiutil verify "$image"
 printf '%s\n' "$image"
