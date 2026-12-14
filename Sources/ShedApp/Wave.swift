@@ -1,21 +1,31 @@
 import MetalKit
+import ShedAnalysis
 import ShedCore
 import SwiftUI
 
 struct Wave: NSViewRepresentable {
   let s: Session
   let overview: Bool
+  var roll = false
+  var spectrum: Spectrum?
+  var notes = [PitchNote]()
   func makeNSView(context: Context) -> WaveView {
     let view = WaveView(frame: .zero, device: MTLCreateSystemDefaultDevice())
     view.configure(s, overview: overview)
     return view
   }
   func updateNSView(_ view: WaveView, context: Context) {
+    view.roll = roll
+    view.spectrum = spectrum
+    view.notes = notes
     view.update(frame: s.frame, project: s.p, zoom: s.zoom, pinned: s.pinnedWave)
   }
 }
 
 final class WaveView: MTKView {
+  var roll = false
+  var spectrum: Spectrum?
+  var notes = [PitchNote]()
   private weak var session: Session?
   private var overview = false
   private var pipeline: MTLRenderPipelineState?
@@ -58,8 +68,25 @@ final class WaveView: MTKView {
   }
   func update(frame: Int64, project: Project, zoom: Double, pinned: WavePage? = nil) {
     playhead = frame
+    setAccessibilityRole(.image)
+    if roll {
+      setAccessibilityLabel("Piano roll, A0 to C8")
+      let sounding = notes.filter { $0.start <= frame && frame < $0.end }
+      let keys = sounding.map {
+        ["C", "C sharp", "D", "D sharp", "E", "F", "F sharp", "G", "G sharp", "A", "A sharp", "B"][
+          $0.key % 12] + String($0.key / 12 - 1)
+      }
+      setAccessibilityValue("\(notes.count) notes. " + keys.joined(separator: ", "))
+    } else {
+      setAccessibilityValue(
+        String(
+          format: "%.2f seconds, %.1f times zoom", Double(frame) / project.primarySource.sampleRate,
+          overview ? 1 : zoom))
+    }
     if dragStart == nil {
-      let page = overview ? WavePage(frame, project.primarySource.frameCount, 1)
+      let page =
+        overview
+        ? WavePage(frame, project.primarySource.frameCount, 1)
         : pinned ?? WavePage(frame, project.primarySource.frameCount, zoom)
       start = page.start
       span = page.span
@@ -75,7 +102,7 @@ final class WaveView: MTKView {
     let w = max(1, Int(drawableSize.width))
     var data = [SIMD4<Float>]()
     data.reserveCapacity(w * 4 + 256)
-    func x(_ frame: Int64) -> Float { 2 * Float(frame - start) / Float(span) - 1 }
+    func x(_ frame: Int64) -> Float { WavePage.metalX(frame, start: start, span: span) }
     func line(_ pos: Float, _ height: Float, _ color: SIMD4<Float>, width: Int = 1) {
       for offset in 0..<width {
         let value = pos + Float(offset) * 2 / Float(w)
@@ -90,30 +117,68 @@ final class WaveView: MTKView {
     let loop = s.p.loop || dragEnd != nil
     let blue: SIMD4<Float> = [0.34, 0.71, 0.91, 1]
     let green: SIMD4<Float> = [0.15, 0.84, 0.65, 1]
-    for i in 0..<w {
-      let first = start + Int64(i) * span / Int64(w)
-      let last = start + Int64(i + 1) * span / Int64(w)
-      let pos = 2 * (Float(i) + 0.5) / Float(w) - 1
-      let selected = loop && first >= a && first < b
-      if selected { line(pos, 1, [0.04, 0.21, 0.23, 1]) }
-      var peak: Float = 0
-      if last - first < 128 {
-        for k in Int(first)..<min(s.track.pcm.left.count, max(Int(last), Int(first) + 1)) {
-          peak = max(peak, abs(s.track.pcm.left[k]), abs(s.track.pcm.right[k]))
-        }
-      } else {
-        for k in Int(first / 128)...min(s.track.peaks.count - 1, Int(last / 128)) {
-          peak = max(peak, s.track.peaks[k])
+    if roll {
+      if let spectrum {
+        for pixel in 0..<w {
+          let time = start + Int64(pixel) * span / Int64(w)
+          let index = min(spectrum.columns.count - 1, Int((time + spectrum.hop / 2) / spectrum.hop))
+          let column = spectrum.columns[index]
+          let pos = 2 * (Float(pixel) + 0.5) / Float(w) - 1
+          for key in 0..<88 where column[key] > 0.0005 {
+            let intensity = min(1, max(0, (log10(column[key]) + 3.3) / 3))
+            let color: SIMD4<Float> = [
+              0.06 + 0.2 * intensity, 0.1 + 0.6 * intensity, 0.13 + 0.8 * intensity, 1,
+            ]
+            let y = Float(key) / 44 - 1
+            data.append([pos, y, 0, 1])
+            data.append(color)
+            data.append([pos, y + 1 / 44, 0, 1])
+            data.append(color)
+          }
         }
       }
-      line(pos, min(0.96, max(0.012, peak)), selected ? green : blue)
+      for note in notes where note.end > start && note.start < start + span {
+        let count = Int64(note.bends.count)
+        for j in note.bends.indices {
+          let t = note.start + (note.end - note.start) * Int64(j) / count
+          let next = note.start + (note.end - note.start) * Int64(j + 1) / count
+          if next < start || t >= start + span { continue }
+          let y = (Float(note.key) - 20.5 + Float(note.bends[j]) / 3) / 44 - 1
+          for dy: Float in [0, 2 / Float(max(1, drawableSize.height))] {
+            data.append([x(t), y + dy, 0, 1])
+            data.append([1, 0.8, 0.25, 1])
+            data.append([x(next), y + dy, 0, 1])
+            data.append([1, 0.8, 0.25, 1])
+          }
+        }
+      }
+    } else {
+      for i in 0..<w {
+        let first = start + Int64(i) * span / Int64(w)
+        let last = start + Int64(i + 1) * span / Int64(w)
+        let pos = 2 * (Float(i) + 0.5) / Float(w) - 1
+        let selected = loop && first >= a && first < b
+        if selected { line(pos, 1, [0.04, 0.21, 0.23, 1]) }
+        var peak: Float = 0
+        if last - first < 128 {
+          for k in Int(first)..<min(s.track.pcm.left.count, max(Int(last), Int(first) + 1)) {
+            peak = max(peak, abs(s.track.pcm.left[k]), abs(s.track.pcm.right[k]))
+          }
+        } else {
+          for k in Int(first / 128)...min(s.track.peaks.count - 1, Int(last / 128)) {
+            peak = max(peak, s.track.peaks[k])
+          }
+        }
+        line(pos, min(0.96, max(0.012, peak)), selected ? green : blue)
+      }
     }
     if !overview {
       let grid = s.timing
       let first = grid.index(at: start) ?? 0
       let end = (grid.index(at: start + span - 1) ?? -1) + 1
-      if end > first && end - first < w / 8 {
+      if end > first {
         for beat in grid.beats[first..<end] where beat.sourceFrame >= start {
+          if !beat.isDownbeat && end - first >= w / 8 { continue }
           line(x(beat.sourceFrame), beat.isDownbeat ? 1 : 0.45, [0.31, 0.44, 0.52, 1])
         }
       }
@@ -145,6 +210,7 @@ final class WaveView: MTKView {
     window?.makeFirstResponder(nil)
     oldX = event.locationInWindow.x
     let k = position(event)
+    if !overview, let s = session { s.pinnedWave = WavePage(playhead, s.length, s.zoom) }
     dragStart = k
     dragEnd = nil
     scrubbing = event.modifierFlags.contains(.shift)
@@ -175,6 +241,7 @@ final class WaveView: MTKView {
     } else {
       s.seek(position(event))
     }
+    if !overview { s.pinnedWave = nil }
     dragStart = nil
     dragEnd = nil
     update(frame: s.frame, project: s.p, zoom: s.zoom)
@@ -190,6 +257,9 @@ struct WavePage {
     span = max(1, Int64(Double(length) / zoom))
     let page = max(1, span / 2)
     start = min(length - span, max(0, (frame - span / 4) / page * page))
+  }
+  static func metalX(_ frame: Int64, start: Int64, span: Int64) -> Float {
+    2 * Float(frame - start) / Float(span) - 1
   }
   func x(_ frame: SourceFrame, _ width: CGFloat) -> CGFloat {
     CGFloat(frame - start) / CGFloat(span) * width
@@ -209,7 +279,9 @@ struct SectionStrip: View {
         ForEach(s.p.sections) { section in
           let x = page.x(section.startFrame, width)
           let selected = s.p.loop && s.p.a == section.startFrame && s.p.b == section.endFrame
-          Button { s.select(section.startFrame, section.endFrame) } label: {
+          Button {
+            s.select(section.startFrame, section.endFrame)
+          } label: {
             Text(section.label).font(.callout.bold()).lineLimit(1)
               .frame(width: max(0, page.x(section.endFrame, width) - x - 1), height: 24)
               .background(selected ? Color.accentColor.opacity(0.45) : Color.blue.opacity(0.18))
@@ -241,7 +313,8 @@ struct BarRuler: View {
           let color = bar.isUserLocked ? Color.orange : .primary
           context.fill(Path(CGRect(x: x, y: 3, width: 1, height: 21)), with: .color(color))
           if x > right {
-            let label = Text(String(bar.barNumber)).font(.caption.monospacedDigit()).foregroundColor(color)
+            let label = Text(String(bar.barNumber)).font(.caption.monospacedDigit())
+              .foregroundColor(color)
             context.draw(label, at: CGPoint(x: x + 4, y: 12), anchor: .leading)
             right = x + 32
           }
@@ -249,32 +322,42 @@ struct BarRuler: View {
         if let moving {
           let x = page.x(preview, width)
           context.fill(Path(CGRect(x: x, y: 0, width: 3, height: 24)), with: .color(.orange))
-          context.draw(Text("\(moving.barNumber)").bold().foregroundColor(.orange),
+          context.draw(
+            Text("\(moving.barNumber)").bold().foregroundColor(.orange),
             at: CGPoint(x: x + 5, y: 12), anchor: .leading)
         }
       }
       .background(Color.secondary.opacity(0.12))
       .contentShape(Rectangle())
-      .gesture(DragGesture(minimumDistance: 2)
-        .updating($dragging) { _, active, _ in active = true }
-        .onChanged { drag in
-          if moving == nil {
-            func distance(_ beat: BeatAnchor) -> CGFloat {
-              abs(page.x(beat.sourceFrame, width) - drag.startLocation.x)
+      .gesture(
+        DragGesture(minimumDistance: 2)
+          .updating($dragging) { _, active, _ in active = true }
+          .onChanged { drag in
+            if moving == nil {
+              func distance(_ beat: BeatAnchor) -> CGFloat {
+                abs(page.x(beat.sourceFrame, width) - drag.startLocation.x)
+              }
+              guard let bar = bars.min(by: { distance($0) < distance($1) }),
+                distance(bar) <= 12
+              else { return }
+              moving = bar
+              s.pinnedWave = page
             }
-            guard let bar = bars.min(by: { distance($0) < distance($1) }),
-              distance(bar) <= 12 else { return }
-            moving = bar
-            s.pinnedWave = page
+            preview = min(s.length - 1, page.position(drag.location.x, width))
           }
-          preview = min(s.length - 1, page.position(drag.location.x, width))
+          .onEnded { drag in
+            if let moving, s.timing.beats.contains(moving) {
+              s.lockBar(
+                moving.barNumber, at: min(s.length - 1, page.position(drag.location.x, width)))
+            }
+          }
+      )
+      .onChange(of: dragging) {
+        if !dragging {
+          moving = nil
+          s.pinnedWave = nil
         }
-        .onEnded { drag in
-          if let moving, s.timing.beats.contains(moving) {
-            s.lockBar(moving.barNumber, at: min(s.length - 1, page.position(drag.location.x, width)))
-          }
-        })
-      .onChange(of: dragging) { if !dragging { moving = nil; s.pinnedWave = nil } }
+      }
       .accessibilityLabel("Barlines")
       .help("Drag a barline to lock it. Zoom in for closely spaced bars.")
     }.frame(height: 24)

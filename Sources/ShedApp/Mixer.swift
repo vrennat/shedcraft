@@ -50,12 +50,15 @@ extension Session {
     }
   }
 
-  private func runModel(_ id: ModelID) {
+  func runModel(_ id: ModelID) {
     guard job == nil, let url = Bundle.main.url(forResource: "registry", withExtension: "json")
     else { return }
     do {
       let manager = try ModelDownloadManager(registry: url, id: id)
       let initial = p
+      let input = rollInput
+      let range = rollRange
+      let pcm = rollPCM
       run("Checking model") { session in
         let data = await Task.detached(priority: .utility) { try? manager.installed() }.value
         try Task.checkCancellation()
@@ -73,9 +76,9 @@ extension Session {
             Code license · \(m.codeLicense)
             \(m.upstreamURL.absoluteString)
 
-            \(m.sizeBytes / 1_000_000) MB from Hugging Face. The model stays in Application Support until you remove it.
+            \(ByteCountFormatter.string(fromByteCount: Int64(m.sizeBytes), countStyle: .file)) from \(m.url.host ?? ""). The model stays in Application Support until you remove it.
             """
-          sheet.addButton(withTitle: id == .beats ? "Download and Detect Beats" : "Download and Separate")
+          sheet.addButton(withTitle: "Download model")
           sheet.addButton(withTitle: "Cancel")
           guard await sheet.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
           try Task.checkCancellation()
@@ -84,6 +87,19 @@ extension Session {
         try Task.checkCancellation()
         session.fraction = 0
         switch id {
+        case .pitch:
+          session.phase = "Detecting notes"
+          let notes = try await BasicPitch.notes(pcm.delayed(by: input.offset), range: range,
+            model: manager.model, archive: archive, progress: session.report("Detecting notes"))
+          try Task.checkCancellation()
+          guard !session.suspended, session.rollInput == input, session.rollRange == range else {
+            session.message = "Source or loop changed. Run note detection again."
+            return
+          }
+          session.noteInput = input
+          session.noteRange = range
+          session.pitchNotes = notes
+          session.message = notes.isEmpty ? "No notes detected." : "Detected \(notes.count) notes."
         case .demucs:
           session.phase = "Preparing HTDemucs"
           let separator = try Demucs(model: manager.model, archive: archive)

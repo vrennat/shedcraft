@@ -19,5 +19,14 @@
     "codeLicense": "MIT",
     "weightsLicenseSummary": "Beat This! final0 weights and the third-party Core ML conversion by jessengatai are MIT licensed. Some training recordings are copyrighted or have limited Creative Commons licenses. Assess whether this affects your use. No audio is uploaded.",
     "upstreamURL": "https://github.com/CPJKU/beat_this"
+  }, {
+    "id": "basic_pitch_0_4_0",
+    "displayName": "Basic Pitch · note contours",
+    "url": "https://files.pythonhosted.org/packages/99/0e/3a36d22562daeb0ae3c78ac78da3f8dba96543c5576ed57d4acb8ddbab5b/basic_pitch-0.4.0-py2.py3-none-any.whl",
+    "sha256": "738adb503aae7fdfc7d1e1511aa0ce35052315f260a19531ef4c356708425db0",
+    "sizeBytes": 758279,
+    "codeLicense": "Apache-2.0",
+    "weightsLicenseSummary": "Spotify Basic Pitch weights are Apache-2.0. Training includes datasets with noncommercial terms. Only the Core ML package is unpacked. No Python code runs and no audio is uploaded.",
+    "upstreamURL": "https://github.com/spotify/basic-pitch"
   }]
 }

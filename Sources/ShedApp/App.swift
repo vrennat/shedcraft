@@ -96,6 +96,10 @@ final class PracticeWindow: NSWindow {
         if !event.isARepeat { session.chartVisible.toggle() }
         return
       }
+      if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "p" {
+        if !event.isARepeat { session.rollVisible.toggle() }
+        return
+      }
       let numbers: [UInt16] = [18, 19, 20, 21]
       if let slot = numbers.firstIndex(of: event.keyCode), mods == .command || mods == .option {
         session.perform(mods == .command ? Action.solos[slot] : Action.mutes[slot])
@@ -267,6 +271,12 @@ final class PracticeWindow: NSWindow {
     for i in audio.count..<options.numberOfItems {
       options.item(at: i)?.isEnabled = !session.p.chords.isEmpty
     }
+    let noteStart = options.numberOfItems
+    options.addItems(withTitles: ["Notes · raw MIDI", "Notes · beat-quantized MIDI"])
+    for i in noteStart..<options.numberOfItems {
+      options.item(at: i)?.isEnabled = !session.currentNotes.isEmpty
+    }
+    options.setAccessibilityLabel("Export format")
     options.selectItem(at: session.p.loop ? 1 : 0)
     alert.accessoryView = options
     alert.addButton(withTitle: "Export…")
@@ -275,7 +285,9 @@ final class PracticeWindow: NSWindow {
       guard response == .alertFirstButtonReturn, self?.session === session,
         !session.suspended else { return }
       let i = options.indexOfSelectedItem
-      if i >= audio.count {
+      if i >= noteStart {
+        session.exportNotes(snapped: i > noteStart)
+      } else if i >= audio.count {
         session.exportChart(ChartFormat.allCases[i - audio.count])
       } else {
         session.export(loop: i % 2 == 1, aac: i >= 2)

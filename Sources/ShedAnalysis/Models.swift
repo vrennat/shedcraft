@@ -3,6 +3,7 @@ import Foundation
 
 public enum ModelID: String, CaseIterable, Sendable {
   case demucs = "htdemucs_v4_4stem"
+  case pitch = "basic_pitch_0_4_0"
   case beats = "beat_this_final0"
 }
 
@@ -18,7 +19,7 @@ public struct Model: Decodable, Sendable {
     guard list.registryVersion == 1, list.models.count == ModelID.allCases.count,
       Set(list.models.map(\.id)) == Set(ModelID.allCases.map(\.rawValue)),
       list.models.allSatisfy({ model in
-        model.url.scheme == "https" && model.url.host == "huggingface.co"
+        model.url.scheme == "https" && model.url.host == (model.id == ModelID.pitch.rawValue ? "files.pythonhosted.org" : "huggingface.co")
           && model.url.user == nil && model.url.password == nil && model.url.port == nil
           && model.sha256.utf8.count == 64 && model.sha256.allSatisfy(\.isHexDigit)
           && (1...200_000_000).contains(model.sizeBytes)
@@ -49,7 +50,7 @@ final class HTTPS: NSObject, URLSessionTaskDelegate {
     guard let url, url.scheme == "https", url.user == nil, url.password == nil,
       url.port == nil || url.port == 443, let host = url.host?.lowercased()
     else { return false }
-    return host == "huggingface.co" || host.hasSuffix(".huggingface.co") || host.hasSuffix(".hf.co")
+    return host == "files.pythonhosted.org" || host == "huggingface.co" || host.hasSuffix(".huggingface.co") || host.hasSuffix(".hf.co")
   }
 
   func urlSession(
@@ -244,6 +245,13 @@ extension ModelID {
       else { throw CocoaError(.fileReadCorruptFile) }
       prefix = String(manifest.dropLast("Manifest.json".count))
       package = directory.appendingPathComponent("HTDemucs.mlpackage")
+      members = [
+        "Manifest.json", "Data/com.apple.CoreML/model.mlmodel",
+        "Data/com.apple.CoreML/weights/weight.bin",
+      ]
+    case .pitch:
+      prefix = "basic_pitch/saved_models/icassp_2022/nmp.mlpackage/"
+      package = directory.appendingPathComponent("BasicPitch.mlpackage")
       members = [
         "Manifest.json", "Data/com.apple.CoreML/model.mlmodel",
         "Data/com.apple.CoreML/weights/weight.bin",

@@ -21,7 +21,8 @@ struct Rack: View {
           HStack {
             Text(["80", "250", "1k", "4k", "12k"][i]).frame(width: 32, alignment: .leading)
             Slider(value: s.binding(\.eq[i]), in: -15...15, step: 1).accessibilityLabel(
-              "EQ band \(i+1)")
+              ["80 hertz", "250 hertz", "1 kilohertz", "4 kilohertz", "12 kilohertz"][i])
+              .accessibilityValue("\(Int(s.p.eq[i])) decibels")
             Text(String(format: "%+.0f", s.p.eq[i])).monospacedDigit().frame(width: 28)
           }
         }
@@ -53,7 +54,7 @@ struct Deck: View {
   }
   var beat: BeatAnchor? { s.timing.index(at: s.frame).map { s.timing.beats[$0] } }
   var body: some View {
-    VStack(alignment: .leading, spacing: s.chartVisible ? 8 : 14) {
+    VStack(alignment: .leading, spacing: (s.chartVisible || s.rollVisible) ? 8 : 14) {
       HStack(spacing: 14) {
         Button {
           s.perform(.play)
@@ -88,7 +89,7 @@ struct Deck: View {
       }
       VStack(spacing: 2) {
         if !s.p.sections.isEmpty { SectionStrip(s: s) }
-        Wave(s: s, overview: true).frame(height: s.chartVisible ? 34 : 58)
+        Wave(s: s, overview: true).frame(height: (s.chartVisible || s.rollVisible) ? 34 : 58)
       }.clipShape(.rect(cornerRadius: 7))
       HStack {
         Toggle("Loop", isOn: s.binding(\.loop)).toggleStyle(.button)
@@ -98,7 +99,7 @@ struct Deck: View {
         Text(String(format: "%.2f – %.2f s", Double(s.p.a) / s.rate, Double(s.p.b) / s.rate))
           .monospacedDigit()
         Spacer()
-        Image(systemName: "magnifyingglass")
+        Image(systemName: "magnifyingglass").accessibilityHidden(true)
         Slider(value: $s.zoom, in: 1...64).frame(width: 120).accessibilityLabel("Zoom")
       }
       VSplitView {
@@ -106,11 +107,13 @@ struct Deck: View {
           BarRuler(s: s)
           Wave(s: s, overview: false).frame(minHeight: 60)
         }.clipShape(.rect(cornerRadius: 7))
+        if s.rollVisible { PianoRoll(s: s).frame(minHeight: 160, idealHeight: 250) }
         if s.chartVisible { ChordChart(s: s).frame(minHeight: 132, idealHeight: 220) }
       }
       HStack {
         Toggle("Chart", isOn: $s.chartVisible).toggleStyle(.button).help("Show or hide chart (C)")
-        Text("Drag a loop · Shift-drag to scrub").foregroundStyle(.secondary)
+        Toggle("Piano roll", isOn: $s.rollVisible).toggleStyle(.button).help("Show or hide piano roll (P)")
+        Text("Shift-drag to scrub").foregroundStyle(.secondary)
         Spacer()
         ForEach([Action.section, .bar, .beat], id: \.self) { a in
           Button("+ " + a.rawValue) { s.perform(a) }
