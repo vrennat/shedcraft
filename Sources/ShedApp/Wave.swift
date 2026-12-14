@@ -329,6 +329,18 @@ struct BarRuler: View {
             right = x + 32
           }
         }
+        for m in s.p.markers
+        where m.sourceFrame >= page.start && m.sourceFrame < page.start + page.span {
+          let x = page.x(m.sourceFrame, width)
+          let label = context.resolve(
+            Text(m.label).font(.caption.bold()).foregroundColor(.black))
+          let size = label.measure(in: CGSize(width: width, height: 24))
+          context.fill(
+            Path(roundedRect: CGRect(x: x, y: 3, width: size.width + 8, height: 18),
+              cornerRadius: 3),
+            with: .color(Color(red: 0.95, green: 0.52, blue: 0.75)))
+          context.draw(label, at: CGPoint(x: x + 4, y: 12), anchor: .leading)
+        }
         if let moving {
           let x = page.x(preview, width)
           context.fill(Path(CGRect(x: x, y: 0, width: 3, height: 24)), with: .color(.orange))
