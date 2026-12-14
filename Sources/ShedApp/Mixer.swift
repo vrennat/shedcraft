@@ -40,32 +40,40 @@ extension Session {
   func detectBeats() { runModel(.beats) }
 
   func analyze() {
-    run("Analyzing chords and sections") { session in
-      let stems = session.p.stems.compactMap { session.assets[$0.id] }
-      let result = try await AnalysisActor().analyze(
-        session.track.pcm, project: session.p, stems: stems,
-        progress: session.report("Analyzing chords and sections"))
-      try Task.checkCancellation()
-      guard !session.suspended else { return }
-      let next = try result.applying(to: session.p)
-      session.edit { $0 = next }
-      // The chart is where chords appear, so show it.
-      session.chartVisible = true
-      let found =
-        next.sections.count > 1
-        ? "Chords and \(next.sections.count) sections are in the chart."
-        : "Chords are in the chart. No distinct sections were found."
-      let tip =
-        stems.contains { $0.track.external == nil }
-        ? "Automatic results need checking."
-        : "Separate stems first for better chords."
-      session.message = "\(found) \(tip)"
-    }
+    // Chords are read beat by beat. Find the beats first if nothing has placed them,
+    // or every chord lands on the provisional tempo grid.
+    if p.beatGrid == nil && runModel(.beats, thenChart: true) { return }
+    run("Analyzing chords and sections") { try await $0.chart() }
   }
 
-  func runModel(_ id: ModelID) {
-    guard job == nil, let url = Bundle.main.url(forResource: "registry", withExtension: "json")
-    else { return }
+  private func chart(after lead: String = "") async throws {
+    phase = "Analyzing chords and sections"
+    fraction = 0
+    let stems = p.stems.compactMap { assets[$0.id] }
+    let result = try await AnalysisActor().analyze(
+      track.pcm, project: p, stems: stems, progress: report("Analyzing chords and sections"))
+    try Task.checkCancellation()
+    guard !suspended else { return }
+    let next = try result.applying(to: p)
+    edit { $0 = next }
+    // The chart is where chords appear, so show it.
+    chartVisible = true
+    let found =
+      next.sections.count > 1
+      ? "Chords and \(next.sections.count) sections are in the chart."
+      : "Chords are in the chart. No distinct sections were found."
+    let tip =
+      stems.contains { $0.track.external == nil }
+      ? "Automatic results need checking."
+      : "Separate stems first for better chords."
+    message = [lead, found, tip].filter { !$0.isEmpty }.joined(separator: " ")
+  }
+
+  @discardableResult
+  func runModel(_ id: ModelID, thenChart: Bool = false) -> Bool {
+    guard job == nil, !suspended,
+      let url = Bundle.main.url(forResource: "registry", withExtension: "json")
+    else { return false }
     do {
       let manager = try ModelDownloadManager(registry: url, id: id)
       let initial = p
@@ -129,10 +137,20 @@ extension Session {
           try Task.checkCancellation()
           let prediction = try await tracker.track(session.track.pcm, progress: session.report("Detecting beats"))
           try Task.checkCancellation()
-          try session.installBeats(prediction, startedWith: initial)
+          try await session.applyBeats(prediction, startedWith: initial, thenChart: thenChart)
         }
       }
     } catch { stemMessage = error.localizedDescription }
+    return true
+  }
+
+  /// Installs detected beats, then reads any generated chart again: it belongs to the old beats.
+  func applyBeats(_ prediction: BeatPrediction, startedWith initial: Project, thenChart: Bool = false)
+    async throws
+  {
+    let before = timing
+    try installBeats(prediction, startedWith: initial)
+    if thenChart || p.chartOrigin != nil && timing != before { try await chart(after: message) }
   }
 
   func installBeats(_ prediction: BeatPrediction, startedWith initial: Project) throws {
