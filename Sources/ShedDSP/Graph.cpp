@@ -28,6 +28,19 @@ template <class T, unsigned N = 256> struct Queue {
     return true;
   }
 };
+// The callback raises a peak and the display takes it.
+struct Peak {
+  static_assert(std::atomic<float>::is_always_lock_free);
+  std::atomic<float> value{0};
+  void raise(float v) {
+    float old = value.load(std::memory_order_relaxed);
+    while (v > old &&
+           !value.compare_exchange_weak(old, v, std::memory_order_relaxed)) {
+    }
+  }
+  float take() { return value.exchange(0, std::memory_order_relaxed); }
+};
+constexpr double bandHz[] = {80, 250, 1000, 4000, 12000};
 struct Coefficients {
   double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
   static Coefficients peak(double hz, double db, double rate) {
@@ -96,7 +109,7 @@ struct Bank {
         voices[i].configure(speed, mask ? s.voices[i] : ShedVoice{s.pitch, 1, 0}, ramp);
   }
   bool mix(double pos, double speed, int64_t begin, int64_t period,
-           float *l, float *r, int n) {
+           float *l, float *r, int n, Peak *peaks) {
     std::fill_n(l, n, 0);
     std::fill_n(r, n, 0);
     float a[512], b[512];
@@ -114,6 +127,7 @@ struct Bank {
       }
       if (!v.engine->process(src, pos - v.offset, out, n))
         return false;
+      float peak = 0;
       for (int i = 0; i < n; ++i) {
         if (v.remaining) {
           v.gain += v.step;
@@ -122,7 +136,10 @@ struct Bank {
         }
         l[i] += a[i] * v.gain;
         r[i] += b[i] * v.gain;
+        peak = std::max(peak, std::max(fabsf(a[i]), fabsf(b[i])) * v.gain);
       }
+      if (mask)
+        peaks[&v - voices].raise(peak);
     }
     return true;
   }
@@ -172,6 +189,9 @@ struct AudioTransportGraph {
   }
   Queue<Command> commands;
   Queue<ShedStatus> statuses;
+  Peak stemPeaks[4], outputPeaks[2];
+  std::atomic<float> scope[ShedScopeSize]{};
+  std::atomic<unsigned> scoped{0};
   Command config{};
   Biquad filters[2][5]{};
   int fadeSize, fade = 0, passes = 0;
@@ -254,7 +274,7 @@ struct AudioTransportGraph {
     const auto &s = config.settings;
     auto mix = [&](Bank *bank, float *a, float *b, int count) {
       if (!bank->mix(frame + fraction, speed, s.loop ? s.a : 0,
-                     s.loop ? s.b - s.a : 0, a, b, count))
+                     s.loop ? s.b - s.a : 0, a, b, count, stemPeaks))
         failed.store(true, std::memory_order_relaxed);
     };
     mix(current, l, r, n);
@@ -426,6 +446,8 @@ struct AudioTransportGraph {
       // One binary search per block handles seeks, loops and table changes.
       size_t next = grid ? std::upper_bound(grid->begin(), grid->end(), frame) -
                                grid->begin() : 0;
+      unsigned written = scoped.load(std::memory_order_relaxed);
+      float left = 0, right = 0;
       for (int i = 0; i < n; i++) {
         float a = l[i], b = r[i];
         // Store dry history. A second transition during the fade must not
@@ -458,6 +480,8 @@ struct AudioTransportGraph {
           a = filters[0][k].filter(a, config.eq[k]);
           b = filters[1][k].filter(b, config.eq[k]);
         }
+        scope[written++ % ShedScopeSize].store((a + b) * .5f,
+                                               std::memory_order_relaxed);
         float cue = 0;
         if (countdown > 0) {
           cue =
@@ -488,7 +512,12 @@ struct AudioTransportGraph {
         float gain = fading ? float(fading - i - 1) / (restartFadeSize - 1) : 1;
         l[i] = gain * limit(a + cue);
         r[i] = gain * limit(b + cue);
+        left = std::max(left, fabsf(l[i]));
+        right = std::max(right, fabsf(r[i]));
       }
+      scoped.store(written, std::memory_order_release);
+      outputPeaks[0].raise(left);
+      outputPeaks[1].raise(right);
       if (active) {
         double delta = fraction + n * speed;
         auto whole = int64_t(floor(delta + 1e-9));
@@ -614,13 +643,43 @@ bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
           v.offset >= -g->length && v.offset <= g->length))
       return false;
   Command c{nullptr, s, frame, playing, {}};
-  constexpr double hz[] = {80, 250, 1000, 4000, 12000};
   for (int i = 0; i < 5; i++)
-    c.eq[i] = Coefficients::peak(hz[i], s.eq[i], g->rate);
+    c.eq[i] = Coefficients::peak(bandHz[i], s.eq[i], g->rate);
   return g->submit(c);
 }
 bool shedPoll(AudioTransportGraph *g, ShedStatus *status) {
   return g->statuses.pop(*status);
+}
+void shedMeters(AudioTransportGraph *g, float stems[4], float output[2]) {
+  for (int i = 0; i < 4; ++i)
+    stems[i] = g->stemPeaks[i].take();
+  for (int i = 0; i < 2; ++i)
+    output[i] = g->outputPeaks[i].take();
+}
+void shedScope(const AudioTransportGraph *g, float *samples, int count) {
+  count = std::clamp(count, 0, int(ShedScopeSize));
+  unsigned end = g->scoped.load(std::memory_order_acquire);
+  for (int i = 0; i < count; ++i)
+    samples[i] = g->scope[(end - count + i) % ShedScopeSize].load(
+        std::memory_order_relaxed);
+}
+void shedEqResponse(double rate, const float gains[5], const double *hz,
+                    float *db, int count) {
+  Coefficients bands[5];
+  for (int k = 0; k < 5; ++k)
+    bands[k] = Coefficients::peak(bandHz[k], gains[k], rate);
+  for (int i = 0; i < count; ++i) {
+    double w = 2 * M_PI * std::min(hz[i], rate / 2) / rate, total = 0;
+    for (auto &k : bands) {
+      auto power = [w](double a, double b, double c) {
+        double re = a + b * cos(w) + c * cos(2 * w),
+               im = b * sin(w) + c * sin(2 * w);
+        return re * re + im * im;
+      };
+      total += 10 * log10(power(k.b0, k.b1, k.b2) / power(1, k.a1, k.a2));
+    }
+    db[i] = float(total);
+  }
 }
 #if __has_attribute(nonblocking)
 __attribute__((nonblocking))

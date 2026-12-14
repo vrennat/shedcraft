@@ -342,6 +342,7 @@ private struct Strip: View {
           .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
           .frame(width: 34, alignment: .trailing)
       }
+      StemMeter(meters: s.meters, slot: stem.kind.slot)
       if let external = stem.external {
         Text(external.name).font(.caption).lineLimit(1).truncationMode(.middle)
           .foregroundStyle(.secondary)

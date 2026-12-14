@@ -60,6 +60,16 @@ void shedDestroy(AudioTransportGraph *);
 // -1 leaves frame or playing unchanged. Settings are copied.
 bool shedSend(AudioTransportGraph *, ShedSettings, int64_t frame, int playing);
 bool shedPoll(AudioTransportGraph *, ShedStatus *);
+// Linear peaks since the previous call. Stems are after their faders, the
+// output is what reaches the device.
+void shedMeters(AudioTransportGraph *, float stems[4], float output[2]);
+enum { ShedScopeSize = 4096 };
+// The newest mono samples after the equalizer, oldest first, without click or
+// tone. For display only: a block being written may be torn.
+void shedScope(const AudioTransportGraph *, float *samples, int count);
+// Combined gain in decibels of the five equalizer bands at each frequency.
+void shedEqResponse(double rate, const float gains[5], const double *hz,
+                    float *db, int count);
 void shedRender(AudioTransportGraph *, float *, float *, int frames);
 // Offline only. The caller supplies a beat of stereo audio and two 12-bin
 // outputs, ordered C through B. The bank is reused for the whole recording.

@@ -26,43 +26,6 @@ struct Rack: View {
   }
 }
 
-struct Equalizer: View {
-  let s: Session
-  private static let bands = [
-    ("80", "80 hertz"), ("250", "250 hertz"), ("1k", "1 kilohertz"), ("4k", "4 kilohertz"),
-    ("12k", "12 kilohertz"),
-  ]
-  var body: some View {
-    SidebarHeader(title: "Equalizer") {
-      Button("Flat") { s.edit { $0.eq = Array(repeating: 0, count: 5) } }
-        .controlSize(.small).disabled(s.p.eq.allSatisfy { $0 == 0 })
-    }
-    HStack(spacing: 0) {
-      ForEach(Self.bands.indices, id: \.self) { i in
-        let gain = Int(s.p.eq[i])
-        VStack(spacing: 4) {
-          Text(gain == 0 ? "0" : String(format: "%+d", gain)).font(.caption.monospacedDigit())
-            .foregroundStyle(gain == 0 ? .secondary : .primary)
-          Fader(
-            position: Binding(
-              get: { Double(s.p.eq[i] + 15) / 30 },
-              set: { value in
-                let next = Float((value * 30).rounded() - 15)
-                if next != s.p.eq[i] { s.edit { $0.eq[i] = next } }
-              }), rest: 0.5, vertical: true, step: 1 / 30
-          )
-          .frame(height: 110)
-          .accessibilityLabel(Self.bands[i].1).accessibilityValue("\(gain) decibels")
-          Text(Self.bands[i].0).font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity)
-      }
-    }.help("Drag a band. Double-click to reset it.")
-    Picker("Channels", selection: s.binding(\.mode)) {
-      ForEach(ChannelMode.allCases, id: \.self) { Text($0.title).tag($0) }
-    }
-  }
-}
-
 struct SpeedTrainer: View {
   let s: Session
   var body: some View {

@@ -48,14 +48,23 @@ enum Action: String, CaseIterable {
 protocol Transport {
   var renderFailed: Bool { get }
   func poll() -> Position?
+  func levels() -> Levels?
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool
 }
-extension Player: Transport {}
+extension Transport {
+  // Test transports have no audio to meter.
+  func levels() -> Levels? { nil }
+}
+extension Player: Transport {
+  func levels() -> Levels? { meterLevels() }
+}
 
 @MainActor @Observable final class Session {
   let track: Track
   let player: any Transport
   let mic = MicControl()
+  let meters = Meters()
+  @ObservationIgnored private var ticks = 0
   @ObservationIgnored private var snapshot: RecoverySnapshot
   private var recovered = false
   let undo = UndoManager()
@@ -133,6 +142,11 @@ extension Player: Transport {}
       MainActor.assumeIsolated {
         guard let self else { return }
         self.mic.checkInput()
+        // Meters redraw at half the transport rate.
+        self.ticks += 1
+        if self.ticks % 2 == 0, let levels = self.player.levels() {
+          self.meters.update(levels, rate: self.rate, elapsed: 1 / 30)
+        }
         guard let pos = self.player.poll() else { return }
         self.mic.armed = pos.armed
         self.mic.signalPresent = pos.signalPresent

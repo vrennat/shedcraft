@@ -120,6 +120,14 @@ public final class Player {
     }
     return stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
   }
+  public func meterLevels() -> Levels {
+    var stems = [Float](repeating: 0, count: 4)
+    var output = [Float](repeating: 0, count: 2)
+    var scope = [Float](repeating: 0, count: Int(ShedScopeSize))
+    shedMeters(graph, &stems, &output)
+    shedScope(graph, &scope, Int32(scope.count))
+    return Levels(stems: stems, output: output, scope: scope)
+  }
   public func poll() -> Position? {
     var s = ShedStatus()
     guard shedPoll(graph, &s) else { return nil }

@@ -19,6 +19,7 @@
 		1B4D1A2FE24C16A98D5F2BE9 /* Practice.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = 91F164501B89A043B213C275 /* Practice.hpp */; };
 		1FCCB808A2BF36B5254EEE7A /* Frames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EFA7E64BA803FCF0891B414 /* Frames.swift */; };
 		2B61B5BF681587864AC587AF /* Telemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9EE0F189C87C3098170192 /* Telemetry.swift */; };
+		2C77B5E9F17AA423C56A8261 /* Meters.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA28F5E7D966D447C2939B18 /* Meters.swift */; };
 		327B312588BA42299678CEDC /* ChartScore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7510ABAB469535AFBA894494 /* ChartScore.swift */; };
 		33F2A923C65F5684FE21BCA9 /* ChordChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D068FF28AF14D7786FFB360 /* ChordChart.swift */; };
 		3C8370D8CE98ABE1FC51A9AF /* Partials.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 774CAB8C010C7EBEAECE1C79 /* Partials.cpp */; };
@@ -36,6 +37,7 @@
 		5ED461F60561B9951564C835 /* Stems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7156B1187CE51789C262B77C /* Stems.swift */; };
 		5F7CCCB90E98F3C75DD20487 /* Harmony.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB5A980360C108B409C7B9AB /* Harmony.swift */; };
 		653586E4391FD6DD6B585770 /* Project.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE60E7725343D7CA1FEF881 /* Project.swift */; };
+		6676F050048F81301A0EAD4D /* Meters.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC2B4268FF1EC2A1C547A2C5 /* Meters.swift */; };
 		71D6C5D9004DD9F71F4AAC9A /* ChartExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F32E328A55C79B5DABF8931 /* ChartExport.swift */; };
 		74119AAAF2A7459C3342B963 /* Stretcher.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AC2BD9C6FAAE4F2C1B84B909 /* Stretcher.cpp */; };
 		785B1687893C023BEAAB5F2C /* PracticeControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA96B5832DF9467EBACFDB8C /* PracticeControls.swift */; };
@@ -67,6 +69,7 @@
 		D2DA1382273E6CF61634F18A /* Synthesis.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8337DED356ACD7725883F7DD /* Synthesis.cpp */; };
 		D2E75F3CB869D276A7B7A0E5 /* CoreML.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 84AF0E75E4643C0FFDAA3014 /* CoreML.framework */; };
 		D2F6C154ACCAD1894B723972 /* Instrumentation.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CD35D5E612AC4A3C5D3E7C82 /* Instrumentation.cpp */; };
+		D2FA919614FB48A9AFFC823C /* Equalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39672EDCD435E35ADBD88AC5 /* Equalizer.swift */; };
 		D52C33FAAF7669669B9FCF0A /* Output.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F4548418BE53EC2FA2EA051C /* Output.cpp */; };
 		DCF26058DAFF135ED37C3F8E /* Assert.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2EDAEC2F9D96736204345F5D /* Assert.cpp */; };
 		DFFFEAC009F23F21FAB69A01 /* libShedAnalysis.a in Frameworks */ = {isa = PBXBuildFile; fileRef = EBB8F8E374D44238E9D45D53 /* libShedAnalysis.a */; };
@@ -175,6 +178,7 @@
 		2EFA7E64BA803FCF0891B414 /* Frames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Frames.swift; sourceTree = "<group>"; };
 		305232125475F16ED2674261 /* Render.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = Render.mm; sourceTree = "<group>"; };
 		343CB9930DEB95DD1DA880F8 /* BasicPitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasicPitch.swift; sourceTree = "<group>"; };
+		39672EDCD435E35ADBD88AC5 /* Equalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Equalizer.swift; sourceTree = "<group>"; };
 		3B1CC717EC3A23F074C28D85 /* Cache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cache.swift; sourceTree = "<group>"; };
 		3F879FD66053F60CB5D0A169 /* PCM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCM.swift; sourceTree = "<group>"; };
 		445F8F2415318F0517DD2ADE /* Pedals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pedals.swift; sourceTree = "<group>"; };
@@ -214,6 +218,7 @@
 		A306FC3128DE829B48AA1AFC /* Graph.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Graph.cpp; sourceTree = "<group>"; };
 		AC2BD9C6FAAE4F2C1B84B909 /* Stretcher.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Stretcher.cpp; sourceTree = "<group>"; };
 		BB5A980360C108B409C7B9AB /* Harmony.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Harmony.swift; sourceTree = "<group>"; };
+		BC2B4268FF1EC2A1C547A2C5 /* Meters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Meters.swift; sourceTree = "<group>"; };
 		BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = TimeStretcher.hpp; sourceTree = "<group>"; };
 		C0FEF27649B7C1D12FB945AF /* ShedApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShedApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Tuning.cpp; sourceTree = "<group>"; };
@@ -226,6 +231,7 @@
 		DF9EE0F189C87C3098170192 /* Telemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Telemetry.swift; sourceTree = "<group>"; };
 		E410C382BEBE962DAC72AD62 /* BeatThis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeatThis.swift; sourceTree = "<group>"; };
 		E8A192683270CF108EAA4469 /* pffft.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = pffft.c; sourceTree = "<group>"; };
+		EA28F5E7D966D447C2939B18 /* Meters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Meters.swift; sourceTree = "<group>"; };
 		EBB8F8E374D44238E9D45D53 /* libShedAnalysis.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedAnalysis.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		EC68DC3D7D7BB2D8951C12F4 /* Separation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Separation.swift; sourceTree = "<group>"; };
 		F06AED759DAE0F952EA503EB /* registry.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = registry.json; sourceTree = "<group>"; };
@@ -262,6 +268,7 @@
 			isa = PBXGroup;
 			children = (
 				3B1CC717EC3A23F074C28D85 /* Cache.swift */,
+				BC2B4268FF1EC2A1C547A2C5 /* Meters.swift */,
 				6EF0320625F00427E633A9C1 /* Microphone.swift */,
 				3F879FD66053F60CB5D0A169 /* PCM.swift */,
 				445F8F2415318F0517DD2ADE /* Pedals.swift */,
@@ -379,6 +386,8 @@
 				DA6388FA92D04A31B74E6768 /* ChartPrint.swift */,
 				2D068FF28AF14D7786FFB360 /* ChordChart.swift */,
 				73D412D6EADF5A50B07D2994 /* Controls.swift */,
+				39672EDCD435E35ADBD88AC5 /* Equalizer.swift */,
+				EA28F5E7D966D447C2939B18 /* Meters.swift */,
 				961FA628F67CB2331E3C593E /* Mixer.swift */,
 				79027723D7F4BDF7473026A1 /* PianoRoll.swift */,
 				FA96B5832DF9467EBACFDB8C /* PracticeControls.swift */,
@@ -659,6 +668,8 @@
 				B0EF4B7DC06A35DD6403E7DF /* ChartPrint.swift in Sources */,
 				33F2A923C65F5684FE21BCA9 /* ChordChart.swift in Sources */,
 				88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */,
+				D2FA919614FB48A9AFFC823C /* Equalizer.swift in Sources */,
+				2C77B5E9F17AA423C56A8261 /* Meters.swift in Sources */,
 				12AD560D6D99A3BA216670AC /* Mixer.swift in Sources */,
 				E46FEFDC0FFDDCDD2D50078D /* PianoRoll.swift in Sources */,
 				785B1687893C023BEAAB5F2C /* PracticeControls.swift in Sources */,
@@ -720,6 +731,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A88662162E8B174BCB3414D0 /* Cache.swift in Sources */,
+				6676F050048F81301A0EAD4D /* Meters.swift in Sources */,
 				CE3763E7C2C1DFBEF1B4ABCD /* Microphone.swift in Sources */,
 				407B7D38887284980E7ABDD0 /* PCM.swift in Sources */,
 				039A627FD35A2DF138E08C68 /* Pedals.swift in Sources */,
