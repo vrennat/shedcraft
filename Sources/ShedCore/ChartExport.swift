@@ -70,6 +70,28 @@ extension ChartScore {
     return Data((xml + "\n</part></score-partwise>\n").utf8)
   }
 
+  // Prefer the grid's beat unit, subdividing for fractional pickups. MIDI
+  // requires a power-of-two denominator and a one-byte numerator. If the
+  // duration is inexact, round up and compensate with tempo in this bar.
+  private func midiMeter(for ticks: Int) -> (signature: Meter, length: Int) {
+    var result = (signature: meter, length: Int.max)
+    for denominator in [1, 2, 4, 8, 16, 32, 64, 128, 256] {
+      let unit = Self.ppq * 4 / denominator
+      let count = (ticks + unit - 1) / unit
+      if count > 255 { break }
+      if denominator <= meter.denominator || count * unit < result.length {
+        result = (Meter(count, denominator), count * unit)
+      }
+      if denominator >= meter.denominator && result.length == ticks { break }
+    }
+    // A gap longer than 255 whole notes needs multiple measures.
+    if result.length == Int.max {
+      let unit = Self.ppq * 4
+      return (Meter(1, 1), (ticks + unit - 1) / unit * unit)
+    }
+    return result
+  }
+
   /// Single-track Standard MIDI File. Note offs precede the next attack at
   /// a shared tick. Practice speed and fine tuning never retime the score.
   public func midi() throws -> Data {
@@ -90,22 +112,44 @@ extension ChartScore {
       previous = tick
       track.append(contentsOf: bytes)
     }
-    try event(0, [0xff, 0x58, 4, UInt8(meter.numerator), meter.denominator == 8 ? 3 : 2, 24, 8])
+    var activeMeter: Meter?
     var sounding = [UInt8]()
     var end = 0
-    for bar in bars {
+    for (i, bar) in bars.enumerated() {
+      let ticks = bar.cells.reduce(0) { $0 + $1.duration }
+      // A clipped ending has no following downbeat to align.
+      let (signature, length) = i == bars.count - 1 ? (meter, ticks) : midiMeter(for: ticks)
+      if activeMeter != signature {
+        try event(
+          end,
+          [
+            0xff, 0x58, 4, UInt8(signature.numerator),
+            UInt8(signature.denominator.trailingZeroBitCount), 24, 8,
+          ])
+        activeMeter = signature
+      }
+      let start = end
       for cell in bar.cells {
-        end = cell.tick + cell.duration
-        if let tempo = cell.tempo {
+        let tick = end
+        end += cell.duration
+        var tempo = cell.tempo
+        if length > ticks {
+          let offset = cell.tick + cell.duration - bar.cells[0].tick
+          end = start + offset + offset * (length - ticks) / ticks
+          let micros = Double(cell.end - cell.start) * 1e6 / project.primarySource.sampleRate
+          let perQuarter = micros * Double(Self.ppq) / Double(end - tick)
+          tempo = min(0xffffff, max(1, Int(perQuarter.rounded())))
+        }
+        if let tempo {
           try event(
-            cell.tick,
+            tick,
             [
               0xff, 0x51, 3, UInt8(tempo >> 16), UInt8((tempo >> 8) & 255),
               UInt8(tempo & 255),
             ])
         }
         if let section = cell.section {
-          try event(cell.tick, [0xff, 0x06])
+          try event(tick, [0xff, 0x06])
           try variable(section.label.utf8.count)
           track.append(contentsOf: section.label.utf8)
         }
@@ -119,7 +163,7 @@ extension ChartScore {
           if let bass = chord.bassPitchClass {
             sounding.append(UInt8(48 + (bass + project.semitones + 12) % 12))
           }
-          for note in sounding { try event(cell.tick, [0x90, note, 80]) }
+          for note in sounding { try event(tick, [0x90, note, 80]) }
         }
         if cell.end == chord.endFrame {
           for note in sounding { try event(end, [0x80, note, 0]) }

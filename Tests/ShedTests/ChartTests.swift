@@ -105,6 +105,38 @@ func validateXML(_ data: Data, in dir: URL) throws -> Int32 {
   #expect(abs(end - 3) < 0.00001)
 }
 
+@Test(arguments: [6000, 4000] as [SourceFrame])
+func midiMeasureBoundaries(lead: SourceFrame) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  // A half or a third of a beat, then 4/4, 3/4 and 4/4 again.
+  p.beatGrid = try BeatGrid.detected(
+    Array(stride(from: lead, to: 144000, by: 12000)),
+    downbeats: [lead, lead + 48000, lead + 84000, lead + 132000],
+    generator: "test", source: p.primarySource)
+  let data = try ChartScore(p).midi()
+  if lead == 6000 {
+    #expect(data.range(of: Data([0xff, 0x58, 4, 1, 3, 24, 8])) != nil)
+  }
+  #expect(data.range(of: Data([0xff, 0x58, 4, 3, 2, 24, 8])) != nil)
+  var handle: MusicSequence?
+  try #require(NewMusicSequence(&handle) == noErr)
+  let sequence = try #require(handle)
+  defer { DisposeMusicSequence(sequence) }
+  try #require(MusicSequenceFileLoadData(sequence, data as CFData, .midiType, []) == noErr)
+  for (i, offset) in [0.0, 4, 7, 11].enumerated() {
+    var beat = 0.0
+    let seconds = Double(lead) / 48000 + offset / 4
+    try #require(MusicSequenceGetBeatsForSeconds(sequence, seconds, &beat) == noErr)
+    beat = (beat * 960).rounded() / 960
+    var position = CABarBeatTime()
+    try #require(MusicSequenceBeatsToBarBeatTime(sequence, beat, 960, &position) == noErr)
+    #expect(position.bar == i + 2)
+    #expect(position.beat == 1 && position.subbeat == 0)
+  }
+}
+
 @Test @MainActor func chartPDF() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
