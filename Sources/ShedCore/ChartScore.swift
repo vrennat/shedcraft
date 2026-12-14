@@ -7,7 +7,9 @@ public struct ChartScore: Sendable {
     public let start, end: SourceFrame
     public let chord: ChordEvent?
     public let section: SongSection?
-    let tick, duration: Int
+    let tick: Int
+    /// Musical duration in ticks, independent of the local tempo.
+    public let duration: Int
     let tempo: Int?
   }
   public struct Bar: Sendable {

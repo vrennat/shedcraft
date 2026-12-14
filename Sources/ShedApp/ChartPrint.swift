@@ -67,11 +67,12 @@ final class ChartPrintView: NSView {
             145, top + 2, 370, 10)
         }
         text(row.bar == 0 ? "In" : String(row.bar), 0, top + 24, 40, 11)
-        let width = 472 / CGFloat(row.cells.count)
-        for (j, cell) in row.cells.enumerated() {
+        var x: CGFloat = 44
+        for (cell, width) in row.layout(in: bounds.width - x) {
           let label = cell.chord.map { project.chordLabel($0) } ?? "–"
           let fontSize = min(16, width / max(1, CGFloat(label.count) * 0.72))
-          text(label, 44 + width * CGFloat(j), top + 21, width - 2, fontSize, bold: true)
+          text(label, x, top + 21, max(0, width - 2), fontSize, bold: true)
+          x += width
         }
       }
     }

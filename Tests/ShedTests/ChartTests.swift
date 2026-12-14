@@ -137,6 +137,26 @@ func midiMeasureBoundaries(lead: SourceFrame) async throws {
   }
 }
 
+@Test @MainActor func partialBeatSpacing() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  p.chordDisplayMode = .concert
+  p.semitones = 0
+  // The last two beats differ in elapsed time but get the same musical width.
+  p.beatGrid = try BeatGrid.detected(
+    [12000, 36000, 60000, 72000, 108000, 120000, 132000], downbeats: [12000, 108000],
+    generator: "test", source: p.primarySource)
+  let row = try #require(ChartRow.rows(p).first { $0.bar == 1 })
+  let screen = row.layout(in: 416, spacing: 4)
+  #expect(screen.map(\.width) == [100, 50, 50, 100, 100])
+  let pdf = try #require(PDFDocument(data: ChartPrintView(p).pdf()))
+  let page = try #require(pdf.page(at: 0))
+  let chord = try #require(pdf.findString("C7", withOptions: []).first)
+  // The first C7 starts one and a half beats into a four-beat bar.
+  #expect(abs(chord.bounds(for: page).minX - (44 + 472 * 1.5 / 4)) < 1)
+}
+
 @Test @MainActor func chartPDF() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }

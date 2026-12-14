@@ -63,6 +63,12 @@ struct ChartRow: Identifiable {
   var section: SongSection? { cells[0].section }
   func contains(_ frame: SourceFrame) -> Bool { id <= frame && frame < cells.last!.end }
 
+  func layout(in width: CGFloat, spacing: CGFloat = 0) -> [(cell: ChartScore.Cell, width: CGFloat)] {
+    let available = max(0, width - spacing * CGFloat(cells.count - 1))
+    let ticks = cells.reduce(0) { $0 + $1.duration }
+    return cells.map { ($0, available * CGFloat($0.duration) / CGFloat(ticks)) }
+  }
+
   static func rows(_ project: Project) -> [ChartRow] {
     var rows = [ChartRow]()
     for bar in ChartScore(project).bars {
@@ -119,6 +125,38 @@ struct ChordChart: View {
 private struct ChartBody: View {
   let s: Session
   let rows: [ChartRow]
+
+  @ViewBuilder private func content(_ cell: ChartScore.Cell) -> some View {
+    if let chord = cell.chord {
+      if let target = s.editingChord?.position, cell.start <= target,
+        target < cell.end
+      {
+        // Keep the editor usable even over a very short slice of a beat.
+        SymbolField(s: s, target: target).frame(minWidth: 84, maxWidth: .infinity).zIndex(1)
+      } else {
+        let active = cell.start <= s.frame && s.frame < cell.end
+        Button {
+          s.beginChordEdit(at: cell.start)
+        } label: {
+          Text(s.p.chordLabel(chord)).font(.system(size: 16, weight: .semibold))
+            .lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
+            .frame(height: 30).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+          .background(
+            active ? Color.accentColor.opacity(0.32) : Color.secondary.opacity(0.09),
+            in: .rect(cornerRadius: 5)
+          )
+          .overlay(
+            RoundedRectangle(cornerRadius: 5)
+              .stroke(active ? Color.accentColor : .clear, lineWidth: 2)
+          )
+          .help("Edit concert chord · Return to save · Esc to cancel")
+      }
+    } else {
+      Text("–").frame(maxWidth: .infinity)
+    }
+  }
+
   var body: some View {
     let cursor = s.editingChord?.position ?? s.frame
     let current = rows.first { $0.contains(cursor) }?.id
@@ -131,35 +169,13 @@ private struct ChartBody: View {
               HStack(spacing: 4) {
                 Text(row.bar == 0 ? "In" : String(row.bar))
                   .monospacedDigit().foregroundStyle(.secondary).frame(width: 36)
-                ForEach(row.cells, id: \.start) { cell in
-                  if let chord = cell.chord {
-                    if let target = s.editingChord?.position, cell.start <= target,
-                      target < cell.end
-                    {
-                      SymbolField(s: s, target: target).frame(minWidth: 84, maxWidth: .infinity)
-                    } else {
-                      let active = cell.start <= s.frame && s.frame < cell.end
-                      Button {
-                        s.beginChordEdit(at: cell.start)
-                      } label: {
-                        Text(s.p.chordLabel(chord)).font(.system(size: 16, weight: .semibold))
-                          .lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
-                          .frame(height: 30).contentShape(Rectangle())
-                      }.buttonStyle(.plain)
-                        .background(
-                          active ? Color.accentColor.opacity(0.32) : Color.secondary.opacity(0.09),
-                          in: .rect(cornerRadius: 5)
-                        )
-                        .overlay(
-                          RoundedRectangle(cornerRadius: 5)
-                            .stroke(active ? Color.accentColor : .clear, lineWidth: 2)
-                        )
-                        .help("Edit concert chord · Return to save · Esc to cancel")
+                GeometryReader { proxy in
+                  HStack(spacing: 4) {
+                    ForEach(row.layout(in: proxy.size.width, spacing: 4), id: \.cell.start) { item in
+                      content(item.cell).frame(width: item.width)
                     }
-                  } else {
-                    Text("–").frame(maxWidth: .infinity)
                   }
-                }
+                }.frame(height: 30)
               }
             }.id(row.id)
           }
