@@ -20,8 +20,11 @@ public struct PCM: Sendable {
     var l = [Float]()
     var r = [Float]()
     while true {
+      // At end of file, older AVFoundation throws instead of returning no frames.
       do { try file.read(into: block) } catch let error as NSError
-        where error.domain == NSOSStatusErrorDomain && error.code == -39 && !l.isEmpty
+        where !l.isEmpty
+        && (file.framePosition >= file.length
+          || error.domain == NSOSStatusErrorDomain && error.code == -39)
       { break }
       if block.frameLength == 0 { break }
       l.append(contentsOf: UnsafeBufferPointer(start: channels[0], count: Int(block.frameLength)))

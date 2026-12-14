@@ -77,8 +77,8 @@ extension ChordEvent {
     if mode == .nashville { return degree(rootPitchClass, roman: false) + suffix + bass }
     let numeral = degree(rootPitchClass, roman: true)
     switch quality {
-    case "m", "m7": return numeral.lowercased() + suffix.dropFirst() + bass
-    case "dim", "dim7": return numeral.lowercased() + "°" + suffix.dropFirst(3) + bass
+    case "m", "m7": return numeral.lowercased() + String(suffix.dropFirst()) + bass
+    case "dim", "dim7": return numeral.lowercased() + "°" + String(suffix.dropFirst(3)) + bass
     case "m7b5": return numeral.lowercased() + "ø7" + bass
     default: return numeral + suffix + bass
     }
