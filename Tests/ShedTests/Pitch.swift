@@ -140,3 +140,44 @@ func pitchTiming() async throws {
     #expect(data.suffix(5) == Data(delta + [0xff, 0x2f, 0]))
   }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_PITCH_DOWNLOAD"] == "1"))
+func pitchNetworkInstall() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let model = try Model.read(registry, id: .pitch)
+  let manager = ModelDownloadManager(model, support: dir, block: 4 << 20, fetch: HTTPS.fetch)
+  #expect(try manager.installed() == nil)
+  let archive = try await manager.download { _ in }
+  #expect(try manager.installed() == archive)
+  let file = dir.appendingPathComponent("Shedcraft/Models/\(model.id)/\(model.sha256).zip")
+  var damaged = archive
+  damaged[0] ^= 1
+  try damaged.write(to: file)
+  #expect(throws: Error.self) { try manager.installed() }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_MUSESCORE4"] != nil))
+func museScoreNoteImport() async throws {
+  let path = try #require(ProcessInfo.processInfo.environment["SHED_MUSESCORE4"])
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let project = try await makeProject(dir, fixture(3))
+  let notes = [PitchNote(key: 64, start: 14400, end: 88000, bends: [])]
+  for snapped in [false, true] {
+    let input = dir.appendingPathComponent("notes-\(snapped).mid")
+    let output = input.deletingPathExtension().appendingPathExtension("musicxml")
+    let data = try NoteMIDI.encode(
+      notes, range: 0..<144000, rate: 48000,
+      grid: snapped ? project.resolvedGrid : nil)
+    try data.write(to: input, options: .withoutOverwriting)
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: path)
+    process.arguments = ["-o", output.path, input.path]
+    try process.run()
+    process.waitUntilExit()
+    try #require(process.terminationStatus == 0)
+    let xml = try String(contentsOf: output, encoding: .utf8)
+    #expect(xml.contains("<step>E</step>"))
+  }
+}
