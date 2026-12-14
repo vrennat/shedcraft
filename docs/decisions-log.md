@@ -132,3 +132,12 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
   so the app carries its own stapled ticket after copying. Assess the app
   as executable and the DMG as a signed container. Local builds use ad-hoc
   signing. See [M5 verification](m5-verification.md) for remaining gates.
+
+## M4 and M5 integration · 2026-12-14 · Claude
+
+- One feature holds the microphone at a time. Enabling local or YouTube mic
+  restart stops the other, and opening the YouTube window stops the local mic.
+- Closing the practice window pauses playback and releases the session, since
+  the YouTube window can keep the app running.
+- Open: the two modes still use separate silence detectors, and YouTube mode
+  has no Bluetooth mono warning.

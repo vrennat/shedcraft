@@ -146,6 +146,10 @@ extension Player: Transport {}
   }
   func close() {
     mic.stop()
+    if playing {
+      send(playing: 0)
+      playing = false
+    }
     suspended = true
     if phase == "Checking model",
       let sheet = NSApp.windows.first(where: { $0.isSheet && $0.sheetParent is PracticeWindow })

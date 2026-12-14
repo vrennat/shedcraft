@@ -120,8 +120,17 @@ actor VideoMeter {
   func stop() { capture.stopRunning() }
 }
 
+/// The embedded page never gets the microphone or camera.
+private final class DenyCapture: NSObject, WKUIDelegate {
+  func webView(
+    _ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+    initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
+  ) async -> WKPermissionDecision { .deny }
+}
+
 @MainActor @Observable final class VideoPractice {
   let web: WKWebView
+  @ObservationIgnored private let denyCapture = DenyCapture()
   var link = ""
   var message = "Paste a YouTube link to load the official player."
   var ready = false
@@ -147,6 +156,7 @@ actor VideoMeter {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .nonPersistent()
     web = WKWebView(frame: .zero, configuration: config)
+    web.uiDelegate = denyCapture
   }
   func close() {
     polling?.cancel()
@@ -269,6 +279,7 @@ actor VideoMeter {
   }
   func arm() {
     guard loop.enabled, loop.valid, !microphone else { return }
+    MicLease.shared.claim(self) { [weak self] in self?.disarm() }
     microphone = true
     metering = Task {
       let meter = VideoMeter()

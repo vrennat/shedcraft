@@ -114,3 +114,21 @@ private final class DeviceProbe: PracticeInput {
   p.practice?.holdBeats = -1
   #expect(throws: Error.self) { try p.validate() }
 }
+
+@Test @MainActor func oneMicrophoneUser() async {
+  let device = DeviceProbe()
+  let control = MicControl()
+  control.toggle(device) { true }
+  await control.pending?.value
+  #expect(device.inputRunning)
+  let other = NSObject()
+  var released = 0
+  MicLease.shared.claim(other) { released += 1 }
+  #expect(!control.enabled && !device.inputRunning)
+  MicLease.shared.claim(other) { released += 1 }
+  #expect(released == 0)
+  control.toggle(device) { true }
+  await control.pending?.value
+  #expect(released == 1 && control.enabled)
+  control.stop()
+}

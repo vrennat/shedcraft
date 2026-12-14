@@ -60,7 +60,10 @@ import UniformTypeIdentifiers
     document.offerRecovery()
   }
   @objc func openVideo() {
-    if let session = document.session, session.playing { session.perform(.pause) }
+    if let session = document.session {
+      if session.playing { session.perform(.pause) }
+      session.mic.stop()
+    }
     if video == nil { video = VideoWindow() }
     video?.makeKeyAndOrderFront(nil)
   }
@@ -185,6 +188,10 @@ final class PracticeWindow: NSWindow {
       return false
     }
     session = nil
+    // The app can outlive this window, so drop the views that retain the session.
+    window.contentViewController = nil
+    window.title = "Shedcraft"
+    welcome()
     return true
   }
   func choose() {
@@ -221,6 +228,7 @@ final class PracticeWindow: NSWindow {
   }
   func load(_ url: URL, recovery: RecoverySnapshot = RecoverySnapshot()) {
     guard !loading, session?.confirmClose() ?? true else { return }
+    window.makeKeyAndOrderFront(nil)
     loading = true
     session?.job?.cancel()
     session?.suspended = true

@@ -187,9 +187,11 @@ func midiMeasureBoundaries(lead: SourceFrame) async throws {
 
 private final class ChartPlayer: Transport {
   var renderFailed = false
+  var sent = [Int32]()
   func poll() -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
-    true
+    sent.append(playing)
+    return true
   }
 }
 
@@ -389,4 +391,19 @@ private final class ChartPlayer: Transport {
   #expect(view.accessibilityLabel() == "Piano roll, A0 to C8")
   #expect(view.accessibilityCustomActions()?.count == 2)
   #expect(view.accessibilityValue() as? String == "0 notes. ")
+}
+
+@Test @MainActor func closingStopsPlayback() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  _ = try await makeProject(dir, fixture())
+  let file = dir.appendingPathComponent("test.wav")
+  let player = ChartPlayer()
+  let s = Session(
+    try await Track.open(file), url: file, player: player,
+    recovery: RecoverySnapshot(in: dir))
+  s.perform(.play)
+  #expect(s.playing && player.sent.last == 1)
+  s.close()
+  #expect(!s.playing && player.sent.last == 0)
 }
