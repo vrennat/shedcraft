@@ -131,7 +131,7 @@ public struct BeatThis: BeatTracker {
     let provider = try MLDictionaryFeatureProvider(dictionary: [
       "spect": MLFeatureValue(multiArray: input)
     ])
-    let logits = try Self.aggregate(mel, progress: progress) { chunk in
+    let logits = try Self.ensemble(mel, progress: progress) { chunk in
       try autoreleasepool {
         try input.withUnsafeMutableBufferPointer(ofType: Float.self) { buffer, strides in
           guard strides[1] == 128, strides[2] == 1 else { throw CocoaError(.featureUnsupported) }
@@ -155,6 +155,71 @@ public struct BeatThis: BeatTracker {
   }
 
   typealias Logits = ([Float], [Float])
+
+  // This Core ML export goes weak on some 30 s windows of real songs: doubled
+  // beats and near-zero confidence that vanish when the window moves. Average
+  // a second pass whose windows are shifted by half. Leading zeros are silence.
+  static func ensemble(
+    _ mel: [Float], progress: ProgressHandler,
+    predict: ([Float]) throws -> Logits
+  ) throws -> Logits {
+    let shift = 744
+    // A single window has nothing to move against (and is masked to length).
+    guard mel.count / 128 > 2 * shift else {
+      return try aggregate(mel, progress: progress, predict: predict)
+    }
+    let first = try aggregate(mel, progress: { progress($0 / 2) }, predict: predict)
+    let second = try aggregate(
+      [Float](repeating: 0, count: shift * 128) + mel,
+      progress: { progress(0.5 + $0 / 2) }, predict: predict)
+    func mean(_ a: [Float], _ b: [Float]) -> [Float] {
+      a.indices.map { (a[$0] + b[shift + $0]) / 2 }
+    }
+    return (mean(first.0, second.0), mean(first.1, second.1))
+  }
+
+  // The network often marks the half bar as a downbeat too. Choose barlines
+  // that keep one meter for the song, leaving it only on sustained evidence.
+  // `strength` is the downbeat logit at each beat. Returns beat indices.
+  static func barlines(_ strength: [Float], meter: Int) -> [Int] {
+    guard meter > 1, !strength.isEmpty else { return Array(strength.indices) }
+    let penalty: Float = 20
+    let states = 2 * meter
+    // state = beats since the last barline; a pickup may start at any of them.
+    var score = (0..<states).map { $0 == 0 ? strength[0] : $0 < meter ? 0 : -.infinity }
+    var back = [[Int]]()
+    for value in strength.dropFirst() {
+      var next = [Float](repeating: -.infinity, count: states)
+      var from = [Int](repeating: 0, count: states)
+      for p in 0..<states {
+        // A long bar already paid when it passed the meter.
+        let start = score[p] + value - (p >= meter - 1 ? 0 : penalty)
+        if start > next[0] { (next[0], from[0]) = (start, p) }
+        guard p + 1 < states else { continue }
+        let stay = score[p] - (p + 1 == meter ? penalty : 0)
+        if stay > next[p + 1] { (next[p + 1], from[p + 1]) = (stay, p) }
+      }
+      score = next
+      back.append(from)
+    }
+    var p = score.indices.max { score[$0] < score[$1] }!
+    var result = [Int]()
+    for i in strength.indices.reversed() {
+      if p == 0 { result.append(i) }
+      if i > 0 { p = back[i - 1][p] }
+    }
+    return result.reversed()
+  }
+
+  // The usual number of beats between picked downbeats. Half bars can outvote
+  // whole bars, so four wins over two when it appears often enough.
+  static func meter(_ positions: [Int]) -> Int {
+    let widths = zip(positions, positions.dropFirst()).map { $1 - $0 }
+      .filter { (2...12).contains($0) }
+    let counts = Dictionary(grouping: widths, by: { $0 }).mapValues(\.count)
+    let usual = counts.keys.sorted().max { counts[$0]! < counts[$1]! } ?? 4
+    return usual == 2 && 4 * counts[4, default: 0] >= counts[2, default: 0] ? 4 : usual
+  }
 
   // split_piece + aggregate_prediction(keep_first). Slide the last window
   // left, overwrite overlaps in reverse order and discard six frames per edge.
@@ -213,6 +278,14 @@ public struct BeatThis: BeatTracker {
       }
       let t = beats.isEmpty ? time : beats[nearest]
       if downbeats.last != t { downbeats.append(t) }
+    }
+    let positions = downbeats.compactMap { beats.firstIndex(of: $0) }
+    if positions.count > 4 {  // too few to establish a meter
+      let strength = beats.map { time in
+        let i = Int(time.rounded())
+        return logits.1[max(0, i - 2)...min(logits.1.count - 1, i + 2)].max()!
+      }
+      downbeats = barlines(strength, meter: meter(positions)).map { beats[$0] }
     }
     func frame(_ t: Double) -> Int64 { min(length - 1, Int64((t * rate).rounded())) }
     return BeatPrediction(beats: beats.map(frame), downbeats: downbeats.map(frame))

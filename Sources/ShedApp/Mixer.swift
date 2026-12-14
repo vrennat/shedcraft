@@ -41,7 +41,9 @@ extension Session {
 
   func analyze() {
     run("Analyzing chords and sections") { session in
-      let result = try await AnalysisActor().analyze(session.track.pcm, project: session.p,
+      let stems = session.p.stems.compactMap { session.assets[$0.id] }
+      let result = try await AnalysisActor().analyze(
+        session.track.pcm, project: session.p, stems: stems,
         progress: session.report("Analyzing chords and sections"))
       try Task.checkCancellation()
       guard !session.suspended else { return }
@@ -49,10 +51,15 @@ extension Session {
       session.edit { $0 = next }
       // The chart is where chords appear, so show it.
       session.chartVisible = true
-      session.message =
+      let found =
         next.sections.count > 1
-        ? "Chords and \(next.sections.count) sections are in the chart. Automatic results need checking."
-        : "Chords are in the chart. No distinct sections were found. Automatic results need checking."
+        ? "Chords and \(next.sections.count) sections are in the chart."
+        : "Chords are in the chart. No distinct sections were found."
+      let tip =
+        stems.contains { $0.track.external == nil }
+        ? "Automatic results need checking."
+        : "Separate stems first for better chords."
+      session.message = "\(found) \(tip)"
     }
   }
 

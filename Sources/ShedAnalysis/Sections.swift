@@ -39,7 +39,10 @@ enum SectionSegmenter {
     // recurring changes of harmony inside a repeating progression.
     let scores = candidates.map(\.score).sorted()
     let median = scores.isEmpty ? 0 : scores[scores.count / 2]
-    let threshold = max(0.18, median * 1.5)
+    // Distinct harmony clears 0.18. A real song in one key may peak near 0.1,
+    // so there a break only has to stand out against that song's strongest.
+    let strongest = scores.last ?? 0
+    let threshold = max(0.045, median * 1.5, min(0.18, 0.55 * strongest))
     var starts = [0]
     var lastScore = 0.0
     for i in candidates.indices {

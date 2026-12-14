@@ -68,9 +68,10 @@ use Beat This! after an optional download. Drag a barline on the numbered
 ruler above the zoomed waveform to lock it. Locked bars appear in orange.
 Use `[` and `]` to step by bar.
 
-Choose **Analyze Chords & Sections** to chart the original mix on the current
-grid. This works offline with a manual grid. Run it again after changing the
-timing. Click a section above the overview to loop it. `Option+[` and `Option+]`
+Choose **Analyze Chords & Sections** to chart the song on the current grid.
+It reads the separated bass and Other stems when both exist, which gives better
+chords than the original mix. This works offline with a manual grid. Run it
+again after changing the timing. Click a section above the overview to loop it. `Option+[` and `Option+]`
 move the loop between sections.
 
 Press C to show or hide the chart. Choose Concert, Roman or Nashville, and
