@@ -48,35 +48,49 @@ struct Fader: View {
       : CGPoint(x: knob / 2 + p * length, y: size.height / 2)
   }
 
+  private func length(_ size: CGSize) -> CGFloat {
+    max(1, (vertical ? size.height : size.width) - knob)
+  }
+
+  private func drag(to location: CGPoint, in size: CGSize) {
+    let offset: CGFloat = (vertical ? location.y : location.x) - knob / 2
+    let fraction = Double(offset / length(size))
+    position = min(1, max(0, vertical ? 1 - fraction : fraction))
+  }
+
+  // Kept apart from `body`: Xcode 26 cannot type-check it as one expression.
+  private func rail(_ size: CGSize) -> some View {
+    let from: CGPoint = point(rest, in: size)
+    let to: CGPoint = point(position, in: size)
+    var fill = Path()
+    fill.move(to: from)
+    fill.addLine(to: to)
+    let groove = Capsule().fill(Color.primary.opacity(0.12))
+      .frame(width: vertical ? 4 : nil, height: vertical ? nil : 4)
+    let notch = Capsule().fill(Color.primary.opacity(0.35))
+      .frame(width: vertical ? 12 : 2, height: vertical ? 2 : 12)
+      .position(from)
+    let level = fill.stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+    let thumb = Circle().fill(Color.white)
+      .shadow(color: Color.black.opacity(0.35), radius: 1.5, y: 1)
+      .frame(width: knob, height: knob)
+      .position(to)
+    return ZStack {
+      groove
+      notch
+      level
+      thumb
+    }
+  }
+
   var body: some View {
     GeometryReader { geo in
-      let size = geo.size
-      let length = max(1, (vertical ? size.height : size.width) - knob)
-      let point = { point($0, in: size) }
-      ZStack {
-        Capsule().fill(.primary.opacity(0.12))
-          .frame(width: vertical ? 4 : nil, height: vertical ? nil : 4)
-        Capsule().fill(.primary.opacity(0.35))
-          .frame(width: vertical ? 12 : 2, height: vertical ? 2 : 12)
-          .position(point(rest))
-        Path {
-          $0.move(to: point(rest))
-          $0.addLine(to: point(position))
-        }.stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-        Circle().fill(.white).shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
-          .frame(width: knob, height: knob).position(point(position))
-      }
-      .contentShape(Rectangle())
-      .gesture(
-        DragGesture(minimumDistance: 0).onChanged { drag in
-          let p =
-            vertical
-            ? 1 - (drag.location.y - knob / 2) / length
-            : (drag.location.x - knob / 2) / length
-          position = min(1, max(0, p))
-        }
-      )
-      .simultaneousGesture(TapGesture(count: 2).onEnded { position = rest })
+      rail(geo.size)
+        .contentShape(Rectangle())
+        .gesture(
+          DragGesture(minimumDistance: 0).onChanged { drag(to: $0.location, in: geo.size) }
+        )
+        .simultaneousGesture(TapGesture(count: 2).onEnded { position = rest })
     }
     .frame(width: vertical ? 24 : nil, height: vertical ? nil : 18)
     .opacity(enabled ? 1 : 0.4)
