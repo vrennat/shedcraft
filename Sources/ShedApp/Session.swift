@@ -71,6 +71,9 @@ extension Player: Transport {}
   var speed: Double
   var count = 0
   var zoom = 4.0
+  var pinnedWave: WavePage?
+  var chartVisible = false
+  var editingChord: ChordDraft?
   var loopName = ""
   var suspended = false
   var learning: Action?

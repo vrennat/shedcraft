@@ -42,6 +42,6 @@ if grep -Eq '\.package[[:space:]]*\(|XCRemoteSwiftPackageReference' Package.swif
     echo 'Unreviewed package dependency. Review licensing and extend the inventory.' >&2
     exit 1
 fi
-find Sources/ShedDSP/vendor Resources/Brand/web/fonts -type f | LC_ALL=C sort | xargs shasum -a 256 > "$fixture/current"
+find Sources/ShedDSP/vendor Resources/Brand/web/fonts Tests/Fixtures/musicxml -type f | LC_ALL=C sort | xargs shasum -a 256 > "$fixture/current"
 diff -u scripts/vendor.sha256 "$fixture/current"
 echo 'Source scan and pinned vendor inventory passed'

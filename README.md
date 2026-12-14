@@ -25,8 +25,8 @@ anchor. Drag to create a loop of at least 50 ms, drag its edges to adjust it, or
 Pinch the main waveform or use the zoom slider. Space plays or stops at the
 anchor. Shift-Space pauses in place. I and O set loop points, L toggles looping,
 and Backspace restarts with the selected count-in. B taps the tempo and adds
-a beat marker. M adds a bar and Shift-M adds a section. The manual grid uses
-four beats per bar. See [the shortcut map](docs/SPEC-APPENDIX.md#a2-canonical-keyboard--foot-pedal-shortcut-map)
+a beat marker. M adds a bar and Shift-M adds a section. The manual grid defaults
+to four beats per bar. See [the shortcut map](docs/SPEC-APPENDIX.md#a2-canonical-keyboard--foot-pedal-shortcut-map)
 for the transport controls.
 
 Connect MIDI devices before opening a track. Choose an action in MIDI learn and
@@ -39,8 +39,32 @@ and between autosaves. After a crash, choose Recover on launch and save
 the recovered copy as a new project. Keep the source recording. If access
 is lost, select it again. Shedcraft checks its SHA-256 and decoded format.
 Save a Copy preserves a separate project after a conflict.
-Command-E exports to a **new** WAV or M4A path. The active trainer speed applies
-during playback. The click, count-in and reference tone are monitor-only.
+Command-E offers audio and chart formats. Export audio to a **new** WAV or M4A
+path. The active trainer speed applies during playback. The click, count-in and reference tone are monitor-only.
+
+## Beats and chord charts
+
+Set the meter, tap a tempo and place bar one, or choose **Detect Beats** to
+use Beat This! after an optional download. Drag a barline on the numbered
+ruler above the zoomed waveform to lock it. Locked bars appear in orange.
+Use `[` and `]` to step by bar.
+
+Choose **Analyze Chords & Sections** to chart the original mix on the current
+grid. This works offline with a manual grid. Run it again after changing the
+timing. Click a section above the overview to loop it. `Option+[` and `Option+]`
+move the loop between sections.
+
+Press C to show or hide the chart. Choose Concert, Roman or Nashville, and
+set the key if needed. Click a chord or press Command-K at the playhead.
+Type a Concert symbol at the current transposition (for example Ebm7, C/E
+or N.C.). Return saves, Escape cancels and Command-Z undoes. Edit a section
+name in its header and press Return. Reanalysis preserves committed edits.
+
+Command-P prints the chart. Command-E offers a vector PDF in the displayed
+notation, MusicXML 4.0 with chord symbols and rehearsal marks, or MIDI with
+chord notes, tempo changes and section markers. Choose a new file. MusicXML
+and MIDI use transposed Concert pitch. Chart exports cover the full song
+at source timing regardless of practice speed.
 
 ## Stems and pitch
 
@@ -86,7 +110,7 @@ The offline runner checks for an explicit socket denial before running Swift
 Testing and the C++ render probe. Use `--already-restricted` inside an existing
 outbound-denied sandbox. RTSan requires a compatible Clang or Homebrew LLVM 20+.
 See the [M1 results and manual checks](docs/m1-verification.md),
-[M2 results](docs/m2-verification.md) and [blind listening protocol](docs/bakeoff.md).
+[M2 results](docs/m2-verification.md), [M3 results](docs/m3-verification.md) and [blind listening protocol](docs/bakeoff.md).
 
 Run `scripts/package-dmg.sh` without release variables for an unsigned local
 image in .build/distribution. Move an existing image before rerunning. For an

@@ -53,7 +53,7 @@ struct Deck: View {
   }
   var beat: BeatAnchor? { s.timing.index(at: s.frame).map { s.timing.beats[$0] } }
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
+    VStack(alignment: .leading, spacing: s.chartVisible ? 8 : 14) {
       HStack(spacing: 14) {
         Button {
           s.perform(.play)
@@ -86,7 +86,10 @@ struct Deck: View {
           s.p.snap
         ).accessibilityLabel("Fine pitch")
       }
-      Wave(s: s, overview: true).frame(height: 58).clipShape(.rect(cornerRadius: 7))
+      VStack(spacing: 2) {
+        if !s.p.sections.isEmpty { SectionStrip(s: s) }
+        Wave(s: s, overview: true).frame(height: s.chartVisible ? 34 : 58)
+      }.clipShape(.rect(cornerRadius: 7))
       HStack {
         Toggle("Loop", isOn: s.binding(\.loop)).toggleStyle(.button)
           .disabled(!s.p.validLoop(s.p.a, s.p.b))
@@ -98,10 +101,16 @@ struct Deck: View {
         Image(systemName: "magnifyingglass")
         Slider(value: $s.zoom, in: 1...64).frame(width: 120).accessibilityLabel("Zoom")
       }
-      Wave(s: s, overview: false).frame(minHeight: 120, maxHeight: .infinity).clipShape(
-        .rect(cornerRadius: 9))
+      VSplitView {
+        VStack(spacing: 0) {
+          BarRuler(s: s)
+          Wave(s: s, overview: false).frame(minHeight: 60)
+        }.clipShape(.rect(cornerRadius: 7))
+        if s.chartVisible { ChordChart(s: s).frame(minHeight: 132, idealHeight: 220) }
+      }
       HStack {
-        Text("Click to seek · Drag a loop · Shift-drag to scrub").foregroundStyle(.secondary)
+        Toggle("Chart", isOn: $s.chartVisible).toggleStyle(.button).help("Show or hide chart (C)")
+        Text("Drag a loop · Shift-drag to scrub").foregroundStyle(.secondary)
         Spacer()
         ForEach([Action.section, .bar, .beat], id: \.self) { a in
           Button("+ " + a.rawValue) { s.perform(a) }

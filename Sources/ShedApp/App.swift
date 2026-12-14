@@ -35,9 +35,13 @@ import UniformTypeIdentifiers
       .target = self
     file.addItem(withTitle: "Save a Copy…", action: #selector(copyProject), keyEquivalent: "S")
       .target = self
-    file.addItem(withTitle: "Export Audio…", action: #selector(exportFile), keyEquivalent: "e")
+    file.addItem(withTitle: "Export…", action: #selector(exportFile), keyEquivalent: "e")
+      .target = self
+    file.addItem(withTitle: "Print Chart…", action: #selector(printChart), keyEquivalent: "p")
       .target = self
     let edit = menu("Edit")
+    edit.addItem(withTitle: "Edit Chord", action: #selector(editChord), keyEquivalent: "k")
+      .target = self
     edit.addItem(withTitle: "Undo", action: #selector(undoEdit), keyEquivalent: "z").target = self
     edit.addItem(withTitle: "Redo", action: #selector(redoEdit), keyEquivalent: "Z").target = self
     for (title, key, selector) in [
@@ -57,6 +61,11 @@ import UniformTypeIdentifiers
   @objc func openFile() { document.choose() }
   @objc func copyProject() { document.session?.save(copy: true) }
   @objc func saveFile() { document.session?.save() }
+  @objc func printChart() { if !document.loading { document.session?.printChart() } }
+  @objc func editChord() {
+    guard !document.loading, let s = document.session else { return }
+    s.beginChordEdit(at: s.frame)
+  }
   @objc func exportFile() { document.exportSheet() }
   @objc func undoEdit() { if !document.loading { document.session?.undo.undo() } }
   @objc func redoEdit() { if !document.loading { document.session?.undo.redo() } }
@@ -83,6 +92,10 @@ final class PracticeWindow: NSWindow {
   override func sendEvent(_ event: NSEvent) {
     if event.type == .keyDown, let session, !(firstResponder is NSTextView) {
       let mods = event.modifierFlags.intersection([.command, .option, .shift, .control])
+      if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "c" {
+        if !event.isARepeat { session.chartVisible.toggle() }
+        return
+      }
       let numbers: [UInt16] = [18, 19, 20, 21]
       if let slot = numbers.firstIndex(of: event.keyCode), mods == .command || mods == .option {
         session.perform(mods == .command ? Action.solos[slot] : Action.mutes[slot])
@@ -241,21 +254,32 @@ final class PracticeWindow: NSWindow {
     }
   }
   func exportSheet() {
-    guard let session else { return }
+    guard !loading, let session, window.attachedSheet == nil else { return }
     let alert = NSAlert()
-    alert.messageText = "Export processed audio"
-    alert.informativeText = "The bounce includes speed, pitch, stem mix, channels and EQ."
-    let options = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 250, height: 30))
-    options.addItems(withTitles: [
-      "Full track · WAV", "A–B loop · WAV", "Full track · M4A", "A–B loop · M4A",
-    ])
+    alert.messageText = "Export"
+    alert.informativeText = session.p.chords.isEmpty
+      ? "Analyze chords and sections to enable chart export."
+      : "Audio includes playback settings. Charts use the full track and current transposition."
+    let options = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 30))
+    let audio = ["Full track · WAV", "A–B loop · WAV", "Full track · M4A", "A–B loop · M4A"]
+    options.addItems(withTitles: audio + ChartFormat.allCases.map { "Chord chart · " + $0.title })
+    options.autoenablesItems = false
+    for i in audio.count..<options.numberOfItems {
+      options.item(at: i)?.isEnabled = !session.p.chords.isEmpty
+    }
     options.selectItem(at: session.p.loop ? 1 : 0)
     alert.accessoryView = options
     alert.addButton(withTitle: "Export…")
     alert.addButton(withTitle: "Cancel")
-    if alert.runModal() == .alertFirstButtonReturn {
-      session.export(
-        loop: options.indexOfSelectedItem % 2 == 1, aac: options.indexOfSelectedItem >= 2)
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard response == .alertFirstButtonReturn, self?.session === session,
+        !session.suspended else { return }
+      let i = options.indexOfSelectedItem
+      if i >= audio.count {
+        session.exportChart(ChartFormat.allCases[i - audio.count])
+      } else {
+        session.export(loop: i % 2 == 1, aac: i >= 2)
+      }
     }
   }
 }

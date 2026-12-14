@@ -1,0 +1,217 @@
+import AppKit
+import AudioToolbox
+import PDFKit
+import ShedAudio
+import ShedCore
+import Testing
+
+@testable import ShedApp
+
+private func example(_ dir: URL) async throws -> Project {
+  var p = try await makeProject(dir, fixture(3))
+  p.primarySource.name = "A & B <song>"
+  p.semitones = -2
+  p.chordDisplayMode = .roman
+  p.speedRatio = 0.5
+  p.beatGrid = try BeatGrid.detected(
+    [12000, 36000, 60000, 84000, 108000, 120000, 132000], downbeats: [12000, 108000],
+    generator: "test", source: p.primarySource)
+  p.setKey(tonic: 5, minor: true)
+  p.sections = [
+    SongSection(startFrame: 0, endFrame: 108000, label: "A & <B>"),
+    SongSection(startFrame: 108000, endFrame: 144000, label: "Café"),
+  ]
+  p.chords = [
+    ChordEvent(startFrame: 0, endFrame: 12000, rootPitchClass: nil, quality: ""),
+    ChordEvent(
+      startFrame: 12000, endFrame: 48000, rootPitchClass: 5, quality: "m7",
+      bassPitchClass: 0),
+    ChordEvent(startFrame: 48000, endFrame: 108000, rootPitchClass: 0, quality: "7"),
+    ChordEvent(startFrame: 108000, endFrame: 144000, rootPitchClass: 5, quality: "m"),
+  ]
+  try p.validate()
+  return p
+}
+
+func validateXML(_ data: Data, in dir: URL) throws -> Int32 {
+  let xml = dir.appendingPathComponent("chart.musicxml")
+  try data.write(to: xml)
+  let schema = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().appendingPathComponent("Fixtures/musicxml/musicxml.xsd")
+  let task = Process()
+  task.executableURL = URL(fileURLWithPath: "/usr/bin/xmllint")
+  task.arguments = ["--nonet", "--noout", "--schema", schema.path, xml.path]
+  try task.run()
+  task.waitUntilExit()
+  return task.terminationStatus
+}
+
+@Test func chartXML() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  let data = try ChartScore(p).musicXML()
+  let xml = String(decoding: data, as: UTF8.self)
+  #expect(xml.contains("<rehearsal>A &amp; &lt;B&gt;</rehearsal>"))
+  #expect(xml.contains("<rehearsal>Café</rehearsal>"))
+  #expect(xml.contains("<root-step>E</root-step><root-alter>-1</root-alter>"))
+  #expect(xml.contains("<bass-step>B</bass-step><bass-alter>-1</bass-alter>"))
+  #expect(xml.contains("<kind>minor-seventh</kind>"))
+  #expect(xml.contains("<duration>480</duration>"))
+  #expect(xml.components(separatedBy: "<measure ").count == 4)
+  #expect(try validateXML(data, in: dir) == 0)
+  let invalid = xml.replacingOccurrences(of: "minor-seventh", with: "invalid-quality")
+  #expect(try validateXML(Data(invalid.utf8), in: dir) != 0)
+
+  let kinds = ["maj", "m", "7", "m7", "maj7", "dim", "dim7", "m7b5", "aug", "sus2", "sus4"]
+  p.beatGrid = nil
+  p.chords = kinds.enumerated().map { i, quality in
+    ChordEvent(
+      startFrame: Int64(i * 12000), endFrame: Int64((i + 1) * 12000),
+      rootPitchClass: i, quality: quality)
+  }
+  #expect(try validateXML(ChartScore(p).musicXML(), in: dir) == 0)
+}
+
+@Test func chartMIDI() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  let data = try ChartScore(p).midi()
+  #expect(data.range(of: Data([0xff, 6, 7]) + Data("A & <B>".utf8)) != nil)
+  #expect(data.range(of: Data([0xff, 6, 5]) + Data("Café".utf8)) != nil)
+  #expect(data.range(of: Data([0x90, 63, 80])) != nil)
+  #expect(data.range(of: Data([0x90, 58, 80])) != nil)
+  var handle: MusicSequence?
+  try #require(NewMusicSequence(&handle) == noErr)
+  let sequence = try #require(handle)
+  defer { DisposeMusicSequence(sequence) }
+  try #require(MusicSequenceFileLoadData(sequence, data as CFData, .midiType, []) == noErr)
+  for (beat, second) in [(0.5, 0.25), (2.0, 1.0), (4.5, 2.25), (7.5, 3.0)] {
+    var time = 0.0
+    #expect(MusicSequenceGetSecondsForBeats(sequence, beat, &time) == noErr)
+    #expect(abs(time - second) < 0.00001)
+  }
+  p.beatGrid?.setMeter(Meter(6, 8))
+  let compound = try ChartScore(p).midi()
+  #expect(compound.range(of: Data([0xff, 0x58, 4, 6, 3, 24, 8])) != nil)
+  var secondHandle: MusicSequence?
+  try #require(NewMusicSequence(&secondHandle) == noErr)
+  let sixEight = try #require(secondHandle)
+  defer { DisposeMusicSequence(sixEight) }
+  try #require(MusicSequenceFileLoadData(sixEight, compound as CFData, .midiType, []) == noErr)
+  var end = 0.0
+  #expect(MusicSequenceGetSecondsForBeats(sixEight, 3.75, &end) == noErr)
+  #expect(abs(end - 3) < 0.00001)
+}
+
+@Test @MainActor func chartPDF() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  p.beatGrid = nil
+  p.bpm = 400
+  p.semitones = 0
+  p.chordDisplayMode = .concert
+  var grid = p.resolvedGrid
+  grid.setMeter(Meter(2, 4))
+  p.beatGrid = grid
+  let single = try #require(PDFDocument(data: ChartPrintView(p).pdf()))
+  #expect(single.pageCount == 1)
+  #expect(single.string?.contains("Fm7/C") == true)
+  p.primarySource.frameCount = 48_000 * 24
+  p.sections[1].endFrame = p.primarySource.frameCount
+  p.sections[1].label = "Last"
+  p.sections[0].endFrame = p.primarySource.frameCount - 48_000
+  p.sections[1].startFrame = p.sections[0].endFrame
+  p.chords[3].endFrame = p.primarySource.frameCount
+  p.beatGrid = nil
+  let view = ChartPrintView(p)
+  let multi = try #require(PDFDocument(data: view.pdf()))
+  try #require(multi.pageCount == view.pages && view.pages > 1)
+  #expect(multi.page(at: 0)?.string?.contains("Fm7/C") == true)
+  #expect(multi.page(at: view.pages - 1)?.string?.contains("Last") == true)
+}
+
+private final class ChartPlayer: Transport {
+  var renderFailed = false
+  func poll() -> Position? { nil }
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
+    true
+  }
+}
+
+@Test @MainActor func chartEditor() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let project = try await example(dir)
+  let file = dir.appendingPathComponent("test.wav")
+  let s = Session(
+    try await Track.open(file), url: file, player: ChartPlayer(),
+    recovery: RecoverySnapshot(in: dir))
+  defer { s.close() }
+  s.undo.groupsByEvent = false
+  s.undo.beginUndoGrouping()
+  s.edit { $0 = project }
+  s.undo.endUndoGrouping()
+  let rows = ChartRow.rows(s.p)
+  #expect(rows.map(\.bar) == [0, 1, 2])
+  #expect(rows.filter { $0.contains(108000) }.map(\.bar) == [2])
+  #expect(rows[1].cells.map(\.start) == [12000, 36000, 48000, 60000, 84000])
+  s.beginChordEdit(at: 36000)
+  #expect(s.chartVisible && s.editingChord?.position == 36000)
+  s.editingChord?.text = "?"
+  #expect(!s.commitChord())
+  s.undo.beginUndoGrouping()
+  s.editingChord?.text = "C/G"
+  #expect(s.commitChord())
+  s.undo.endUndoGrouping()
+  #expect(s.p.chords[1].rootPitchClass == 2 && s.p.chords[1].bassPitchClass == 9)
+  #expect(!s.commitChord())
+  s.undo.undo()
+  #expect(s.p == project)
+  s.beginChordEdit(at: 36000)
+  s.undo.beginUndoGrouping()
+  s.perform(.up)
+  #expect(s.commitChord())
+  s.undo.endUndoGrouping()
+  #expect(s.p.chords[1].rootPitchClass == 5)
+  s.undo.undo()
+  s.beginChordEdit(at: 36000)
+  s.editingChord?.text = "Ab"
+  s.undo.beginUndoGrouping()
+  s.edit { $0.chords[1].id = UUID() }
+  #expect(s.editingChord?.text == "Ab")
+  #expect(s.commitChord())
+  #expect(s.p.chords[1].rootPitchClass == 10)
+  s.undo.endUndoGrouping()
+  s.undo.undo()
+  s.beginChordEdit(at: 36000)
+  s.undo.beginUndoGrouping()
+  s.edit { $0.chords[1].endFrame -= 1 }
+  #expect(!s.commitChord())
+  #expect(!s.p.chords[1].isUserEdited)
+  s.undo.endUndoGrouping()
+  s.undo.undo()
+  let heading = s.p.sections[0]
+  s.undo.beginUndoGrouping()
+  s.edit {
+    $0.sections[0].id = UUID()
+    $0.sections[0].endFrame = 84000
+    $0.sections[1].startFrame = 84000
+  }
+  s.renameSection(heading, to: "Verse")
+  #expect(s.p.sections[0].label == heading.label)
+  s.renameSection(s.p.sections[0], to: "Intro")
+  #expect(s.p.sections[0].label == "Intro" && s.p.sections[0].isUserEdited)
+  s.undo.endUndoGrouping()
+  s.undo.undo()
+  let page = WavePage(84000, s.length, 2)
+  let moved = page.position(page.x(103200, 900), 900)
+  s.undo.beginUndoGrouping()
+  s.lockBar(2, at: moved)
+  s.undo.endUndoGrouping()
+  #expect(s.timing.beats[4].sourceFrame == 103200 && s.timing.beats[4].isUserLocked)
+  s.undo.undo()
+  #expect(s.p == project)
+}

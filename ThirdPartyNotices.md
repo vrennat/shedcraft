@@ -47,3 +47,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## MusicXML 4.0 validation schemas (tests only)
+
+[W3C MusicXML v4.0](https://github.com/w3c/musicxml/tree/v4.0/schema)
+supplies musicxml.xsd, xlink.xsd and the W3C XML namespace schema xml.xsd.
+Copyright © 2004–2021 the Contributors to the MusicXML Specification,
+published by the W3C Music Notation Community Group under the
+[W3C Community Final Specification Agreement](https://www.w3.org/community/about/agreements/final/).
+Original notices remain in the schemas. Shedcraft uses relative imports for
+offline validation and normalizes line endings and trailing whitespace.

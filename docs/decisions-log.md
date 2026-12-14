@@ -65,3 +65,18 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
 - Compute Foote novelty directly from weighted chroma differences to avoid
   storing a song-sized similarity matrix. Near a broad peak, allow one bar
   of adjustment when the next phrase repeats an earlier section.
+
+## M3 phase 3 · 2026-12-13 · Codex
+
+- Share a read-only projection of the live grid and source-frame edits across
+  screen, print and exports. Cut at beat, section and chord boundaries so a
+  moved grid cannot erase a partial-beat edit. Use 960 divisions per quarter
+  and derive partial pickup and tail durations from the nearest pulse.
+- Keep bar dragging in a dedicated ruler to preserve waveform loop and scrub
+  gestures. Pin its viewport during the drag and commit one lock on release.
+  Freeze the Concert input shift when editing begins because a MIDI pedal
+  can change pitch during text entry.
+- PDF follows the displayed notation. MusicXML and MIDI use transposed
+  Concert pitch at source timing for interchange. MIDI uses a single track
+  with chord voicings, meter, tempo changes and section markers. Use a new
+  destination for each export to protect existing recordings and projects.

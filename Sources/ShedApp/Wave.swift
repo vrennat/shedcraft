@@ -11,7 +11,7 @@ struct Wave: NSViewRepresentable {
     return view
   }
   func updateNSView(_ view: WaveView, context: Context) {
-    view.update(frame: s.frame, project: s.p, zoom: s.zoom)
+    view.update(frame: s.frame, project: s.p, zoom: s.zoom, pinned: s.pinnedWave)
   }
 }
 
@@ -56,14 +56,13 @@ final class WaveView: MTKView {
       pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
     } catch { editor.message = "Waveform unavailable · \(error.localizedDescription)" }
   }
-  func update(frame: Int64, project: Project, zoom: Double) {
+  func update(frame: Int64, project: Project, zoom: Double, pinned: WavePage? = nil) {
     playhead = frame
     if dragStart == nil {
-      let length = project.primarySource.frameCount
-      span = max(1, Int64(Double(length) / (overview ? 1 : zoom)))
-      // Page by half a viewport so the waveform stays still while playing.
-      let page = max(1, span / 2)
-      start = min(length - span, max(0, (frame - span / 4) / page * page))
+      let page = overview ? WavePage(frame, project.primarySource.frameCount, 1)
+        : pinned ?? WavePage(frame, project.primarySource.frameCount, zoom)
+      start = page.start
+      span = page.span
     }
     needsDisplay = true
   }
@@ -182,5 +181,102 @@ final class WaveView: MTKView {
   }
   override func magnify(with event: NSEvent) {
     if let s = session { s.zoom = min(64, max(1, s.zoom * (1 + event.magnification))) }
+  }
+}
+
+struct WavePage {
+  let span, start: SourceFrame
+  init(_ frame: SourceFrame, _ length: SourceFrame, _ zoom: Double) {
+    span = max(1, Int64(Double(length) / zoom))
+    let page = max(1, span / 2)
+    start = min(length - span, max(0, (frame - span / 4) / page * page))
+  }
+  func x(_ frame: SourceFrame, _ width: CGFloat) -> CGFloat {
+    CGFloat(frame - start) / CGFloat(span) * width
+  }
+  func position(_ x: CGFloat, _ width: CGFloat) -> SourceFrame {
+    start + Int64((min(1, max(0, x / max(1, width))) * CGFloat(span)).rounded())
+  }
+}
+
+struct SectionStrip: View {
+  let s: Session
+  var body: some View {
+    GeometryReader { geo in
+      let page = WavePage(0, s.length, 1)
+      let width = geo.size.width
+      ZStack(alignment: .leading) {
+        ForEach(s.p.sections) { section in
+          let x = page.x(section.startFrame, width)
+          let selected = s.p.loop && s.p.a == section.startFrame && s.p.b == section.endFrame
+          Button { s.select(section.startFrame, section.endFrame) } label: {
+            Text(section.label).font(.callout.bold()).lineLimit(1)
+              .frame(width: max(0, page.x(section.endFrame, width) - x - 1), height: 24)
+              .background(selected ? Color.accentColor.opacity(0.45) : Color.blue.opacity(0.18))
+              .clipped().contentShape(Rectangle())
+          }.buttonStyle(.plain).help("Loop \(section.label)").offset(x: x)
+        }
+      }.frame(width: width, alignment: .leading)
+    }.frame(height: 24)
+  }
+}
+
+struct BarRuler: View {
+  let s: Session
+  @State private var moving: BeatAnchor?
+  @State private var preview: SourceFrame = 0
+  @GestureState private var dragging = false
+  var body: some View {
+    GeometryReader { geo in
+      let page = s.pinnedWave ?? WavePage(s.frame, s.length, s.zoom)
+      let width = geo.size.width
+      let bars = s.timing.beats.filter {
+        $0.isDownbeat && $0.barNumber > 0 && $0.sourceFrame >= page.start
+          && $0.sourceFrame < page.start + page.span
+      }
+      Canvas { context, _ in
+        var right: CGFloat = -1
+        for bar in bars where bar != moving {
+          let x = page.x(bar.sourceFrame, width)
+          let color = bar.isUserLocked ? Color.orange : .primary
+          context.fill(Path(CGRect(x: x, y: 3, width: 1, height: 21)), with: .color(color))
+          if x > right {
+            let label = Text(String(bar.barNumber)).font(.caption.monospacedDigit()).foregroundColor(color)
+            context.draw(label, at: CGPoint(x: x + 4, y: 12), anchor: .leading)
+            right = x + 32
+          }
+        }
+        if let moving {
+          let x = page.x(preview, width)
+          context.fill(Path(CGRect(x: x, y: 0, width: 3, height: 24)), with: .color(.orange))
+          context.draw(Text("\(moving.barNumber)").bold().foregroundColor(.orange),
+            at: CGPoint(x: x + 5, y: 12), anchor: .leading)
+        }
+      }
+      .background(Color.secondary.opacity(0.12))
+      .contentShape(Rectangle())
+      .gesture(DragGesture(minimumDistance: 2)
+        .updating($dragging) { _, active, _ in active = true }
+        .onChanged { drag in
+          if moving == nil {
+            func distance(_ beat: BeatAnchor) -> CGFloat {
+              abs(page.x(beat.sourceFrame, width) - drag.startLocation.x)
+            }
+            guard let bar = bars.min(by: { distance($0) < distance($1) }),
+              distance(bar) <= 12 else { return }
+            moving = bar
+            s.pinnedWave = page
+          }
+          preview = min(s.length - 1, page.position(drag.location.x, width))
+        }
+        .onEnded { drag in
+          if let moving, s.timing.beats.contains(moving) {
+            s.lockBar(moving.barNumber, at: min(s.length - 1, page.position(drag.location.x, width)))
+          }
+        })
+      .onChange(of: dragging) { if !dragging { moving = nil; s.pinnedWave = nil } }
+      .accessibilityLabel("Barlines")
+      .help("Drag a barline to lock it. Zoom in for closely spaced bars.")
+    }.frame(height: 24)
   }
 }
