@@ -19,10 +19,25 @@ import Testing
     recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
   defer { session.close() }
   session.autoAnalyze(after: Task {})
+  #expect(session.importProgress?.active == .models)
+  session.job?.cancel()
+  await session.job?.value
+  #expect(session.importProgress == nil)
+  #expect(session.p.chartOrigin == nil)
+  #expect(!session.dirty)
+
+  session.autoAnalyze(after: Task {})
+  session.edit { project in
+    project.loop = true
+    project.semitones = 3
+  }
   await session.job?.value
   #expect(session.job == nil)
   #expect(session.message.contains("Beats:") && session.message.contains("Stems:"))
-  #expect(!session.dirty)
+  #expect(session.importProgress == nil)
+  #expect(session.p.chartOrigin != nil)
+  #expect(session.chartVisible)
+  #expect(session.p.loop && session.p.semitones == 3)
 }
 
 /// Stems are made in the background, so the recording keeps playing until one is used.
@@ -47,4 +62,22 @@ import Testing
   #expect(session.p.originalMix)
   session.change(.bass) { $0.isMuted = true }
   #expect(!session.p.originalMix)
+}
+
+@Test func importProgressDoesNotRestartForDownloadsOrRefinement() {
+  var progress = ImportProgress()
+  for index in 0..<3 {
+    progress.modelIndex = index
+    #expect(progress.portion(1) == Double(index + 1) / 12)
+  }
+  progress.active = .beats
+  #expect(progress.portion(0) == 0.25)
+  progress.active = .chart
+  #expect(progress.portion(0) == 0.5)
+  progress.active = .stems
+  #expect(progress.portion(0) == 0.75)
+  let separated = progress.portion(1)
+  progress.refining = true
+  #expect(progress.portion(0) == separated)
+  #expect(progress.portion(1) == 1)
 }

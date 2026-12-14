@@ -105,9 +105,10 @@ private struct SilentTransport: Transport {
     let intervals = index.isMultiple(of: 2) ? [0, 7, 12, 7, 5] : [0, 0, 7, 10]
     for (i, eighth) in rhythm.enumerated() {
       let start = Int64(15 + index) * bar + Int64(eighth) * bar / 8 + Int64(noise() * 230)
-      let next = i + 1 < rhythm.count ? rhythm[i+1] : 8
+      let next = i + 1 < rhythm.count ? rhythm[i + 1] : 8
       let end = start + Int64(next - eighth) * bar / 8 - Int64(300 + noise() * 1200)
-      let note = PitchNote(key: root + intervals[i], start: start, end: end,
+      let note = PitchNote(
+        key: root + intervals[i], start: start, end: end,
         bends: [0, 0, 0, 1, 0, 0, 0], strength: 0.55 + noise() * 0.35)
       notes.append(note)
     }
@@ -178,7 +179,17 @@ private struct SilentTransport: Transport {
     (1000, 660, false, .compact), (1000, 660, true, .compact),
     (1000, 660, true, .eq), (1000, 660, false, .stems),
   ]
-  for (width, height, light, console) in cases {
+  for (width, height, light, console) in cases + [(1000, 660, false, .eq)] {
+    let analyzing = height == 660 && console == .eq && !light
+    if analyzing {
+      session.chartVisible = true
+      session.p.stems = []
+      session.importProgress = ImportProgress(
+        active: .stems, failures: [.beats: "Kept manual grid"])
+      session.phase = "Separating stems"
+      session.fraction = 0.58
+      session.job = Task {}
+    }
     session.console = console
     session.p.originalMix = !light
     session.p.mode = light ? .side : .stereo
@@ -202,7 +213,7 @@ private struct SilentTransport: Transport {
     }
     #expect(root.bounds.size == frame.size)
     #expect(!window.isVisible)
-    try checkTimeSurfaces(root)
+    try checkTimeSurfaces(root, roll: session.rollVisible)
     let bitmap = try #require(
       NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width),
@@ -211,14 +222,14 @@ private struct SilentTransport: Transport {
     root.cacheDisplay(in: root.bounds, to: bitmap)
     try captureWaves(in: root, root: root, into: bitmap)
     let png = try #require(bitmap.representation(using: .png, properties: [:]))
-    let suffix = "-\(console)" + (light ? "-light" : "")
+    let suffix = analyzing ? "-analysis" : "-\(console)" + (light ? "-light" : "")
     try png.write(to: folder.appendingPathComponent("\(width)x\(height)\(suffix).png"))
     window.contentViewController = nil
   }
   session.rollCache.close()
 }
 
-@MainActor private func checkTimeSurfaces(_ root: NSView) throws {
+@MainActor private func checkTimeSurfaces(_ root: NSView, roll: Bool) throws {
   var areas = [TimelineInput.Lane: CGRect]()
   func visit(_ view: NSView) {
     if let input = view as? TimelineInputView {
@@ -230,11 +241,11 @@ private struct SilentTransport: Transport {
     for child in view.subviews { visit(child) }
   }
   visit(root)
-  #expect(areas.count == 4)
+  #expect(areas.count == (roll ? 4 : 3))
   let wave = try #require(areas[.waveform])
   #expect(wave.width >= 900)
   #expect(wave.height >= 56)
-  for lane in [TimelineInput.Lane.roll, .ruler] {
+  for lane in roll ? [TimelineInput.Lane.roll, .ruler] : [.ruler] {
     let area = try #require(areas[lane])
     #expect(area.minX == wave.minX && area.width == wave.width)
   }

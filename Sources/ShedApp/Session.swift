@@ -74,6 +74,8 @@ extension Player: Transport {
   var console = Console.compact
   func toggleEQ() { console = console == .eq ? .compact : .eq }
   var engineFailure = ""
+  var importProgress: ImportProgress?
+  @ObservationIgnored var reportID = 0
   var phase = ""
   var stemMessage = ""
   var fraction = 0.0

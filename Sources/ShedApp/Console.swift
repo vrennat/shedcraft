@@ -266,6 +266,9 @@ struct ConsoleView: View {
       HStack(spacing: vertical ? 4 : 10) {
         ForEach(s.p.stems) { stem in
           Strip(s: s, stem: stem, vertical: vertical)
+            .modifier(
+              ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
+            )
             .frame(maxWidth: .infinity)
         }
       }

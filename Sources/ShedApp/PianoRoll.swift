@@ -53,7 +53,7 @@ struct PianoRoll: View {
           Text(kind.rawValue.capitalized).tag(Optional(kind))
         }
       }.frame(width: 150)
-      detection
+      if s.importProgress == nil { detection }
       Spacer(minLength: 2)
       Toggle("Spectrum", isOn: $showSpectrum)
         .tip("Spectrum", "Show faint pitch energy behind the notes.")

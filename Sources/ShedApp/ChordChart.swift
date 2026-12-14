@@ -229,13 +229,8 @@ struct ChordChart: View {
   let s: Session
   var body: some View {
     if s.chart.lines.isEmpty {
-      Group {
-        if s.job != nil {
-          JobProgress(s: s)
-        } else {
-          Button("Analyze Chords & Sections") { s.analyze() }
-        }
-      }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      Button("Analyze Chords & Sections") { s.analyze() }
+        .disabled(s.job != nil).frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
       ChartBody(s: s)
         .onDisappear { s.editingChord = nil }

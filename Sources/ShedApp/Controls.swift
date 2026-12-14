@@ -52,7 +52,9 @@ struct Deck: View {
       TransportBar(s: s)
       if !s.timelineSections.isEmpty {
         SectionStrip(
-          s: s, sections: s.timelineSections, song: s.timeline.song, selected: s.timelineLoop)
+          s: s, sections: s.timelineSections, song: s.timeline.song, selected: s.timelineLoop
+        )
+        .modifier(ResultArrival(animate: s.importProgress != nil))
       }
       Wave(s: s, overview: true).frame(height: detailed ? 30 : 54)
         .overlay { TimelineInput(s: s, lane: .overview) }
@@ -242,12 +244,18 @@ private struct ProjectStatus: View {
     HStack(spacing: 8) {
       if !s.engineFailure.isEmpty {
         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.cue)
-        Text(s.engineFailure)
+        Text(s.engineFailure).lineLimit(1).tip("Playback engine", s.engineFailure)
         EnginePicker(label: "Switch engine", selection: s.binding(\.engine)).fixedSize()
+        Button("Dismiss", systemImage: "xmark") { s.engineFailure = "" }
+          .labelStyle(.iconOnly).buttonStyle(.plain)
       } else if s.job != nil {
-        Text(s.phase)
-        ProgressView(value: s.fraction > 0 ? s.fraction : nil)
-          .progressViewStyle(.linear).frame(maxWidth: 180)
+        if let progress = s.importProgress {
+          ImportStatus(progress: progress, detail: s.phase, fraction: s.fraction)
+        } else {
+          Text(s.phase)
+          ProgressView(value: s.fraction > 0 ? s.fraction : nil)
+            .progressViewStyle(.linear).frame(maxWidth: 180)
+        }
         Button("Cancel") { s.job?.cancel() }
       } else if !s.stemMessage.isEmpty || !s.message.isEmpty {
         let warning = !s.stemMessage.isEmpty

@@ -92,6 +92,7 @@
 		E898573887E3B552B929BCCF /* Chart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D7061A568A7C24E0A243217 /* Chart.swift */; };
 		EC6BD63318D610A31A272BDB /* Analysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4AC094100832CEC62BC0810 /* Analysis.swift */; };
 		F7313B2C8B55A7188A4472C0 /* Render.mm in Sources */ = {isa = PBXBuildFile; fileRef = 305232125475F16ED2674261 /* Render.mm */; };
+		FDCBB00A7D295DACDDCB4032 /* ImportProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB851ECD0B85DB17B2D97B3 /* ImportProgress.swift */; };
 		FF8B914625739E86AA222769 /* Timing.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4C677CE0411456CD70846CD4 /* Timing.cpp */; };
 		FF8E07035700F17E64F79C3F /* Recovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1731090753E6776C283DD7 /* Recovery.swift */; };
 /* End PBXBuildFile section */
@@ -243,6 +244,7 @@
 		C0FEF27649B7C1D12FB945AF /* ShedApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShedApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Tuning.cpp; sourceTree = "<group>"; };
 		CD35D5E612AC4A3C5D3E7C82 /* Instrumentation.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Instrumentation.cpp; sourceTree = "<group>"; };
+		CFB851ECD0B85DB17B2D97B3 /* ImportProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportProgress.swift; sourceTree = "<group>"; };
 		D1CD559FE8ACE21BB4A4A66C /* Window.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Window.cpp; sourceTree = "<group>"; };
 		D4AC094100832CEC62BC0810 /* Analysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Analysis.swift; sourceTree = "<group>"; };
 		DA6388FA92D04A31B74E6768 /* ChartPrint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartPrint.swift; sourceTree = "<group>"; };
@@ -412,6 +414,7 @@
 				FCDFFE740A2AB9152E931405 /* Console.swift */,
 				73D412D6EADF5A50B07D2994 /* Controls.swift */,
 				39672EDCD435E35ADBD88AC5 /* Equalizer.swift */,
+				CFB851ECD0B85DB17B2D97B3 /* ImportProgress.swift */,
 				F3C99480914837521F3EDB42 /* LiveTimer.swift */,
 				EA28F5E7D966D447C2939B18 /* Meters.swift */,
 				961FA628F67CB2331E3C593E /* Mixer.swift */,
@@ -705,6 +708,7 @@
 				7B7AA3E6D382EE5663000D30 /* Console.swift in Sources */,
 				88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */,
 				D2FA919614FB48A9AFFC823C /* Equalizer.swift in Sources */,
+				FDCBB00A7D295DACDDCB4032 /* ImportProgress.swift in Sources */,
 				4E8CFCDEB0A0234F397DD79C /* LiveTimer.swift in Sources */,
 				2C77B5E9F17AA423C56A8261 /* Meters.swift in Sources */,
 				12AD560D6D99A3BA216670AC /* Mixer.swift in Sources */,

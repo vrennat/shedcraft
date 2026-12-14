@@ -51,18 +51,18 @@ extension Session {
     run("Analyzing chords and sections") { try await $0.chart() }
   }
 
-  private func chart(after lead: String = "") async throws {
-    phase = "Analyzing chords and sections"
+  private func chart(after lead: String = "", reveal: Bool = true) async throws {
+    phase = reveal ? "Analyzing chords and sections" : "Refining chart from stems"
     fraction = 0
     let stems = p.stems.compactMap { assets[$0.id] }
     let result = try await AnalysisActor().analyze(
-      track.pcm, project: p, stems: stems, progress: report("Analyzing chords and sections"))
+      track.pcm, project: p, stems: stems, progress: report(phase))
     try Task.checkCancellation()
     guard !suspended else { return }
     let next = try result.applying(to: p)
     edit { $0 = next }
     // The chart is where chords appear, so show it.
-    if !rollVisible { chartVisible = true }
+    if reveal && !rollVisible { chartVisible = true }
     let found =
       next.sections.count > 1
       ? "Chords and \(next.sections.count) sections are in the chart."
@@ -102,7 +102,10 @@ extension Session {
 
   private func splitStems(_ model: Model, _ archive: Data) async throws {
     phase = "Preparing HTDemucs"
-    let separator = try Demucs(model: model, archive: archive)
+    let separator = try await Task.detached(priority: .utility) {
+      try Demucs(model: model, archive: archive)
+    }.value
+    try Task.checkCancellation()
     let result = try await separator.split(
       track.pcm, source: p.primarySource, progress: report("Separating stems"))
     try Task.checkCancellation()
@@ -154,46 +157,86 @@ extension Session {
     return (manager.model, try await archive(manager))
   }
 
-  /// What a new recording gets without being asked: every model, then beats and a first
-  /// chart, then stems, then the chart read again from the stems.
   func autoAnalyze(after tempo: Task<Void, Never>) {
-    run("Listening to the recording") { session in
+    guard job == nil, !suspended else { return }
+    importProgress = ImportProgress()
+    run("Estimating tempo") { session in
+      defer { session.importProgress = nil }
       await tempo.value
       try Task.checkCancellation()
-      var failed = [String]()
-      // One stage failing, say a download while offline, doesn't stop the others.
-      @MainActor func stage(_ name: String, _ work: @MainActor () async throws -> Void) async throws {
-        do { try await work() } catch {
-          try Task.checkCancellation()
-          failed.append("\(name): \(error.localizedDescription)")
+      let before = session.p
+      let pitch = try await session.importModel(.pitch, index: 0)
+      if let pitch { session.rollCache.use(pitch.model, pitch.archive) }
+      let beats = try await session.importModel(.beats, index: 1)
+      let demucs = try await session.importModel(.demucs, index: 2)
+
+      if let beats {
+        try await session.stage(.beats) {
+          let prediction = try await session.predictBeats(beats.model, beats.archive)
+          try session.installBeats(prediction, startedWith: before)
+          if session.timing.generatorID != ModelID.beats.rawValue {
+            session.importProgress?.failures[.beats] = session.message
+          }
         }
       }
-      try await stage("Note model") {
-        let pitch = try await session.fetch(.pitch)
-        session.rollCache.use(pitch.model, pitch.archive)
-      }
-      try await stage("Beats") {
-        let beats = try await session.fetch(.beats)
-        let before = session.p
-        let prediction = try await session.predictBeats(beats.model, beats.archive)
-        try session.installBeats(prediction, startedWith: before)
-        if session.p.beatGrid != nil { try await session.chart(after: session.message) }
-      }
-      try await stage("Stems") {
-        let demucs = try await session.fetch(.demucs)
-        try await session.splitStems(demucs.model, demucs.archive)
-        if session.p.chartOrigin != nil {
-          let shown = session.chartVisible
-          try await session.chart()
-          session.chartVisible = shown
+      // The DSP chart works on the estimated or hand-edited grid even offline.
+      try await session.stage(.chart) { try await session.chart() }
+      if let demucs {
+        try await session.stage(.stems) {
+          try await session.splitStems(demucs.model, demucs.archive)
+        }
+        if session.importProgress?.failures[.stems] == nil && session.p.chartOrigin != nil {
+          session.importProgress?.refining = true
+          try await session.stage(.stems, failure: .chart) {
+            try await session.chart(reveal: false)
+          }
         }
       }
-      if !failed.isEmpty { session.message = failed.joined(separator: " ") }
+      if let progress = session.importProgress, !progress.failures.isEmpty {
+        session.message = progress.summary
+      }
+    }
+  }
+
+  private func importModel(_ id: ModelID, index: Int) async throws -> (model: Model, archive: Data)?
+  {
+    reportID += 1
+    importProgress?.modelIndex = index
+    phase = "Checking models"
+    fraction = 0
+    do {
+      return try await fetch(id)
+    } catch {
+      try Task.checkCancellation()
+      let name = id == .pitch ? "Notes" : id == .beats ? "Beats" : "Stems"
+      let issue = "\(name) model unavailable."
+      let previous = importProgress?.failures[.models] ?? ""
+      importProgress?.failures[.models] = previous + issue + " "
+      if id != .pitch {
+        importProgress?.failures[id == .beats ? .beats : .stems] = error.localizedDescription
+      }
+      return nil
+    }
+  }
+
+  private func stage(
+    _ stage: ImportProgress.Stage, failure: ImportProgress.Stage? = nil,
+    work: @MainActor () async throws -> Void
+  ) async throws {
+    try Task.checkCancellation()
+    reportID += 1
+    importProgress?.active = stage
+    fraction = 0
+    do { try await work() } catch {
+      try Task.checkCancellation()
+      importProgress?.failures[failure ?? stage] = error.localizedDescription
     }
   }
 
   /// Installs detected beats, then reads any generated chart again: it belongs to the old beats.
-  func applyBeats(_ prediction: BeatPrediction, startedWith initial: Project, thenChart: Bool = false)
+  func applyBeats(
+    _ prediction: BeatPrediction, startedWith initial: Project, thenChart: Bool = false
+  )
     async throws
   {
     let before = timing
@@ -213,15 +256,17 @@ extension Session {
       message = "No beats detected. Keeping the current grid."
       return
     }
-    let detected = try BeatGrid.detected(prediction.beats, downbeats: prediction.downbeats,
+    let detected = try BeatGrid.detected(
+      prediction.beats, downbeats: prediction.downbeats,
       generator: ModelID.beats.rawValue, source: p.primarySource)
     edit { project in
       do {
         try project.replaceGrid(detected)
         message =
           "Detected \(detected.beats.count) beats. Bar lines now follow the recording (Undo to revert)."
-      } catch let error as GridEditError { message = error.localizedDescription }
-      catch { message = "Detected beats conflict with locked bars. Keeping the current grid." }
+      } catch let error as GridEditError { message = error.localizedDescription } catch {
+        message = "Detected beats conflict with locked bars. Keeping the current grid."
+      }
     }
   }
 
@@ -273,6 +318,7 @@ extension Session {
     fraction = 0
     job = Task {
       defer {
+        reportID += 1
         job = nil
         phase = ""
       }
@@ -282,24 +328,14 @@ extension Session {
     }
   }
   private func report(_ title: String) -> ProgressHandler {
-    { [weak self] value in
+    reportID += 1
+    let id = reportID
+    return { [weak self] value in
       Task { @MainActor in
-        guard let self, self.job != nil else { return }
-        self.phase = title
-        self.fraction = value
+        guard let self, self.job != nil, self.reportID == id else { return }
+        if self.phase != title { self.phase = title }
+        self.fraction = max(self.fraction, min(1, value))
       }
     }
-  }
-}
-
-/// What is being worked out in the background, where its result will appear.
-struct JobProgress: View {
-  let s: Session
-  var body: some View {
-    VStack(spacing: 4) {
-      Text(s.phase).font(.caption).foregroundStyle(.secondary)
-      ProgressView(value: s.fraction > 0 ? s.fraction : nil)
-        .progressViewStyle(.linear).frame(maxWidth: 220)
-    }.frame(maxWidth: .infinity)
   }
 }
