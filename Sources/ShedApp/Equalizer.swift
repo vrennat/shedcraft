@@ -24,6 +24,11 @@ struct Equalizer: View {
         }
         .padding(12).frame(width: 640)
       }
+      Chip(
+        title: "Bypass",
+        isOn: Binding(
+          get: { s.p.equalizerBypassed }, set: { on in s.edit { $0.equalizerBypassed = on } })
+      ).tip("Bypass", "Hear the sound without the equalizer. Your bands stay as they are.")
       Button("Flat") {
         selected = nil
         s.edit { $0.resetEqualizer() }
@@ -92,14 +97,17 @@ private struct EQInspector: View {
           .buttonStyle(.borderless).accessibilityLabel("Remove band")
           .tip("Remove band", "Option-click a point does the same.")
         }
-        HStack(spacing: 8) {
-          Text(EQAxis.text(band.frequency))
-          Spacer(minLength: 0)
-          if band.kind.hasGain { Text(String(format: "%+.1f dB", band.gain)) }
-          Spacer(minLength: 0)
-          Text(String(format: "Q %.2f", band.q))
+        values(band)
+        if band.kind == .lowCut || band.kind == .highCut {
+          Picker(
+            "Slope",
+            selection: Binding(get: { band.slope }, set: { to in change(band) { $0.slope = to } })
+          ) {
+            ForEach(EQBand.slopes, id: \.self) { Text("\($0)").tag($0) }
+          }
+          .pickerStyle(.segmented)
+          .tip("Slope", "How fast the cut falls, in decibels per octave.")
         }
-        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
       }
       .controlSize(.small)
     } else {
@@ -110,6 +118,39 @@ private struct EQInspector: View {
       )
       .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }
+  }
+  private func values(_ band: EQBand) -> some View {
+    HStack(spacing: 4) {
+      ScrubValue(
+        label: "Frequency", text: EQAxis.text(band.frequency), position: log2(band.frequency),
+        perPoint: 1.0 / 60, step: 1.0 / 6,
+        move: { to in change(band) { $0.frequency = pow(2, to) } },
+        type: { text in
+          if let hz = ScrubValue.number(text) { change(band) { $0.frequency = hz } }
+        },
+        reset: { change(band) { $0.frequency = Self.home(band.slot) } })
+      if band.kind.hasGain {
+        ScrubValue(
+          label: "Gain", text: String(format: "%+.1f dB", band.gain), position: Double(band.gain),
+          perPoint: 0.1, step: 0.5,
+          move: { to in change(band) { $0.gain = Float((to * 10).rounded() / 10) } },
+          type: { text in
+            if let db = ScrubValue.number(text) { change(band) { $0.gain = Float(db) } }
+          },
+          reset: { change(band) { $0.gain = 0 } })
+      }
+      ScrubValue(
+        label: "Width (Q)", text: String(format: "Q %.2f", band.q), position: log2(Double(band.q)),
+        perPoint: 1.0 / 40, step: 0.25,
+        move: { to in change(band) { $0.q = Float(pow(2, to)) } },
+        type: { text in
+          if let q = ScrubValue.number(text) { change(band) { $0.q = Float(q) } }
+        },
+        reset: { change(band) { $0.q = band.kind.hasGain ? 1 : 0.7 } })
+    }
+  }
+  private static func home(_ slot: Int) -> Double {
+    EQBand.defaults.first { $0.slot == slot }?.frequency ?? 1000
   }
   private func change(_ band: EQBand, _ edit: (inout EQBand) -> Void) {
     s.edit { $0.changeBand(band.slot, edit) }
@@ -452,7 +493,9 @@ private struct EqualizerCurve: View {
       area.closeSubpath()
       context.fill(area, with: .color(color(band.slot).opacity(0.22)))
     }
-    context.stroke(curve(bands), with: .color(Color.signal), lineWidth: 2)
+    context.stroke(
+      curve(bands), with: .color(Color.signal.opacity(s.p.equalizerBypassed ? 0.3 : 1)),
+      lineWidth: 2)
     for band in bands {
       let centre = point(band, size)
       let radius: CGFloat = band.slot == selected ? 7 : 5.5

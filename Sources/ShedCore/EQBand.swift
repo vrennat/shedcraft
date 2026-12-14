@@ -16,10 +16,13 @@ public struct EQBand: Codable, Equatable, Sendable, Identifiable {
   public var gain: Float
   public var q: Float
   public var isEnabled: Bool
+  /// How steeply a cut falls, in decibels per octave. Other shapes ignore it.
+  public var slope: Int
+  public static let slopes = [12, 24, 36, 48]
   public var id: Int { slot }
   public init(
     slot: Int, kind: Kind = .bell, frequency: Double, gain: Float = 0, q: Float = 1,
-    isEnabled: Bool = true
+    isEnabled: Bool = true, slope: Int = 12
   ) {
     self.slot = slot
     self.kind = kind
@@ -27,6 +30,7 @@ public struct EQBand: Codable, Equatable, Sendable, Identifiable {
     self.gain = gain
     self.q = q
     self.isEnabled = isEnabled
+    self.slope = slope
   }
   /// Five flat bells, where a new project starts.
   public static let defaults = [80.0, 250, 1000, 4000, 12000].enumerated().map {
@@ -34,7 +38,7 @@ public struct EQBand: Codable, Equatable, Sendable, Identifiable {
   }
   var isValid: Bool {
     (0..<Self.limit).contains(slot) && Self.frequencies.contains(frequency)
-      && Self.gains.contains(gain) && Self.widths.contains(q)
+      && Self.gains.contains(gain) && Self.widths.contains(q) && Self.slopes.contains(slope)
   }
 }
 
@@ -67,6 +71,7 @@ extension Project {
       band.kind.hasGain
       ? min(EQBand.gains.upperBound, max(EQBand.gains.lowerBound, band.gain)) : 0
     band.q = min(EQBand.widths.upperBound, max(EQBand.widths.lowerBound, band.q))
+    if !EQBand.slopes.contains(band.slope) { band.slope = 12 }
     bands[i] = band
   }
 

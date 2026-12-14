@@ -38,7 +38,7 @@ extension Project {
     s.passes = trainer ? Int32(passes) : 0
     s.mode = Int32(mode.rawValue)
     s.countIn = Int32(countIn)
-    EQ.write(bands, to: &s.bands)
+    EQ.write(EQ.applied(self), to: &s.bands)
     s.click = metronome
     s.tone = tone
     return s

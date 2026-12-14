@@ -120,3 +120,30 @@ private func render(_ graph: OpaquePointer, frames: Int) {
   meter.update(0, elapsed: 10)
   #expect(meter.level == LevelMeter.floor)
 }
+
+@Test func steeperCutsFallFasterFromTheSameCorner() {
+  func response(_ slope: Int) -> [Float] {
+    let cut = EQBand(slot: 0, kind: .lowCut, frequency: 1000, q: 0.7071, slope: slope)
+    return EQ.response(of: [cut], rate: 48000, at: [125, 1000, 8000])
+  }
+  for slope in EQBand.slopes {
+    let db = response(slope)
+    // Three octaves below the corner, then the corner itself, then the pass band.
+    #expect(abs(db[0] + Float(3 * slope)) < 2.5)
+    #expect(abs(db[1] + 3) < 0.3)
+    #expect(abs(db[2]) < 0.2)
+  }
+}
+
+@Test func bypassingKeepsTheBandsButSilencesThem() throws {
+  let source = try AudioSourceRef(
+    url: URL(fileURLWithPath: #filePath), hash: String(repeating: "a", count: 64),
+    rate: 48000, frames: 480_000, tuning: 0)
+  var project = Project(source)
+  project.changeBand(0) { $0.gain = 6 }
+  let bands = project.bands
+  #expect(EQ.isActive(project))
+  project.equalizerBypassed = true
+  #expect(project.bands == bands && !EQ.isActive(project))
+  try project.validate()
+}

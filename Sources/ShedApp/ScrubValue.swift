@@ -1,0 +1,79 @@
+import SwiftUI
+
+/// A number that reads as text: drag it to change it, click it to type, Option-click to reset.
+struct ScrubValue: View {
+  let label: String
+  let text: String
+  /// Where the value sits on the scale a drag moves along.
+  let position: Double
+  let perPoint: Double
+  /// How far one VoiceOver adjustment moves.
+  let step: Double
+  let move: (Double) -> Void
+  let type: (String) -> Void
+  let reset: () -> Void
+  @State private var start: Double?
+  @State private var typing: String?
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    Group {
+      if typing != nil {
+        TextField(label, text: Binding(get: { typing ?? "" }, set: { typing = $0 }))
+          .textFieldStyle(.plain).multilineTextAlignment(.center)
+          .focused($focused)
+          .onSubmit { commit() }
+          .onExitCommand { typing = nil }
+          .onChange(of: focused) { _, on in if !on { commit() } }
+      } else {
+        Text(text).frame(maxWidth: .infinity)
+          .contentShape(Rectangle())
+          .gesture(drag)
+          .pointerStyle(.frameResize(position: .top))
+      }
+    }
+    .font(.caption.monospacedDigit())
+    .frame(maxWidth: .infinity, minHeight: 22)
+    .background(.primary.opacity(0.07), in: .rect(cornerRadius: 5))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(label)
+    .accessibilityValue(text)
+    .accessibilityAdjustableAction { move(position + ($0 == .increment ? step : -step)) }
+    .tip(label, "Drag to change, Shift for fine steps. Click to type, Option-click to reset.")
+  }
+
+  private var drag: some Gesture {
+    DragGesture(minimumDistance: 0)
+      .onChanged { value in
+        let travel = value.translation.width - value.translation.height
+        guard start != nil || abs(travel) > 2 else { return }
+        let from = start ?? position
+        start = from
+        let fine = NSEvent.modifierFlags.contains(.shift) ? 0.1 : 1
+        move(from + Double(travel) * perPoint * fine)
+      }
+      .onEnded { _ in
+        if start != nil {
+          start = nil
+        } else if NSEvent.modifierFlags.contains(.option) {
+          reset()
+        } else {
+          typing = text
+          focused = true
+        }
+      }
+  }
+
+  private func commit() {
+    if let typing, typing != text { type(typing) }
+    typing = nil
+  }
+
+  /// The number in what someone typed, with "k" meaning thousands.
+  static func number(_ text: String) -> Double? {
+    let lower = text.lowercased()
+    let digits = lower.filter { "0123456789.-".contains($0) }
+    guard let value = Double(digits), value.isFinite else { return nil }
+    return lower.contains("k") ? value * 1000 : value
+  }
+}

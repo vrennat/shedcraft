@@ -22,10 +22,12 @@ enum {
   ShedBandHighCut,
   ShedBandNotch
 };
-enum { ShedBandCount = 16 };
+// A cut can stack up to four second-order sections.
+enum { ShedBandCount = 16, ShedStageCount = 4 };
 typedef struct {
   int kind;
   float frequency, gain, q;
+  int stages; // cuts only: 12 dB per octave each
 } ShedBand;
 typedef struct {
   double pitch;

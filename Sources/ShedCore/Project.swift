@@ -115,6 +115,7 @@ public struct Project: Codable, Equatable, Sendable {
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var bands = EQBand.defaults
+  public var equalizerBypassed = false
   public var chartOrigin: ChartOrigin?
   public var beatGrid: BeatGrid?
   public var sections = [SongSection]()

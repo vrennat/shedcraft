@@ -43,8 +43,18 @@ struct Peak {
 struct Coefficients {
   double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
   // Robert Bristow-Johnson's cookbook filters. Invalid bands pass through.
-  static Coefficients of(ShedBand band, double rate) {
+  static Coefficients of(ShedBand band, double rate, int stage) {
     double hz = band.frequency, q = band.q, db = band.gain;
+    bool cuts = band.kind == ShedBandLowCut || band.kind == ShedBandHighCut;
+    int stages = cuts ? std::clamp(band.stages, 1, int(ShedStageCount)) : 1;
+    if (stage >= stages)
+      return {};
+    // Butterworth sections for a steeper cut. The width sets the resonance of
+    // the sharpest one, so 0.707 stays maximally flat at every slope.
+    if (stages > 1) {
+      double flat = 1 / (2 * sin((2 * stage + 1) * M_PI / (4 * stages)));
+      q = stage == 0 ? flat * q * M_SQRT2 : flat;
+    }
     bool shapes = band.kind == ShedBandBell || band.kind == ShedBandLowShelf ||
                   band.kind == ShedBandHighShelf;
     if (band.kind <= ShedBandOff || band.kind > ShedBandNotch ||
@@ -191,7 +201,7 @@ struct Command {
   ShedSettings settings;
   int64_t frame;
   int playing;
-  Coefficients eq[ShedBandCount];
+  Coefficients eq[ShedBandCount][ShedStageCount];
   BeatTable *beats = nullptr;
 };
 } // namespace
@@ -223,7 +233,7 @@ struct AudioTransportGraph {
   std::atomic<float> scope[ShedScopeSize]{};
   std::atomic<unsigned> scoped{0};
   Command config{};
-  Biquad filters[2][ShedBandCount]{};
+  Biquad filters[2][ShedBandCount][ShedStageCount]{};
   int fadeSize, fade = 0, passes = 0;
   int64_t frame = 0;
   double fraction = 0, speed = 1, countdown = 0, beatLength = 0, phase = 0,
@@ -506,10 +516,11 @@ struct AudioTransportGraph {
           a = b = (a - b) * .5f;
           break;
         }
-        for (int k = 0; k < ShedBandCount; k++) {
-          a = filters[0][k].filter(a, config.eq[k]);
-          b = filters[1][k].filter(b, config.eq[k]);
-        }
+        for (int k = 0; k < ShedBandCount; k++)
+          for (int j = 0; j < ShedStageCount; j++) {
+            a = filters[0][k][j].filter(a, config.eq[k][j]);
+            b = filters[1][k][j].filter(b, config.eq[k][j]);
+          }
         scope[written++ % ShedScopeSize].store((a + b) * .5f,
                                                std::memory_order_relaxed);
         float cue = 0;
@@ -674,7 +685,8 @@ bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
       return false;
   Command c{nullptr, s, frame, playing, {}};
   for (int i = 0; i < ShedBandCount; i++)
-    c.eq[i] = Coefficients::of(s.bands[i], g->rate);
+    for (int j = 0; j < ShedStageCount; j++)
+      c.eq[i][j] = Coefficients::of(s.bands[i], g->rate, j);
   return g->submit(c);
 }
 bool shedPoll(AudioTransportGraph *g, ShedStatus *status) {
@@ -695,13 +707,13 @@ void shedScope(const AudioTransportGraph *g, float *samples, int count) {
 }
 void shedEqResponse(double rate, const ShedBand *bands, int bandCount,
                     const double *hz, float *db, int count) {
-  Coefficients filters[ShedBandCount];
+  Coefficients filters[ShedBandCount * ShedStageCount];
   bandCount = std::clamp(bandCount, 0, int(ShedBandCount));
-  for (int k = 0; k < bandCount; ++k)
-    filters[k] = Coefficients::of(bands[k], rate);
+  for (int k = 0; k < bandCount * ShedStageCount; ++k)
+    filters[k] = Coefficients::of(bands[k / ShedStageCount], rate, k % ShedStageCount);
   for (int i = 0; i < count; ++i) {
     double w = 2 * M_PI * std::min(hz[i], rate / 2) / rate, total = 0;
-    for (int n = 0; n < bandCount; ++n) {
+    for (int n = 0; n < bandCount * ShedStageCount; ++n) {
       auto &k = filters[n];
       auto power = [w](double a, double b, double c) {
         double re = a + b * cos(w) + c * cos(2 * w),

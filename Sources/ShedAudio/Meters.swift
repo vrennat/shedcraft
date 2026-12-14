@@ -32,8 +32,15 @@ public enum EQ {
       case .notch: ShedBandNotch
       }
     return ShedBand(
-      kind: Int32(kind), frequency: Float(band.frequency), gain: band.gain, q: band.q)
+      kind: Int32(kind), frequency: Float(band.frequency), gain: band.gain, q: band.q,
+      stages: Int32(band.slope / 12))
   }
+
+  /// The bands the graph should apply.
+  public static func applied(_ project: Project) -> [EQBand] {
+    project.equalizerBypassed ? [] : project.bands
+  }
+  public static func isActive(_ project: Project) -> Bool { !applied(project).isEmpty }
 
   /// Places each enabled band at its slot in the graph's fixed table.
   static func write<T>(_ bands: [EQBand], to table: inout T) {
