@@ -351,6 +351,18 @@ private final class HarmonyPlayer: Transport {
 }
 
 extension HarmonyTests {
+  @Test func twoChordsInABar() throws {
+    let beats = (0..<4).flatMap { _ in [c, c, f, f, g, g, am, am] }
+    let pcm = render(beats, lengths: beats.map { _ in 8000 }, rate: 16000, cents: 0)
+    let frames = beats.indices.map { Int64($0 * 8000) }
+    let found = try analyzeHarmony(
+      pcm, beats: frames,
+      downbeats: Set(stride(from: 0, to: beats.count, by: 4).map { frames[$0] }),
+      meter: .common)
+    #expect(
+      found.chords.map(\.rootPitchClass) == beats.map { [c.0: 0, f.0: 5, g.0: 7][$0.0] ?? 9 })
+  }
+
   @Test func repetitionWithVariableBeats() async throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }

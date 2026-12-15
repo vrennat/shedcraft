@@ -105,19 +105,40 @@ struct ChordViterbiDSP: ChordRecognizer {
     }
   }()
 
+  /// Decodes twice: the chords of the first pass give a key, and the second
+  /// leans toward that key where the sound is ambiguous.
   func recognize(_ beats: [BeatFeatures]) throws -> [ChordEvent] {
+    let first = try decode(beats, key: nil)
+    guard let key = KeyEstimator.estimate(beats, chords: first).first else { return first }
+    return try decode(beats, key: key)
+  }
+
+  private func decode(_ beats: [BeatFeatures], key: KeySegment?) throws -> [ChordEvent] {
     guard !beats.isEmpty else { return [] }
+    let priors = Self.templates.map { t -> Double in
+      // Spread-out chroma flatters unusual shapes.
+      let rare = ["dim", "m7b5", "sus4", "sus2", "aug", "dim7"].contains(t.quality) ? 0.09 : 0
+      let fits =
+        key.map {
+          KeyEstimator.fits(
+            root: t.root, quality: t.quality, tonic: $0.tonicPitchClass, isMinor: $0.isMinor)
+        } ?? false
+      return (fits ? 0.04 : 0) - rare
+    }
     let none = Self.templates.count
     var scores = [Double](repeating: 0, count: none + 1)
     var back = [UInt8]()
     back.reserveCapacity(beats.count * scores.count)
     // One change cost per beat makes the best incoming path either the previous
     // state itself or the global winner. This keeps Viterbi linear in states.
-    // Chords mostly change at barlines, so changing there is cheaper.
+    // Chords mostly change at barlines, then halfway through a bar.
     var best = none
+    var inBar = 0
     for beat in beats {
       try Task.checkCancellation()
-      let change = scores[best] - (beat.downbeat ? 0.08 : 0.16)
+      if beat.downbeat { inBar = 0 }
+      let change = scores[best] - (beat.downbeat ? 0.12 : inBar == 2 ? 0.22 : 0.3)
+      inBar += 1
       let winner = best
       var high = -Double.infinity
       for i in scores.indices {
@@ -130,11 +151,7 @@ struct ChordViterbiDSP: ChordRecognizer {
         } else {
           let t = Self.templates[i]
           let cosine = t.notes.reduce(0.0) { $0 + beat.chroma[$1] } * t.scale
-          // Spread-out chroma flatters four-note and unusual shapes.
-          let rare = ["dim", "m7b5", "sus4", "sus2", "aug", "dim7"].contains(t.quality)
-          emission =
-            cosine + 0.12 * beat.bass[t.root] - (t.notes.count == 4 ? 0.03 : 0)
-            - (rare ? 0.04 : 0)
+          emission = cosine + 0.1 * beat.bass[t.root] + priors[i]
         }
         scores[i] = (stay ? scores[i] : change) + emission
         if scores[i] > high {
@@ -176,6 +193,20 @@ enum KeyEstimator {
     [5: false, 7: false],
   ]
 
+  /// Whether the key's scale has this chord. Shapes without a third fit on
+  /// their root alone.
+  static func fits(root: Int, quality: String, tonic: Int, isMinor: Bool) -> Bool {
+    let degree = (root - tonic + 12) % 12
+    let third = third(quality)
+    return (isMinor ? minor : [major]).contains {
+      $0[degree] != nil && (third == nil || $0[degree] == third)
+    }
+  }
+
+  private static func third(_ quality: String) -> Bool? {
+    ["maj", "7", "maj7"].contains(quality) ? false : ["m", "m7"].contains(quality) ? true : nil
+  }
+
   /// The share of chorded time each key can explain. The chords are steadier
   /// evidence than the raw chroma, where a strong fifth looks like a new tonic.
   private static func chordEvidence(
@@ -191,14 +222,10 @@ enum KeyEstimator {
       total += length
       bass += length * beat.bass[tonic]
       let degree = (root - tonic + 12) % 12
-      let third: Bool? =
-        ["maj", "7", "maj7"].contains(chord.quality)
-        ? false : ["m", "m7"].contains(chord.quality) ? true : nil
-      let fits =
-        isMinor
-        ? minor.contains { $0[degree] != nil && (third == nil || $0[degree] == third) }
-        : major[degree] != nil && (third == nil || major[degree] == third)
-      if fits { diatonic += length }
+      let third = third(chord.quality)
+      if fits(root: root, quality: chord.quality, tonic: tonic, isMinor: isMinor) {
+        diatonic += length
+      }
       if degree == 0 && (third == nil || third == isMinor) { home += length }
     }
     guard total > 0 else { return (0, 0, 0) }
