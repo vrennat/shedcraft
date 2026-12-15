@@ -99,9 +99,6 @@ private struct SongList: View {
           }
         }.scrollIndicators(.automatic)
       }
-    } else if shelf.loaded {
-      Text("Songs you open are listed here, with where you left off.")
-        .foregroundStyle(Color.ink).padding(.horizontal, 14)
     }
   }
 }
