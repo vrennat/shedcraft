@@ -397,7 +397,7 @@ private struct Measure: View {
       .buttonStyle(.plain)
       .accessibilityLabel("Edit chord \(label)")
       .accessibilityValue(active ? "At playhead" : "")
-      .tip(label, "Click to correct. Return saves, Esc cancels.")
+      .tip(label, "Click to correct.")
     } else {
       Text("–").foregroundStyle(.secondary).frame(maxWidth: .infinity)
     }
@@ -481,7 +481,7 @@ private struct SectionHeading: View {
           if !renaming { draft = section.label }
         }
         .accessibilityLabel("Section name")
-        .tip("Section name", "Type to rename. Return saves.")
+        .tip("Section name", "Type to rename.")
       Rectangle().fill(color.opacity(0.32)).frame(height: 1)
       Text(progression).font(.callout).foregroundStyle(Color.ink).lineLimit(1)
         .truncationMode(.tail)
