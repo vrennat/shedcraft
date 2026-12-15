@@ -4,8 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <iterator>
 #include <new>
-#include <initializer_list>
 
 #ifndef RTSAN
 static bool watching = false;
@@ -57,8 +57,7 @@ int main() {
   int64_t beats[] = {0, 10000, 28000, 41000};
   assert(shedStageBeats(graph, beats, 4));
   s.pitch = -3;
-  for (int engine : {ShedSignalsmith, ShedBungee}) {
-    s.engine = engine;
+  {
     double total = 0, sumSquares = 0;
     for (int trial = 0; trial < 5; trial++) {
       assert(shedSend(graph, s, 0, 1));
@@ -81,7 +80,8 @@ int main() {
       total += cpu;
       sumSquares += cpu * cpu;
     }
-    std::printf("%s four-stem CPU n=5 %.3f ± %.3f %%\n", engine == ShedBungee ? "Bungee" : "Signalsmith", total / 5,
+    std::printf("AUTimePitch %zu-stem CPU n=5 %.3f ± %.3f %%\n",
+                std::size(s.voices), total / 5,
                 std::sqrt((sumSquares - total * total / 5) / 4));
   }
   assert(!shedFailed(graph));
@@ -90,7 +90,6 @@ int main() {
     beats[1] = 10000 + i;
     assert(shedStageBeats(graph, beats, 4));
     s.pitch = (i % 25) - 12;
-    s.engine = i % 2 ? ShedSignalsmith : ShedBungee;
     s.voices[1].pitch = s.pitch + 12.5;
     s.stemBands[i % 4][5] = i % 3 ? ShedBand{ShedBandLowCut, 100, 0, .7f, 4} : ShedBand{};
     shedScopeSource(graph, i % 5);

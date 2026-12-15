@@ -7,11 +7,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-enum { ShedSignalsmith, ShedApple, ShedBungee };
-bool shedStretch(int engine, double rate, double speed, double pitch,
-                 const float *left, const float *right, int64_t frames,
-                 float *outL, float *outR, int64_t outputFrames);
-
 typedef struct AudioTransportGraph AudioTransportGraph;
 enum {
   ShedBandOff,
@@ -35,7 +30,7 @@ typedef struct {
   int64_t offset;
 } ShedVoice;
 typedef struct {
-  int engine, mask;
+  int mask;
   ShedVoice voices[4];
   double speed, pitch, bpm, step, target;
   int64_t a, b, grid;

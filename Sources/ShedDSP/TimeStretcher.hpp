@@ -38,6 +38,6 @@ struct TimeStretcher {
   virtual bool process(Source source, double frame, float **out, int count) = 0;
   virtual void reset() = 0;
 };
-std::unique_ptr<TimeStretcher> bungeeEngine();
-std::unique_ptr<TimeStretcher> makeEngine(int kind);
+// The loop test links a counting probe in place of the Audio Unit.
+std::unique_ptr<TimeStretcher> makeTimePitch();
 } // namespace shed

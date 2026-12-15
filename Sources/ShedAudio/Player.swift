@@ -5,7 +5,6 @@ import ShedDSP
 extension Project {
   func settings(tone: Bool = false) -> ShedSettings {
     var s = ShedSettings()
-    s.engine = Int32(ShedApple)
     let solo = stems.contains(where: \.isSoloed)
     var voices = Array(repeating: ShedVoice(), count: 4)
     let config = resolvedPractice

@@ -20,13 +20,7 @@ fi
 grep -q 'GPL-3.0-only' "$fixture/result.log"
 rm -f "$fixture/result.log"
 echo 'Rejected GPL-3.0 control'
-# Compare the complete set of upstream license references. MPL section
-# 1.12, Eigen provenance and upstream README text mention other licenses.
-grep -rEinI "$pattern" Sources Tests Package.swift project.yml Resources/Brand/web/fonts Models > "$fixture/references"
-LC_ALL=C sort "$fixture/references" | diff -u scripts/bungee-references.txt -
-for build in Package.swift project.yml scripts/test-dsp.sh Shedcraft.xcodeproj/project.pbxproj; do
-    grep -q EIGEN_MPL2_ONLY "$build"
-done
+scan Sources Tests Package.swift project.yml Resources/Brand/web/fonts Models
 # The catalog must stay identical to the supplied artwork. Check the model
 # exclusion against a positive control before scanning the build inputs.
 diff -r Resources/Brand/macOS/AppIcon.appiconset Resources/Assets.xcassets/AppIcon.appiconset
@@ -42,7 +36,9 @@ if grep -Eq '\.package[[:space:]]*\(|XCRemoteSwiftPackageReference' Package.swif
     echo 'Unreviewed package dependency. Review licensing and extend the inventory.' >&2
     exit 1
 fi
-find Sources/ShedDSP/vendor Resources/Brand/web/fonts Tests/Fixtures/musicxml -type f | LC_ALL=C sort | xargs shasum -a 256 > "$fixture/current"
+inventory=(Resources/Brand/web/fonts Tests/Fixtures/musicxml)
+if [[ -d Sources/ShedDSP/vendor ]]; then inventory+=(Sources/ShedDSP/vendor); fi
+find "${inventory[@]}" -type f | LC_ALL=C sort | xargs shasum -a 256 > "$fixture/current"
 diff -u scripts/vendor.sha256 "$fixture/current"
 echo 'Source scan and pinned vendor inventory passed'
 scripts/check-weights.sh

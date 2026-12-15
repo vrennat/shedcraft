@@ -166,7 +166,7 @@ struct Bank {
   std::atomic<bool> retired{false};
   Voice voices[4];
   std::shared_ptr<const shed::Activity> activity[4];
-  int mask = 0, kind = 0;
+  int mask = 0;
   void reset() {
     for (auto &v : voices)
       if (v.engine)
@@ -322,18 +322,17 @@ struct AudioTransportGraph {
   bool enqueue(Command cmd) {
     const auto &s = cmd.settings;
     std::erase_if(banks, [](auto &p) { return p->retired.load(std::memory_order_acquire); });
-    if (!submitted || modified || submitted->mask != s.mask || submitted->kind != s.engine) {
+    if (!submitted || modified || submitted->mask != s.mask) {
       auto next = std::make_unique<Bank>();
       next->mask = s.mask;
-      next->kind = s.engine;
       for (int i = 0; i < 4; ++i) {
         next->activity[i] = activity[i];
         if (!((s.mask ? s.mask : 1) & (1 << i)))
           continue;
         auto &v = next->voices[i];
         v.audio = s.mask ? stems[i] : master;
-        v.engine = shed::makeEngine(s.engine);
-        if (!v.audio || !v.engine || !v.engine->prepare(rate, 2, 512))
+        v.engine = shed::makeTimePitch();
+        if (!v.audio || !v.engine->prepare(rate, 2, 512))
           return false;
       }
       cmd.bank = next.get();

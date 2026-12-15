@@ -20,7 +20,7 @@ struct Probe : shed::TimeStretcher {
   }
 };
 }
-std::unique_ptr<shed::TimeStretcher> shed::makeEngine(int) {
+std::unique_ptr<shed::TimeStretcher> shed::makeTimePitch() {
   return std::make_unique<Probe>();
 }
 int main() {
