@@ -27,6 +27,16 @@ public struct Demucs: Sendable {
   func split(
     _ pcm: PCM, source: AudioSourceRef, progress: ProgressHandler, predictionTime: (Double) -> Void
   ) async throws -> [StemAsset] {
+    let raw = try await rawStems(
+      pcm, source: source, progress: progress, predictionTime: predictionTime)
+    return try SegmentPipeline.assets(
+      raw, mix: pcm, source: source, generator: model.id, progress: progress)
+  }
+
+  /// Source-rate predictions in model order, before residual correction or WAV staging.
+  func rawStems(
+    _ pcm: PCM, source: AudioSourceRef, progress: ProgressHandler, predictionTime: (Double) -> Void
+  ) async throws -> [PCM] {
     try Task.checkCancellation()
     let staging = try StagingDirectory()
     defer { withExtendedLifetime(staging) {} }
@@ -56,7 +66,7 @@ public struct Demucs: Sendable {
       "audio_waveform": MLFeatureValue(multiArray: audioInput),
       "spectral_magnitude": MLFeatureValue(multiArray: freqInput),
     ])
-    return try SegmentPipeline.split(pcm, source: source, generator: model.id, progress: progress) {
+    return try SegmentPipeline.rawStems(pcm, source: source, progress: progress) {
       block in
       input.withUnsafeMutableBufferPointer(ofType: Float.self) { buffer, strides in
         for c in 0..<2 {
