@@ -137,7 +137,7 @@ it("limits the request body even without a Content-Length", async () => {
   });
   const res = await mf.dispatchFetch(url, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: stream, duplex: "half",
-  } as RequestInit);
+  } as unknown as Parameters<typeof mf.dispatchFetch>[1]);
   expect(res.status).toBe(413);
 });
 
