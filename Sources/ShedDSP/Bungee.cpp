@@ -45,11 +45,10 @@ public:
     request.resampleMode = resampleMode_autoOut;
     return true;
   }
-  void setSpeedAndPitch(double speed, double pitch, bool) override {
+  void setSpeedAndPitch(double speed, double pitch) override {
     request.speed = speed;
     request.pitch = std::exp2(pitch / 12);
   }
-  int latencyFrames() const override { return 0; } // compensated at the grain boundary
   void reset() override { prime = true; }
   bool process(Source source, double frame, float **out, int count) override {
     if (prime) {

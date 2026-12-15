@@ -16,17 +16,16 @@ public:
     dsp.configure(channels, int(rate * .16), int(rate * .01));
     return true;
   }
-  void setSpeedAndPitch(double ratio, double pitch, bool formants) override {
+  void setSpeedAndPitch(double ratio, double pitch) override {
     speed = ratio;
     dsp.setTransposeSemitones(pitch);
-    dsp.setFormantFactor(1, formants);
+    dsp.setFormantFactor(1, false);
   }
-  int latencyFrames() const override { return dsp.outputSeekLength(speed); }
   void reset() override { prime = true; }
   bool process(Source source, double frame, float **out, int count) override {
     int64_t start = std::floor(frame);
     if (prime) {
-      lead = latencyFrames();
+      lead = dsp.outputSeekLength(speed);
       dsp.outputSeek(Source::Window{source, start}, lead);
       prime = false;
     }
@@ -76,14 +75,10 @@ public:
                                    kAudioUnitSubType_NewTimePitch,
                                    kAudioUnitManufacturer_Apple, 0, 0};
     auto component = AudioComponentFindNext(nullptr, &desc);
-    if (!component) {
-      fprintf(stderr, "AU missing\n");
+    if (!component)
       return false;
-    }
-    if (auto err = AudioComponentInstanceNew(component, &unit)) {
-      fprintf(stderr, "AU new %d\n", err);
+    if (AudioComponentInstanceNew(component, &unit))
       return false;
-    }
     AudioStreamBasicDescription fmt{rate,
                                     kAudioFormatLinearPCM,
                                     UInt32(kAudioFormatFlagsNativeFloatPacked) |
@@ -113,13 +108,12 @@ public:
     latency = int(std::lround(rate * seconds));
     return true;
   }
-  void setSpeedAndPitch(double ratio, double pitch, bool) override {
+  void setSpeedAndPitch(double ratio, double pitch) override {
     valid = !AudioUnitSetParameter(unit, kNewTimePitchParam_Rate,
                                    kAudioUnitScope_Global, 0, ratio, 0) &&
             !AudioUnitSetParameter(unit, kNewTimePitchParam_Pitch,
                                    kAudioUnitScope_Global, 0, pitch * 100, 0);
   }
-  int latencyFrames() const override { return latency; }
   void reset() override {
     AudioUnitReset(unit, kAudioUnitScope_Global, 0);
     time = 0;
@@ -153,16 +147,10 @@ public:
     return !err;
   }
 };
-std::unique_ptr<TimeStretcher> signalsmithEngine() {
-  return std::make_unique<Signalsmith>();
-}
-std::unique_ptr<TimeStretcher> appleEngine() {
-  return std::make_unique<Apple>();
-}
 std::unique_ptr<TimeStretcher> makeEngine(int kind) {
   switch (kind) {
-  case ShedSignalsmith: return signalsmithEngine();
-  case ShedApple: return appleEngine();
+  case ShedSignalsmith: return std::make_unique<Signalsmith>();
+  case ShedApple: return std::make_unique<Apple>();
   case ShedBungee: return bungeeEngine();
   default: return nullptr;
   }
@@ -175,7 +163,7 @@ bool shedStretch(int kind, double rate, double speed, double pitch,
   auto engine = shed::makeEngine(kind);
   if (!engine || !engine->prepare(rate, 2, 512))
     return false;
-  engine->setSpeedAndPitch(speed, pitch, false);
+  engine->setSpeedAndPitch(speed, pitch);
   for (int64_t i = 0; i < outputFrames;) {
     int n = int(std::min<int64_t>(512, outputFrames - i));
     float *out[] = {outL + i, outR + i};

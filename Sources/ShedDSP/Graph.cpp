@@ -148,7 +148,7 @@ struct Voice {
       engine->reset();
     pitch = v.pitch;
     offset = v.offset;
-    engine->setSpeedAndPitch(speed, pitch, false);
+    engine->setSpeedAndPitch(speed, pitch);
     if (!ramp) {
       target = gain = v.gain;
       remaining = 0;

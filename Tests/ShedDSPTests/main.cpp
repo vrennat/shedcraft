@@ -1,6 +1,5 @@
 #include "ShedDSP.h"
 #include <cassert>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -35,7 +34,6 @@ int main() {
   assert(graph);
   ShedSettings s{};
   s.speed = .5;
-  s.pitch = 7;
   s.loop = true;
   s.b = rate;
   s.bpm = 120;
