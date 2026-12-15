@@ -251,6 +251,11 @@ extension HarmonyTests {
     live.markers = [Marker(.beat, "tempo", 4321)]
     let edited = try next.applying(to: live)
     #expect(edited.chords[1] == live.chords[1] && edited.keys == live.keys)
+    var partial = try first.applying(to: p)
+    partial.setKey(tonic: 2, minor: false, in: 32000..<64000)
+    let preserved = try next.applying(to: partial)
+    #expect(preserved.keys.map(\.tonicPitchClass) == [0, 2, 0])
+    #expect(preserved.keys[1] == partial.keys[1])
     #expect(edited.chordLabel(edited.chords[1]) == "Ebm7")
     #expect(
       edited.markers == live.markers && edited.sections.map(\.label) == ["A", "Middle eight", "A"])
@@ -439,5 +444,32 @@ extension HarmonyTests {
     ]
     let chart = try await AnalysisActor().analyze(pcm, project: project, stems: assets) { _ in }
     #expect(chart.chords.first?.label(.concert, key: nil, semitones: 0) == "C/D")
+  }
+}
+
+extension HarmonyTests {
+  @Test func modulationAndBorrowing() throws {
+    func analyze(_ bars: [Voicing]) throws -> [KeySegment] {
+      let song = bars.flatMap { Array(repeating: $0, count: 4) }
+      let pcm = render(song, lengths: song.map { _ in 4000 }, rate: 16000, cents: 0)
+      let frames = song.indices.map { Int64($0 * 4000) }
+      return try analyzeHarmony(
+        pcm, beats: frames, downbeats: Set(frames.filter { $0 % 16000 == 0 }),
+        meter: .common).keys
+    }
+    let home = [c, am, f, g]
+    let away: [Voicing] = [
+      ("D", [38, 62, 66, 69]), ("Bm", [47, 62, 66, 71]), g, ("A", [45, 61, 64, 69]),
+    ]
+    let result = try analyze(home + away + home)
+    #expect(result.map(\.tonicPitchClass) == [0, 2, 0])
+    #expect(result.map(\.startFrame) == [0, 64000, 128000])
+    #expect(result.map(\.endFrame) == [64000, 128000, 192000])
+    let neighbor: [Voicing] = [g, ("Em", [40, 59, 64, 67]), c, away[0]]
+    let related = try analyze(home + home + neighbor + neighbor)
+    #expect(related.map(\.tonicPitchClass) == [0, 7])
+    #expect(related.last?.startFrame == 128000)
+    let borrowed = try analyze(home + [c, am, ("Fm", [41, 60, 65, 68]), g] + home)
+    #expect(borrowed.map(\.tonicPitchClass) == [0])
   }
 }

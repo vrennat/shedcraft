@@ -83,6 +83,7 @@
 		C314D503BDEB11EEECE26B50 /* Grains.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 155FC4AD5A72DC14D8C29ADE /* Grains.cpp */; };
 		C44D933AA8B3FFBCB135D6C9 /* Bungee.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 905BB15E452A68576059F0DD /* Bungee.cpp */; };
 		C7A3DD57B58550D5629DD5A9 /* TransportBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BEAA597B6C9AB82A9D3BFD9 /* TransportBar.swift */; };
+		CB51B471381A4073EDC69F3F /* KeyChanges.swift in Sources */ = {isa = PBXBuildFile; fileRef = C412F0932B7AD53457385097 /* KeyChanges.swift */; };
 		CDC1823B266C2B6694A59BDA /* Tooltip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */; };
 		CE3763E7C2C1DFBEF1B4ABCD /* Microphone.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EF0320625F00427E633A9C1 /* Microphone.swift */; };
 		CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28AACAF832CB8A68401C5661 /* Wave.swift */; };
@@ -269,6 +270,7 @@
 		BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = TimeStretcher.hpp; sourceTree = "<group>"; };
 		C0FEF27649B7C1D12FB945AF /* ShedApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShedApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C340CBDDAC34957E98811E73 /* Shelf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shelf.swift; sourceTree = "<group>"; };
+		C412F0932B7AD53457385097 /* KeyChanges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyChanges.swift; sourceTree = "<group>"; };
 		C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Tuning.cpp; sourceTree = "<group>"; };
 		C93065DCD7D9D1DCE94C5DFF /* Welcome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Welcome.swift; sourceTree = "<group>"; };
 		CD35D5E612AC4A3C5D3E7C82 /* Instrumentation.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Instrumentation.cpp; sourceTree = "<group>"; };
@@ -345,6 +347,7 @@
 				E410C382BEBE962DAC72AD62 /* BeatThis.swift */,
 				7A2BFDADBE3EA8F890ED6C4C /* Demucs.swift */,
 				BB5A980360C108B409C7B9AB /* Harmony.swift */,
+				C412F0932B7AD53457385097 /* KeyChanges.swift */,
 				503E40FA23261A06F722F4EF /* Models.swift */,
 				F8DAE04AB2B0A584F7ED5DA2 /* NoteMIDI.swift */,
 				9871DA380362DFFAC5F70B66 /* SectionNames.swift */,
@@ -733,6 +736,7 @@
 				50C61E0C06BEAA8F050152B7 /* BeatThis.swift in Sources */,
 				3E9956B873D766DFE9916FEC /* Demucs.swift in Sources */,
 				5F7CCCB90E98F3C75DD20487 /* Harmony.swift in Sources */,
+				CB51B471381A4073EDC69F3F /* KeyChanges.swift in Sources */,
 				55FE69B107E675564F2E2990 /* Models.swift in Sources */,
 				AB96667441BF98E8F4962EC2 /* NoteMIDI.swift in Sources */,
 				E57B9EC70109980179A1EF5D /* SectionNames.swift in Sources */,

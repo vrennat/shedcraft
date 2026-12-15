@@ -119,7 +119,9 @@ again after changing the timing. Click a section above the overview to loop it. 
 move the loop between sections.
 
 Press C to show or hide the chart. Choose Concert, Roman or Nashville, and
-set the key if needed. Click a bar to play from it. Double-click a chord, or
+use the Key menu to change the current section, key segment or whole song.
+Click a key in the chart to edit that segment, or right-click a section name
+to set its key. Roman and Nashville follow those changes. Click a bar to play from it. Double-click a chord, or
 press Command-K at the playhead, to correct it: type a Concert symbol at the
 current transposition (for example Ebm7, C/E or N.C.) or pick a variant. Return
 saves, Escape cancels and Command-Z undoes. Double-click a section name to

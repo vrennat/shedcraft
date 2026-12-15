@@ -562,3 +562,43 @@ private final class ChartPlayer: Transport {
   #expect(midi.range(of: Data([0x90, 74, 80])) != nil)  // ninth
   #expect(midi.range(of: Data([0x90, 54, 80])) != nil)  // slash bass
 }
+
+@Test @MainActor func chartKeySegments() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  p.setKey(tonic: 0, minor: false)
+  p.keys[0].isUserEdited = false
+  let original = p.keys[0]
+  p.chords = [ChordEvent(startFrame: 0, endFrame: 144000, rootPitchClass: 0, quality: "maj")]
+  p.setKey(tonic: 5, minor: false, in: 48000..<108000)
+  try p.validate()
+  #expect(p.keys.map(\.startFrame) == [0, 48000, 108000])
+  #expect(p.keys.map(\.endFrame) == [48000, 108000, 144000])
+  #expect(p.keys.map(\.isUserEdited) == [false, true, false])
+  #expect(p.keys[0].id == original.id)
+  #expect(p.key(at: 47999)?.tonicPitchClass == 0)
+  #expect(p.key(at: 48000)?.tonicPitchClass == 5)
+  #expect(p.key(at: 144000) == nil)
+  #expect(ChordCue(p, at: 47999).next == "V")
+  #expect(ChordCue(p, at: 48000).now == "V")
+  #expect(p.romanProgression(in: p.sections[0]) == ["I", "V"])
+  #expect(p.romanProgression(in: p.sections[1]) == ["I"])
+  let chart = ChartState(p, frame: 48000)
+  #expect(chart.line == 48000)
+  #expect(chart.lines.flatMap(\.bars).compactMap(\.keyChange) == p.keys)
+  #expect(ChartBar.bars(p).flatMap(\.spans).map(\.label) == ["I", "I", "V", "I"])
+  let pdf = try #require(PDFDocument(data: ChartPrintView(p).pdf()))
+  #expect(pdf.string?.contains("Eb major") == true)
+  p.chordDisplayMode = .nashville
+  #expect(ChordCue(p, at: 48000).now == "5")
+  p.chordDisplayMode = .concert
+  #expect(ChordCue(p, at: 48000).now == "Bb")
+  #expect(ChordCue(p, at: 0).next == nil)
+  let section = p.sections[0]
+  p.setKey(tonic: 7, minor: true, in: section.startFrame..<section.endFrame)
+  #expect(p.keys.map(\.tonicPitchClass) == [7, 0])
+  #expect(p.key(at: 108000)?.isUserEdited == false)
+  try PackageStore.save(p, to: dir.appendingPathComponent("keys.shed"))
+  #expect(try PackageStore.read(dir.appendingPathComponent("keys.shed")) == p)
+}

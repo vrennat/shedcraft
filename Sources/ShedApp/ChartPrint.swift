@@ -47,29 +47,30 @@ final class ChartPrintView: NSView {
       let y = rectForPage(page).minY
       text(project.primarySource.name, 0, y, 440, 19, bold: true)
       text("\(page) / \(pages)", 455, y + 4, 61, 11)
-      let key =
-        project.keys.first.map {
-          ChordSymbol.name($0.tonicPitchClass + project.semitones)
-            + ($0.isMinor ? " minor" : " major")
-        } ?? "Key unset"
+      let start = (page - 1) * perPage
+      let frame = rows.indices.contains(start) ? rows[start].cells[0].start : 0
+      let key = project.key(at: frame)?.name(semitones: project.semitones) ?? "Key unset"
       text(
         "\(project.chordDisplayMode.rawValue.capitalized)    ·    \(key)    ·    \(project.semitones) st",
         0, y + 26, 500, 11)
-      let start = (page - 1) * perPage
       for (i, row) in rows.dropFirst(start).prefix(perPage).enumerated() {
         let top = y + 49 + CGFloat(i) * 50
         NSColor.lightGray.setFill()
         NSRect(x: 0, y: top, width: bounds.width, height: 0.5).fill()
+        let change = row.cells[0].keyChange
+        if let change {
+          text(change.name(semitones: project.semitones), 433, top + 2, 82, 10)
+        }
         if let section = row.section {
           text(section.label, 0, top + 2, 140, 11, bold: true)
           text(
             project.romanProgression(in: section).joined(separator: " – "),
-            145, top + 2, 370, 10)
+            145, top + 2, change == nil ? 370 : 280, 10)
         }
         text(row.bar == 0 ? "In" : String(row.bar), 0, top + 24, 40, 11)
         var x: CGFloat = 44
         for (cell, width) in row.layout(in: bounds.width - x) {
-          let label = cell.chord.map { project.chordLabel($0) } ?? "–"
+          let label = cell.chord.map { project.chordLabel($0, at: cell.start) } ?? "–"
           let fontSize = min(16, width / max(1, CGFloat(label.count) * 0.72))
           text(label, x, top + 21, max(0, width - 2), fontSize, bold: true)
           x += width

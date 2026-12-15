@@ -82,14 +82,49 @@ extension ChordEvent {
   }
 }
 
+extension KeySegment {
+  public func name(semitones: Int) -> String {
+    ChordSymbol.name(tonicPitchClass + semitones) + (isMinor ? " minor" : " major")
+  }
+}
+
 extension Project {
-  public mutating func setKey(tonic: Int, minor: Bool) {
-    guard (0...11).contains(tonic) else { return }
-    var key = KeySegment(
-      startFrame: 0, endFrame: primarySource.frameCount,
-      tonicPitchClass: tonic, isMinor: minor)
-    key.isUserEdited = true
-    keys = [key]
+  public func key(at frame: SourceFrame) -> KeySegment? {
+    var lo = 0
+    var hi = keys.count
+    while lo < hi {
+      let mid = (lo + hi) / 2
+      if keys[mid].endFrame <= frame { lo = mid + 1 } else { hi = mid }
+    }
+    return lo < keys.count && keys[lo].startFrame <= frame ? keys[lo] : nil
+  }
+
+  /// Replace only the selected interval. Keep the ID of an exact edit and
+  /// give a split's right half a fresh identity when both halves survive.
+  public mutating func setKey(tonic: Int, minor: Bool, in range: Range<SourceFrame>? = nil) {
+    let span = range ?? 0..<primarySource.frameCount
+    guard (0...11).contains(tonic), !span.isEmpty, span.lowerBound >= 0,
+      span.upperBound <= primarySource.frameCount else { return }
+    var edit = KeySegment(
+      startFrame: span.lowerBound, endFrame: span.upperBound, tonicPitchClass: tonic, isMinor: minor)
+    edit.isUserEdited = true
+    var result = [KeySegment]()
+    for key in keys {
+      if key.startFrame == edit.startFrame && key.endFrame == edit.endFrame { edit.id = key.id }
+      if key.startFrame < edit.startFrame {
+        var left = key
+        left.endFrame = min(left.endFrame, edit.startFrame)
+        result.append(left)
+      }
+      if key.endFrame > edit.endFrame {
+        var right = key
+        right.startFrame = max(right.startFrame, edit.endFrame)
+        if key.startFrame < edit.startFrame { right.id = UUID() }
+        result.append(right)
+      }
+    }
+    result.append(edit)
+    keys = result.sorted { $0.startFrame < $1.startFrame }
   }
 
   public mutating func renameSection(id: UUID, to name: String) {
@@ -99,17 +134,28 @@ extension Project {
     sections[i].isUserEdited = true
   }
 
-  public func chordLabel(_ chord: ChordEvent, mode: ChordDisplayMode? = nil) -> String {
-    let key = keys.first { $0.startFrame <= chord.startFrame && chord.startFrame < $0.endFrame }
-    return chord.label(mode ?? chordDisplayMode, key: key, semitones: semitones)
+  public func chordLabel(
+    _ chord: ChordEvent, mode: ChordDisplayMode? = nil, at frame: SourceFrame? = nil
+  ) -> String {
+    let display = mode ?? chordDisplayMode
+    let local = display == .concert ? nil : key(at: frame ?? chord.startFrame)
+    return chord.label(display, key: local, semitones: semitones)
   }
 
   public func romanProgression(in section: SongSection) -> [String] {
     var labels = [String]()
     for chord in chords
     where chord.endFrame > section.startFrame && chord.startFrame < section.endFrame {
-      let label = chordLabel(chord, mode: .roman)
-      if labels.last != label { labels.append(label) }
+      let start = max(chord.startFrame, section.startFrame)
+      let end = min(chord.endFrame, section.endFrame)
+      func append(at frame: SourceFrame) {
+        let label = chordLabel(chord, mode: .roman, at: frame)
+        if labels.last != label { labels.append(label) }
+      }
+      append(at: start)
+      for key in keys where start < key.startFrame && key.startFrame < end {
+        append(at: key.startFrame)
+      }
     }
     return labels
   }

@@ -32,6 +32,7 @@ private struct SilentTransport: Transport {
     ["Dbmaj7", "Ab/C"], ["Bbm7", "Eb"], ["Ab", "Db", "Eb"], ["Ab"],
   ]
   p.setKey(tonic: 8, minor: false)
+  p.setKey(tonic: 5, minor: true, in: (12 * bar)..<(20 * bar))
   for (a, b, name) in form {
     p.sections.append(
       SongSection(startFrame: Int64(a) * bar, endFrame: Int64(b) * bar, label: name))
