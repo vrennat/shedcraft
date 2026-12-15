@@ -48,6 +48,7 @@
 		5F7CCCB90E98F3C75DD20487 /* Harmony.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB5A980360C108B409C7B9AB /* Harmony.swift */; };
 		653586E4391FD6DD6B585770 /* Project.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE60E7725343D7CA1FEF881 /* Project.swift */; };
 		6676F050048F81301A0EAD4D /* Meters.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC2B4268FF1EC2A1C547A2C5 /* Meters.swift */; };
+		68A087345EEDE75CC10405B6 /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFC1CF65625EE1332138C01 /* Layout.swift */; };
 		71D6C5D9004DD9F71F4AAC9A /* ChartExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F32E328A55C79B5DABF8931 /* ChartExport.swift */; };
 		74119AAAF2A7459C3342B963 /* Stretcher.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AC2BD9C6FAAE4F2C1B84B909 /* Stretcher.cpp */; };
 		785B1687893C023BEAAB5F2C /* PracticeControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA96B5832DF9467EBACFDB8C /* PracticeControls.swift */; };
@@ -203,6 +204,7 @@
 		343CB9930DEB95DD1DA880F8 /* BasicPitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasicPitch.swift; sourceTree = "<group>"; };
 		39672EDCD435E35ADBD88AC5 /* Equalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Equalizer.swift; sourceTree = "<group>"; };
 		3B1CC717EC3A23F074C28D85 /* Cache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cache.swift; sourceTree = "<group>"; };
+		3DFC1CF65625EE1332138C01 /* Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Layout.swift; sourceTree = "<group>"; };
 		3F879FD66053F60CB5D0A169 /* PCM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCM.swift; sourceTree = "<group>"; };
 		445F8F2415318F0517DD2ADE /* Pedals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pedals.swift; sourceTree = "<group>"; };
 		448023DC27593DA33511A1A0 /* Grain.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Grain.cpp; sourceTree = "<group>"; };
@@ -429,6 +431,7 @@
 				73D412D6EADF5A50B07D2994 /* Controls.swift */,
 				39672EDCD435E35ADBD88AC5 /* Equalizer.swift */,
 				CFB851ECD0B85DB17B2D97B3 /* ImportProgress.swift */,
+				3DFC1CF65625EE1332138C01 /* Layout.swift */,
 				F3C99480914837521F3EDB42 /* LiveTimer.swift */,
 				0CF4DCE1CC93D9E09B83D393 /* Loading.swift */,
 				EA28F5E7D966D447C2939B18 /* Meters.swift */,
@@ -727,6 +730,7 @@
 				88DE9F72B22ADB2616D50E51 /* Controls.swift in Sources */,
 				D2FA919614FB48A9AFFC823C /* Equalizer.swift in Sources */,
 				FDCBB00A7D295DACDDCB4032 /* ImportProgress.swift in Sources */,
+				68A087345EEDE75CC10405B6 /* Layout.swift in Sources */,
 				4E8CFCDEB0A0234F397DD79C /* LiveTimer.swift in Sources */,
 				3538DF1D8C8582F83BA1CD89 /* Loading.swift in Sources */,
 				2C77B5E9F17AA423C56A8261 /* Meters.swift in Sources */,

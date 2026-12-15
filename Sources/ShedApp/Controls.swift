@@ -39,15 +39,17 @@ extension Color {
 
 struct Deck: View {
   let s: Session
+  @AppStorage(LayoutPreference.waveShare) private var waveShare = 0.0
+  @AppStorage(LayoutPreference.equalizerHeight) private var equalizerHeight = 0.0
   var body: some View {
     GeometryReader { window in
-      workspace(short: window.size.height < 760)
+      workspace(short: window.size.height < 760, height: window.size.height)
     }
     .frame(minWidth: 960, minHeight: 600)
     .background(Color.desk).tint(Color.signal)
   }
 
-  private func workspace(short: Bool) -> some View {
+  private func workspace(short: Bool, height: CGFloat) -> some View {
     VStack(spacing: 0) {
       TransportBar(s: s)
       if !s.timelineSections.isEmpty {
@@ -67,15 +69,28 @@ struct Deck: View {
       }
       if !detailed { ViewBar(s: s) }
       Divider()
-      ConsoleView(s: s, short: short)
+      ConsoleView(
+        s: s,
+        equalizer: Self.equalizerHeight(
+          equalizerHeight, short: short, window: height, detailed: detailed),
+        range: Self.equalizerRange(window: height, detailed: detailed)
+      ) { equalizerHeight = Double($0) }
       ProjectStatus(s: s)
     }
   }
 
+  /// The waveform can shrink to a strip or take most of the space, leaving the chart or
+  /// piano roll room for its bar and a line.
+  static func waveRange(_ height: CGFloat) -> ClosedRange<CGFloat> { span(56, height - 120) }
+  /// A quarter of the space, kept between 72 and 164 points until a drag sets a share.
+  static func waveHeight(_ height: CGFloat, share: Double) -> CGFloat {
+    let preferred = share > 0 ? height * share : min(164, max(72, height * 0.25))
+    return waveRange(height).hold(preferred)
+  }
+
   private func tracks(height: CGFloat) -> some View {
-    // VSplitView stretches the top pane to its maxHeight, so cap it at a quarter of the tracks area.
-    let maxWave = min(164, max(72, height * 0.25))
-    return VSplitView {
+    let wave = Self.waveHeight(height, share: waveShare)
+    return VStack(spacing: 0) {
       VStack(spacing: 0) {
         HStack(spacing: 0) {
           if detailed {
@@ -87,18 +102,35 @@ struct Deck: View {
         Wave(s: s, overview: false)
           .overlay { TimelineInput(s: s, lane: .waveform) }
           .padding(.leading, detailed ? PianoRoll.gutter : 0)
-          .frame(
-            minHeight: 56, idealHeight: maxWave, maxHeight: detailed ? maxWave : .infinity
-          )
+          .frame(height: detailed ? wave : nil)
+          .frame(maxHeight: detailed ? nil : .infinity)
       }
       if detailed {
+        Divider()
+          .overlay {
+            SplitHandle(value: wave, range: Self.waveRange(height), direction: 1) {
+              waveShare = Double($0 / max(1, height))
+            }
+          }
         VStack(spacing: 0) {
           ViewBar(s: s)
           if s.chartVisible { ChordChart(s: s) }
           if s.rollVisible { PianoRoll(s: s) }
-        }.frame(minHeight: 145, idealHeight: max(180, height - maxWave - 20), maxHeight: .infinity)
+        }.frame(maxHeight: .infinity)
       }
     }
+  }
+
+  /// From compact to tall, leaving the transport, the waveform and, when shown, a line of the
+  /// chart or piano roll on screen.
+  static func equalizerRange(window: CGFloat, detailed: Bool) -> ClosedRange<CGFloat> {
+    span(110, window - 270 - (detailed ? 170 : 70))
+  }
+  static func equalizerHeight(_ saved: Double, short: Bool, window: CGFloat, detailed: Bool)
+    -> CGFloat
+  {
+    equalizerRange(window: window, detailed: detailed)
+      .hold(saved > 0 ? saved : short ? 150 : 185)
   }
 
   private var detailed: Bool { s.chartVisible || s.rollVisible }

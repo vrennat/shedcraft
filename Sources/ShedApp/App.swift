@@ -53,6 +53,16 @@ import UniformTypeIdentifiers
     ] {
       edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
     }
+    // ⌘+ and ⌘− already zoom the waveform in time, so the chart's size takes Option too.
+    let view = menu("View")
+    for (title, key, action) in [
+      ("Larger Chart", "=", #selector(largerChart)), ("Smaller Chart", "-", #selector(smallerChart)),
+      ("Default Chart Size", "0", #selector(defaultChart)),
+    ] {
+      let item = view.addItem(withTitle: title, action: action, keyEquivalent: key)
+      item.keyEquivalentModifierMask = [.command, .option]
+      item.target = self
+    }
     // Import runs all of these. They are here to run again, for example after
     // changing the tempo.
     let analyze = menu("Analyze")
@@ -88,6 +98,9 @@ import UniformTypeIdentifiers
     youtubePanel?.makeKeyAndOrderFront(nil)
   }
   @objc func settings() { preferences.open() }
+  @objc func largerChart() { ChartSize.change(by: 1) }
+  @objc func smallerChart() { ChartSize.change(by: -1) }
+  @objc func defaultChart() { ChartSize.reset() }
   @objc func openFile() { document.choose() }
   @objc func copyProject() { document.session?.save(copy: true) }
   @objc func saveFile() { document.session?.save() }

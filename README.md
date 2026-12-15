@@ -122,6 +122,15 @@ current transposition (for example Ebm7, C/E or N.C.) or pick a variant. Return
 saves, Escape cancels and Command-Z undoes. Double-click a section name to
 rename it. Reanalysis preserves committed edits.
 
+Option-Command-Plus and Option-Command-Minus in the View menu make the chart's
+text larger or smaller, and Option-Command-0 returns to the default. (Command-Plus
+and Command-Minus zoom the waveform.) Rows hold as many bars as fit with every
+chord at that size, so a smaller window or larger text shows fewer bars per row
+rather than shrinking the chords. Drag the line between the waveform and the
+chart or piano roll, or the top edge of the equalizer, to resize them. The chart
+size and both splits are kept for every song across launches, and a split saved
+in a large window is held to what fits in a smaller one.
+
 Command-P prints the chart. Command-E offers a vector PDF in the displayed
 notation, MusicXML 4.0 with chord symbols and rehearsal marks, or MIDI with
 chord notes, tempo changes and section markers. Choose a new file. MusicXML

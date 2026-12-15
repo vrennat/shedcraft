@@ -229,6 +229,9 @@ private struct SilentTransport: Transport {
   try await render(
     session, 1000, 660, light: false, to: folder.appendingPathComponent("1000x660-eq-bass.png"))
   session.eqStem = nil
+  session.meters.update(
+    Levels(stems: [0.64, 0.42, 0.09, 0.25], output: [0.74, 0.68], scope: bassScope),
+    rate: 16000, elapsed: 1)
 
   // The states a new recording passes through.
   let ready = session.p
@@ -289,9 +292,50 @@ private struct SilentTransport: Transport {
       session, width, height, light: light,
       to: folder.appendingPathComponent("chart-\(width)x\(height)\(suffix).png"))
   }
+  try await renderLayoutExtremes(session, to: folder)
   session.eqOpen = false
   try await renderWelcome(to: folder.appendingPathComponent("welcome.png"))
   try await renderPanels(session, to: folder.appendingPathComponent("panels.png"))
+}
+
+/// The chart's smallest and largest sizes and the splits at their limits, at a large and a
+/// small window. These preferences are shared by every song, so they are cleared after.
+@MainActor private func renderLayoutExtremes(_ session: Session, to folder: URL) async throws {
+  let defaults = UserDefaults.standard
+  let keys = [
+    LayoutPreference.chartSize, LayoutPreference.waveShare, LayoutPreference.equalizerHeight,
+  ]
+  defer { for key in keys { defaults.removeObject(forKey: key) } }
+  let windows = [(1440, 900), (1000, 660)]
+  session.eqOpen = false
+  for step in [0, ChartSize.scales.count - 1] {
+    defaults.set(step, forKey: LayoutPreference.chartSize)
+    for (width, height) in windows {
+      try await render(
+        session, width, height, light: false,
+        to: folder.appendingPathComponent("size-chart-\(step)-\(width)x\(height).png"))
+    }
+  }
+  defaults.removeObject(forKey: LayoutPreference.chartSize)
+  for (name, share) in [("strip", 0.01), ("tall", 0.95)] {
+    defaults.set(share, forKey: LayoutPreference.waveShare)
+    for (width, height) in windows {
+      try await render(
+        session, width, height, light: false,
+        to: folder.appendingPathComponent("size-wave-\(name)-\(width)x\(height).png"))
+    }
+  }
+  defaults.removeObject(forKey: LayoutPreference.waveShare)
+  session.eqOpen = true
+  for (name, points) in [("compact", 1.0), ("tall", 2000.0)] {
+    defaults.set(points, forKey: LayoutPreference.equalizerHeight)
+    for (width, height) in windows {
+      try await render(
+        session, width, height, light: false,
+        to: folder.appendingPathComponent("size-eq-\(name)-\(width)x\(height).png"))
+    }
+  }
+  session.eqOpen = false
 }
 
 @MainActor private func renderWelcome(to url: URL) async throws {

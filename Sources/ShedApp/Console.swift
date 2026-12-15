@@ -72,12 +72,14 @@ struct Chip: View {
 /// The mixer is one row. The equalizer opens above it.
 struct ConsoleView: View {
   let s: Session
-  let short: Bool
+  let equalizer: CGFloat
+  let range: ClosedRange<CGFloat>
+  let resize: (CGFloat) -> Void
   @State private var choosingSource = false
 
   var body: some View {
     VStack(spacing: 5) {
-      if s.eqOpen { Equalizer(s: s).frame(height: short ? 150 : 185) }
+      if s.eqOpen { Equalizer(s: s).frame(height: equalizer) }
       HStack(spacing: 10) {
         source.fixedSize()
         if s.p.mode != .stereo { channelAlert.fixedSize() }
@@ -93,6 +95,11 @@ struct ConsoleView: View {
     }
     .padding(.horizontal, 12).padding(.vertical, 5)
     .background(Color.console).controlSize(.small)
+    .overlay(alignment: .top) {
+      if s.eqOpen {
+        SplitHandle(value: equalizer, range: range, direction: -1, set: resize).offset(y: -5)
+      }
+    }
   }
 
   private var channelAlert: some View {

@@ -258,16 +258,86 @@ struct ChordChart: View {
   static let gutter = PianoRoll.gutter
   static let bar: CGFloat = 31
   static let line: CGFloat = 34
-  /// Pair two four-bar phrases on one row once each bar has enough width to read cleanly.
-  static let wideThreshold: CGFloat = 940
-  static let spaciousThreshold: CGFloat = 1160
+}
+
+/// How many bars share a row: as many as the width holds at the chosen text size, in whole
+/// four-bar phrases where they fit. Text keeps its size and rows get fewer bars instead.
+struct ChartFit: Equatable {
+  /// A chord's root at the default size.
+  static let base: CGFloat = 16
+  static let counts = [16, 12, 8, 4, 2, 1]
   static let phraseGap: CGFloat = 12
-  static let tightPhraseGap: CGFloat = 8
+  /// Chords never shrink below this share of the chosen size to squeeze into a bar.
+  static let shrink: CGFloat = 0.8
+  let size: CGFloat
+  let barsPerRow: Int
+  var scale: CGFloat { size / Self.base }
+
+  init(size: CGFloat, barsPerRow: Int) {
+    self.size = size
+    self.barsPerRow = barsPerRow
+  }
+
+  init(width: CGFloat, scale: Double, bars: [ChartBar]) {
+    size = Self.base * CGFloat(scale)
+    let need = Self.need(bars, size: size)
+    let room = width - PianoRoll.gutter - 12
+    barsPerRow =
+      Self.counts.first { n in
+        (room - CGFloat(max(0, n / 4 - 1)) * Self.phraseGap) / CGFloat(n) >= need
+      } ?? 1
+  }
+
+  /// The width every bar needs for its chords to read at `size`.
+  static func need(_ bars: [ChartBar], size: CGFloat) -> CGFloat {
+    let widths = bars.map { bar -> CGFloat in
+      let total = CGFloat(max(1, bar.spans.reduce(0) { $0 + $1.duration }))
+      return bar.spans.map { span in
+        let text = span.label.map { label(width: $0, size: size) } ?? size
+        return (text + 9) * total / CGFloat(max(1, span.duration))
+      }.max() ?? 0
+    }
+    return max(size * 3, widths.max() ?? 0)
+  }
+
+  /// Roughly how wide `chordText` sets a label.
+  static func label(width label: String, size: CGFloat) -> CGFloat {
+    let parts = splitChord(label)
+    return 0.64 * size * (CGFloat(parts.root.count) + 0.68 * CGFloat(parts.rest.count))
+  }
+
+  /// The four-bar lines regrouped into rows of `barsPerRow`. Sections and pickups still
+  /// start rows, and only whole phrases are joined.
+  func rows(_ lines: [ChartLine]) -> [ChartLine] {
+    let n = barsPerRow
+    if n < 4 {
+      return lines.flatMap { line in
+        stride(from: 0, to: line.bars.count, by: n).map {
+          ChartLine(bars: Array(line.bars[$0..<min($0 + n, line.bars.count)]))
+        }
+      }
+    }
+    var rows = [ChartLine]()
+    var i = 0
+    while i < lines.count {
+      var row = lines[i]
+      i += 1
+      while i < lines.count, lines[i - 1].bars.count == 4, row.bars[0].number != 0,
+        lines[i].section == nil, row.bars.count + lines[i].bars.count <= n
+      {
+        row.bars += lines[i].bars
+        i += 1
+      }
+      rows.append(row)
+    }
+    return rows
+  }
 }
 
 private struct Barline: View {
+  let height: CGFloat
   var body: some View {
-    Rectangle().fill(Color.ink.opacity(0.38)).frame(width: 1, height: 22)
+    Rectangle().fill(Color.ink.opacity(0.38)).frame(width: 1, height: height)
   }
 }
 
@@ -287,42 +357,19 @@ private struct ChartBody: View {
   /// The line last clicked. It is under the pointer, so the chart stays put.
   @State private var clicked: SourceFrame?
   @State private var width: CGFloat = 0
-
-  private var wide: Bool { width >= ChartMetrics.wideThreshold }
-  private var spacious: Bool { width >= ChartMetrics.spaciousThreshold }
-
-  private var rows: [ChartLine] {
-    let base = s.chart.lines
-    guard wide else { return base }
-    var merged = [ChartLine]()
-    var i = 0
-    while i < base.count {
-      let first = base[i]
-      if i + 1 < base.count, first.bars.count == 4, first.bars[0].number != 0,
-        base[i + 1].section == nil
-      {
-        merged.append(ChartLine(bars: first.bars + base[i + 1].bars))
-        i += 2
-      } else {
-        merged.append(first)
-        i += 1
-      }
-    }
-    return merged
-  }
+  @AppStorage(LayoutPreference.chartSize) private var step = ChartSize.standard
 
   var body: some View {
-    let lines = rows
-    let perLine = wide ? 8 : 4
+    let fit = ChartFit(
+      width: width, scale: ChartSize.scale(step), bars: s.chart.lines.flatMap(\.bars))
+    let lines = fit.rows(s.chart.lines)
     let target = s.editingChord?.position ?? s.chart.bar ?? s.chart.line
     let current = target.flatMap { frame in lines.first { $0.contains(frame) }?.id }
     ScrollViewReader { reader in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
           ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-            LeadLine(
-              s: s, line: line, perLine: perLine, spacious: spacious, first: index == 0
-            ) { clicked = line.id }
+            LeadLine(s: s, line: line, fit: fit, first: index == 0) { clicked = line.id }
               .id(line.id)
           }
         }
@@ -348,34 +395,35 @@ private struct ChartBody: View {
 private struct LeadLine: View {
   let s: Session
   let line: ChartLine
-  let perLine: Int
-  let spacious: Bool
+  let fit: ChartFit
   let first: Bool
   let clicked: () -> Void
+
+  private var slots: Int { min(4, fit.barsPerRow) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let section = line.section { SectionHeading(s: s, section: section, first: first) }
       HStack(spacing: 0) {
         LineNumber(bar: line.bars[0].number)
-        phrase(0..<min(4, line.bars.count), slots: 4)
-        if perLine == 8 {
-          Spacer().frame(width: spacious ? ChartMetrics.phraseGap : ChartMetrics.tightPhraseGap)
-          phrase(min(4, line.bars.count)..<line.bars.count, slots: 4)
+        ForEach(0..<max(1, fit.barsPerRow / 4), id: \.self) { i in
+          if i > 0 { Spacer().frame(width: ChartFit.phraseGap) }
+          let start = min(i * slots, line.bars.count)
+          phrase(start..<min(start + slots, line.bars.count))
         }
-      }.frame(height: ChartMetrics.line)
+      }.frame(height: ChartMetrics.line * fit.scale)
     }
   }
 
-  private func phrase(_ range: Range<Int>, slots: Int) -> some View {
-    let size: CGFloat = perLine == 8 ? (spacious ? 16.5 : 15) : 18
+  private func phrase(_ range: Range<Int>) -> some View {
+    let size = fit.size
     return HStack(spacing: 0) {
       ForEach(range, id: \.self) { i in
         let bar = line.bars[i]
         Measure(
           s: s, bar: bar, repeated: i > 0 && bar.matches(line.bars[i - 1]),
           playing: s.chart.bar == bar.id, last: i == range.upperBound - 1,
-          chordSize: size, clicked: clicked
+          chordSize: size, scale: fit.scale, clicked: clicked
         )
         .modifier(ResultArrival(animate: s.revealing))
       }
@@ -395,6 +443,7 @@ private struct Measure: View {
   let playing: Bool
   let last: Bool
   let chordSize: CGFloat
+  let scale: CGFloat
   let clicked: () -> Void
 
   private var edited: ChartBar.Span? {
@@ -421,9 +470,9 @@ private struct Measure: View {
           click(at: tap.location.x / max(1, geo.size.width))
         })
     }
-    .frame(height: ChartMetrics.bar)
-    .overlay(alignment: .leading) { Barline() }
-    .overlay(alignment: .trailing) { if last { Barline() } }
+    .frame(height: ChartMetrics.bar * scale)
+    .overlay(alignment: .leading) { Barline(height: 22 * scale) }
+    .overlay(alignment: .trailing) { if last { Barline(height: 22 * scale) } }
     .overlay(alignment: .bottom) { loopLine }
     .overlay { if playing { BarProgress(s: s, bar: bar) } }
     .accessibilityElement(children: .ignore)
@@ -476,7 +525,7 @@ private struct Measure: View {
         Text("–").foregroundStyle(.secondary)
       }
     }
-    .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.30)
+    .lineLimit(1).allowsTightening(true).minimumScaleFactor(ChartFit.shrink)
     .padding(.leading, span.id == bar.id ? 6 : 2).padding(.trailing, 1)
     .popover(isPresented: shown, arrowEdge: .bottom) { ChordEditor(s: s) }
     .frame(maxWidth: .infinity, alignment: .leading)
