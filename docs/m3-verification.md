@@ -96,3 +96,61 @@ SHED_BEAT_REF="$HOME/.worktrees/shedcraft/m3-ref" SHED_CHART_WAV="$PWD/.build/fs
 3. Listen through a physical output while looping, locking a bar and
    analyzing. Check MIDI pedal input during text editing. The first tester
    still needs to chart and export a song they are learning.
+
+## Chord extensions · 2026-12-15
+
+The recognizer, editor and chart writers share 18 qualities, including 6, m6,
+add9, 9, maj9, m9 and 7sus4. Elevenths and thirteenths have no separate
+templates. They fold into the underlying seventh or ninth when those notes
+win the match. There is no evidence here that adding 11 and 13 would preserve
+accuracy. A dominant isolated bass pitch can supply a non-chord slash note.
+The mix alone still needs a chord tone for an inversion.
+
+The interchange test reads transposed symbols back with XMLDocument, PDFKit
+and AudioToolbox, then parses them as Concert edits. MIDI carries text events
+alongside the notes. MusicXML uses added degrees for add9 and 7sus4. These
+checks cover Shedcraft's output, not third-party engraving or a file import UI.
+
+## Local keys and labeled recordings · 2026-12-15
+
+The detector compares four- and eight-bar windows on either side of a
+downbeat. Both sides need a score margin and multiple changes that favor
+their own scale. It estimates the key again over each resulting span. This
+can miss shorter modulations, relative keys and sparse harmony. Synthetic
+checks cover C–D–C, C–G, a borrowed F minor, and a held C across a key edit.
+
+I ran `AccuracyEval.swift` on the complete RWC and Schubert folders named by
+the local dataset setup, before (86fba73) and after the chord and key changes.
+Each recording contributes one time-weighted score to the mean. Values are
+mean ± sample SD. The last column gives approximate sample variances, squared
+from the scorer's rounded SD. Schubert has two performances of each of 24
+pieces. RWC has no key labels in this conversion.
+
+| Dataset | Recordings | Metric | Before | After | Variance before → after |
+|---|---:|---|---:|---:|---:|
+| RWC | 100 | Chord root | 0.689 ± 0.161 | 0.694 ± 0.160 | 0.0259 → 0.0256 |
+| RWC | 100 | Major/minor | 0.632 ± 0.175 | 0.636 ± 0.177 | 0.0306 → 0.0313 |
+| Schubert | 48 | Chord root | 0.664 ± 0.104 | 0.661 ± 0.108 | 0.0108 → 0.0117 |
+| Schubert | 48 | Major/minor | 0.617 ± 0.114 | 0.613 ± 0.117 | 0.0130 → 0.0137 |
+| Schubert | 48 | Weighted key | 0.696 ± 0.203 | 0.725 ± 0.186 | 0.0412 → 0.0346 |
+
+These are development results. I used the Schubert scores to revise the
+detector after a first pass scored 0.456 ± 0.185 on key (n = 48). The chord
+results move in opposite directions across datasets. The major/minor scorer
+now counts the new qualities by their thirds. Neither chord metric scores
+the exact extensions or inversions. The key score weights time in each key,
+so it does not measure boundary precision. Neither dataset establishes a
+general accuracy gain. The five synthetic fixtures on both builds scored
+18.12/19.04 seconds, mean 0.943 ± 0.129 per fixture, missing Dsus4 and Dsus2.
+
+Both runs used the original mix and estimated tempo grid, with a fresh test
+home and no installed beat model or stems. No downloads were needed.
+`Names.swift` scores section names, outside this comparison.
+
+```sh
+mkdir -p .build/home
+export CFFIXED_USER_HOME="$PWD/.build/home" SHED_LIBRARY="$PWD/.build/home/library"
+for set in rwc schubert; do
+  SHED_EVAL="/Volumes/thunderbay/datasets/mir/eval/$set" swift test -Xswiftc -O -Xcxx -O3 --scratch-path .build/eval-build --filter accuracy
+done
+```

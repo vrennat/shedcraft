@@ -16,13 +16,36 @@ public actor AnalysisActor {
       throw CocoaError(.fileReadCorruptFile)
     }
     let grid = project.resolvedGrid
+    let bass = Self.stem(.bass, in: stems, source: source)
     let beats = try BeatFeatures.extract(
       Self.harmony(stems, source: source) ?? pcm, grid: grid,
-      tuning: source.detectedTuningCents, progress: progress)
-    let chords = try ChordViterbiDSP().recognize(beats)
+      tuning: source.detectedTuningCents
+    ) { progress(bass == nil ? $0 : $0 / 3) }
+    var harmony = beats
+    if let bass {
+      // A pedal tone can turn C/D into D7sus4 if we fit the upper chord to the mix.
+      let lows = try BeatFeatures.extract(bass, grid: grid, tuning: source.detectedTuningCents) {
+        progress((0.8 + $0) / 3)
+      }
+      let upper = try Self.stem(.other, in: stems, source: source).map { other in
+        try BeatFeatures.extract(other, grid: grid, tuning: source.detectedTuningCents) {
+          progress((1.6 + $0) / 3)
+        }
+      }
+      for i in beats.indices {
+        let beat = beats[i]
+        guard lows[i].bass.contains(where: { $0 > 0.85 }) else { continue }
+        let notes = upper?[i].chroma
+        harmony[i] = BeatFeatures(
+          start: beat.start, end: beat.end,
+          chroma: notes.flatMap { $0.filter { $0 > 0.25 }.count >= 3 ? $0 : nil } ?? beat.chroma,
+          bass: lows[i].bass, downbeat: beat.downbeat, level: beat.level, isolatedBass: true)
+      }
+    }
+    let chords = try ChordViterbiDSP().recognize(harmony)
     progress(0.9)
     try Task.checkCancellation()
-    let keys = KeyEstimator.estimate(beats, chords: chords)
+    let keys = KeyEstimator.estimate(harmony, chords: chords)
     var sections = try SectionSegmenter.segment(beats, minimumFrames: project.minimumLoopFrames)
     let voice = Self.stem(.vocals, in: stems, source: source)
     if let voice, !sections.isEmpty {

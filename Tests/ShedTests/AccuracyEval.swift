@@ -160,9 +160,7 @@ func accuracy() async throws {
         guard overlap > 0, chord.rootPitchClass == expected.root else { continue }
         rootRight += overlap
         // Suspended, diminished and augmented answers match neither third.
-        let third: Bool? =
-          ["maj", "7", "maj7"].contains(chord.quality)
-          ? false : ["m", "m7"].contains(chord.quality) ? true : nil
+        let third = ChordQuality.minorThird(chord.quality)
         if expected.root == nil || third == expected.minor {
           majminRight += overlap
         }

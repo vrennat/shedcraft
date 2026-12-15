@@ -251,6 +251,11 @@ extension HarmonyTests {
     live.markers = [Marker(.beat, "tempo", 4321)]
     let edited = try next.applying(to: live)
     #expect(edited.chords[1] == live.chords[1] && edited.keys == live.keys)
+    var partial = try first.applying(to: p)
+    partial.setKey(tonic: 2, minor: false, in: 32000..<64000)
+    let preserved = try next.applying(to: partial)
+    #expect(preserved.keys.map(\.tonicPitchClass) == [0, 2, 0])
+    #expect(preserved.keys[1] == partial.keys[1])
     #expect(edited.chordLabel(edited.chords[1]) == "Ebm7")
     #expect(
       edited.markers == live.markers && edited.sections.map(\.label) == ["A", "Middle eight", "A"])
@@ -384,5 +389,87 @@ extension HarmonyTests {
     #expect(result.sections.map(\.label) == ["Chorus", "Bridge", "Chorus"])
     #expect(
       result.sections.map(\.endFrame) == [starts[12], starts[24], p.primarySource.frameCount])
+  }
+}
+
+extension HarmonyTests {
+  @Test func extensionsAndBass() throws {
+    let cases = [
+      ("6", [0, 4, 7, 9]), ("m6", [0, 3, 7, 9]), ("add9", [0, 2, 4, 7]),
+      ("9", [0, 2, 4, 7, 10]), ("maj9", [0, 2, 4, 7, 11]), ("m9", [0, 2, 3, 7, 10]),
+      ("7sus4", [0, 5, 7, 10]),
+    ]
+    let engine = ChordViterbiDSP()
+    func feature(_ pcs: [Int], bass: Int = 0, strength: Double = 1) -> BeatFeatures {
+      BeatFeatures(
+        start: 0, end: 1, chroma: (0..<12).map { pcs.contains($0) ? 1 / sqrt(Double(pcs.count)) : 0 },
+        bass: (0..<12).map { $0 == bass ? strength : 0 }, downbeat: true, level: 1,
+        isolatedBass: true)
+    }
+    let key = KeySegment(startFrame: 0, endFrame: 1, tonicPitchClass: 0, isMinor: false)
+    for (name, pcs) in cases {
+      let found = try #require(engine.recognize([feature(pcs)]).first)
+      #expect(found.label(.concert, key: nil, semitones: 0) == "C" + name)
+      var chord = found
+      let symbol = try #require(ChordSymbol("C" + name + "/Gb"))
+      chord.edit(symbol)
+      #expect(ChordSymbol(chord.label(.concert, key: nil, semitones: 0)) == symbol)
+      let roman = ["m6", "m9"].contains(name) ? "i" + name.dropFirst() : "I" + name
+      #expect(chord.label(.roman, key: key, semitones: 3) == roman + "/b5")
+      #expect(chord.label(.nashville, key: key, semitones: 3) == "1" + name + "/b5")
+      let shifted = try #require(ChordSymbol(chord.label(.concert, key: nil, semitones: -2)))
+      chord.edit(shifted, semitones: -2)
+      #expect(chord.label(.concert, key: nil, semitones: 0) == "C" + name + "/Gb")
+    }
+    for low in 1..<12 {
+      let strong = feature([0, 4, 7], bass: low)
+      #expect(try engine.recognize([strong]).first?.bassPitchClass == low)
+      let weak = feature([0, 4, 7], bass: low, strength: 0.7)
+      #expect(try engine.recognize([weak]).first?.bassPitchClass == nil)
+    }
+    #expect(ChordSymbol("Bdim")?.quality == "dim")
+  }
+
+  @Test func separatedPedal() async throws {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    func part(_ notes: [Int]) -> PCM {
+      render([("", notes)], lengths: [8000], rate: 16000, cents: 0)
+    }
+    let pcm = part([38, 60, 64, 67])
+    let project = try await makeProject(dir, pcm)
+    let assets = try [
+      StemAsset(part([38]), kind: .bass, generator: "test", source: project.primarySource),
+      StemAsset(part([60, 64, 67]), kind: .other, generator: "test", source: project.primarySource),
+    ]
+    let chart = try await AnalysisActor().analyze(pcm, project: project, stems: assets) { _ in }
+    #expect(chart.chords.first?.label(.concert, key: nil, semitones: 0) == "C/D")
+  }
+}
+
+extension HarmonyTests {
+  @Test func modulationAndBorrowing() throws {
+    func analyze(_ bars: [Voicing]) throws -> [KeySegment] {
+      let song = bars.flatMap { Array(repeating: $0, count: 4) }
+      let pcm = render(song, lengths: song.map { _ in 4000 }, rate: 16000, cents: 0)
+      let frames = song.indices.map { Int64($0 * 4000) }
+      return try analyzeHarmony(
+        pcm, beats: frames, downbeats: Set(frames.filter { $0 % 16000 == 0 }),
+        meter: .common).keys
+    }
+    let home = [c, am, f, g]
+    let away: [Voicing] = [
+      ("D", [38, 62, 66, 69]), ("Bm", [47, 62, 66, 71]), g, ("A", [45, 61, 64, 69]),
+    ]
+    let result = try analyze(home + away + home)
+    #expect(result.map(\.tonicPitchClass) == [0, 2, 0])
+    #expect(result.map(\.startFrame) == [0, 64000, 128000])
+    #expect(result.map(\.endFrame) == [64000, 128000, 192000])
+    let neighbor: [Voicing] = [g, ("Em", [40, 59, 64, 67]), c, away[0]]
+    let related = try analyze(home + home + neighbor + neighbor)
+    #expect(related.map(\.tonicPitchClass) == [0, 7])
+    #expect(related.last?.startFrame == 128000)
+    let borrowed = try analyze(home + [c, am, ("Fm", [41, 60, 65, 68]), g] + home)
+    #expect(borrowed.map(\.tonicPitchClass) == [0])
   }
 }

@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import ShedCore
 
@@ -7,6 +8,7 @@ import ShedCore
   /// The project with everything the chart doesn't show left as first opened.
   private(set) var project: Project
   private(set) var lines: [ChartLine]
+  private(set) var progressions: [UUID: SectionProgression]
   /// The bar and line under the playhead.
   private(set) var bar: SourceFrame?
   private(set) var line: SourceFrame?
@@ -17,6 +19,7 @@ import ShedCore
   init(_ project: Project, frame: SourceFrame) {
     self.project = project
     lines = Self.lines(project)
+    progressions = project.sectionProgressions()
     loop = Self.loop(project)
     follow(frame)
   }
@@ -34,6 +37,7 @@ import ShedCore
     if shown != project {
       project = shown
       lines = Self.lines(shown)
+      progressions = shown.sectionProgressions()
       follow(frame)
     }
     let range = Self.loop(next)

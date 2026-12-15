@@ -9,6 +9,7 @@ struct BeatFeatures: Sendable {
   let downbeat: Bool
   /// Root mean square of the audio.
   let level: Double
+  var isolatedBass = false
 
   static func extract(_ pcm: PCM, grid: BeatGrid, tuning: Double, progress: ProgressHandler) throws
     -> [BeatFeatures]
@@ -87,33 +88,33 @@ struct ChordViterbiDSP: Sendable {
   }
 
   private static let templates: [Template] = {
-    let shapes = [
-      ("maj", [0, 4, 7]), ("m", [0, 3, 7]), ("7", [0, 4, 7, 10]), ("m7", [0, 3, 7, 10]),
-      ("maj7", [0, 4, 7, 11]), ("dim", [0, 3, 6]), ("m7b5", [0, 3, 6, 10]),
-      ("sus4", [0, 5, 7]), ("sus2", [0, 2, 7]), ("aug", [0, 4, 8]), ("dim7", [0, 3, 6, 9]),
-    ]
-    return (0..<12).flatMap { root in
-      shapes.map { quality, offsets in
+    (0..<12).flatMap { root in
+      ChordQuality.all.map { shape in
         Template(
-          root: root, quality: quality, notes: offsets.map { (root + $0) % 12 },
-          scale: 1 / sqrt(Double(offsets.count)))
+          root: root, quality: shape.name, notes: shape.notes.map { (root + $0) % 12 },
+          scale: 1 / sqrt(Double(shape.notes.count)))
       }
     }
   }()
 
-  /// Decodes twice: the chords of the first pass give a key, and the second
-  /// leans toward that key where the sound is ambiguous.
+  /// Decodes twice: the chords of the first pass give local keys, and the second
+  /// leans toward the current key where the sound is ambiguous.
   func recognize(_ beats: [BeatFeatures]) throws -> [ChordEvent] {
-    let first = try decode(beats, key: nil)
-    guard let key = KeyEstimator.estimate(beats, chords: first).first else { return first }
-    return try decode(beats, key: key)
+    let first = try decode(beats, keys: [])
+    let keys = KeyEstimator.estimate(beats, chords: first)
+    return keys.isEmpty ? first : try decode(beats, keys: keys)
   }
 
-  private func decode(_ beats: [BeatFeatures], key: KeySegment?) throws -> [ChordEvent] {
-    guard !beats.isEmpty else { return [] }
-    let priors = Self.templates.map { t -> Double in
+  private func weights(_ key: KeySegment?) -> [Double] {
+    Self.templates.map { t -> Double in
       // Spread-out chroma flatters unusual shapes.
-      let rare = ["dim", "m7b5", "sus4", "sus2", "aug", "dim7"].contains(t.quality) ? 0.09 : 0
+      let rare: Double
+      switch t.quality {
+      case "maj", "m", "7", "m7", "maj7": rare = 0
+      // C6 and Am7 share notes. Leave room for a clear root in the bass to decide.
+      case "6", "m6", "add9", "7sus4": rare = 0.065
+      default: rare = 0.09
+      }
       let fits =
         key.map {
           KeyEstimator.fits(
@@ -121,6 +122,12 @@ struct ChordViterbiDSP: Sendable {
         } ?? false
       return (fits ? 0.04 : 0) - rare
     }
+  }
+
+  private func decode(_ beats: [BeatFeatures], keys: [KeySegment]) throws -> [ChordEvent] {
+    guard !beats.isEmpty else { return [] }
+    var remaining = keys[...]
+    var priors = weights(nil)
     let none = Self.templates.count
     var scores = [Double](repeating: 0, count: none + 1)
     var back = [UInt8]()
@@ -132,6 +139,10 @@ struct ChordViterbiDSP: Sendable {
     var inBar = 0
     for beat in beats {
       try Task.checkCancellation()
+      if let key = remaining.first, beat.start >= key.startFrame {
+        priors = weights(key)
+        remaining.removeFirst()
+      }
       if beat.downbeat { inBar = 0 }
       let change = scores[best] - (beat.downbeat ? 0.12 : inBar == 2 ? 0.22 : 0.3)
       inBar += 1
@@ -161,7 +172,9 @@ struct ChordViterbiDSP: Sendable {
       let beat = beats[i]
       let t = best == none ? nil : Self.templates[best]
       var bass: Int?
-      if let t, let low = t.notes.first(where: { beat.bass[$0] > 0.85 }), low != t.root {
+      if let t, let low = beat.bass.firstIndex(where: { $0 > 0.85 }), low != t.root,
+        beat.isolatedBass || t.notes.contains(low)
+      {
         bass = low
       }
       chords.append(
@@ -195,18 +208,20 @@ enum KeyEstimator {
 
   /// Whether the key's scale has this chord. Shapes without a third fit on
   /// their root alone.
-  static func fits(root: Int, quality: String, tonic: Int, isMinor: Bool) -> Bool {
-    fits(degree: (root - tonic + 12) % 12, third: third(quality), isMinor: isMinor)
+  static func fits(
+    root: Int, quality: String, tonic: Int, isMinor: Bool, allowBorrowing: Bool = true
+  ) -> Bool {
+    fits(
+      degree: (root - tonic + 12) % 12, third: ChordQuality.minorThird(quality),
+      isMinor: isMinor, allowBorrowing: allowBorrowing)
   }
 
-  private static func fits(degree: Int, third: Bool?, isMinor: Bool) -> Bool {
-    (isMinor ? minor : major).contains {
+  private static func fits(
+    degree: Int, third: Bool?, isMinor: Bool, allowBorrowing: Bool = true
+  ) -> Bool {
+    (isMinor ? minor : major).prefix(allowBorrowing ? 2 : 1).contains {
       $0[degree] != nil && (third == nil || $0[degree] == third)
     }
-  }
-
-  private static func third(_ quality: String) -> Bool? {
-    ["maj", "7", "maj7"].contains(quality) ? false : ["m", "m7"].contains(quality) ? true : nil
   }
 
   // Weights of a softmax over the 24 keys, fitted on composed and rendered test
@@ -260,7 +275,8 @@ enum KeyEstimator {
     ],
   ]
 
-  static func estimate(_ beats: [BeatFeatures], chords: [ChordEvent]) -> [KeySegment] {
+  /// Scores in pitch-class order, first major then minor.
+  static func scores(_ beats: ArraySlice<BeatFeatures>, chords: ArraySlice<ChordEvent>) -> [Double] {
     // Only chorded time counts: drums and silence say nothing about the key.
     var histogram = [Double](repeating: 0, count: 12)
     var low = histogram
@@ -270,7 +286,7 @@ enum KeyEstimator {
       guard let root = chord.rootPitchClass else { continue }
       let length = Double(beat.end - beat.start)
       time += length
-      let kind = third(chord.quality).map { $0 ? 1 : 0 } ?? 2
+      let kind = ChordQuality.minorThird(chord.quality).map { $0 ? 1 : 0 } ?? 2
       sounds[root * 3 + kind, default: 0] += length
       for i in 0..<12 {
         histogram[i] += beat.chroma[i] * length
@@ -283,13 +299,12 @@ enum KeyEstimator {
     }
     let x = centered(histogram)
     let spread = sqrt(x.reduce(0) { $0 + $1 * $1 })
-    guard let end = beats.last?.end, spread > 0, time > 0 else { return [] }
+    guard spread > 0, time > 0 else { return [] }
     let sum = histogram.reduce(0, +)
     histogram = histogram.map { $0 / sum }
     low = low.map { $0 / time }
     let played = chords.compactMap(\.rootPitchClass)
-    var best = -Double.infinity
-    var key = KeySegment(startFrame: 0, endFrame: end, tonicPitchClass: 0, isMinor: false)
+    var scores = [Double]()
     for (mode, profile) in profiles.enumerated() {
       let y = centered(profile)
       let norm = sqrt(y.reduce(0) { $0 + $1 * $1 })
@@ -320,13 +335,9 @@ enum KeyEstimator {
         // Songs tend to begin and end at home.
         if played.first == tonic { score += firstWeight }
         if played.last == tonic { score += lastWeight }
-        if score > best {
-          best = score
-          key.tonicPitchClass = tonic
-          key.isMinor = mode == 1
-        }
+        scores.append(score)
       }
     }
-    return [key]
+    return scores
   }
 }

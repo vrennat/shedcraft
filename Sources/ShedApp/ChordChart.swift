@@ -74,7 +74,7 @@ struct ChartRow {
     var rows = [ChartRow]()
     for bar in ChartScore(project).bars {
       for (i, cell) in bar.cells.enumerated() {
-        if i == 0 || cell.section != nil || rows.last?.cells.count == 8 {
+        if i == 0 || cell.section != nil || cell.keyChange != nil || rows.last?.cells.count == 8 {
           rows.append(ChartRow(bar: bar.number, cells: []))
         }
         rows[rows.count - 1].cells.append(cell)
@@ -97,6 +97,7 @@ struct ChartBar: Identifiable {
   let number: Int
   var spans: [Span]
   var section: SongSection?
+  var keyChange: KeySegment?
   var id: SourceFrame { spans[0].start }
   var end: SourceFrame { spans[spans.count - 1].end }
   func contains(_ frame: SourceFrame) -> Bool { id <= frame && frame < end }
@@ -132,24 +133,34 @@ struct ChartBar: Identifiable {
 
   static func bars(_ project: Project) -> [ChartBar] {
     var previous: String?
-    return ChartScore(project).bars.map { bar in
+    var bars = [ChartBar]()
+    for bar in ChartScore(project).bars {
       var result = ChartBar(number: bar.number, spans: [])
       for cell in bar.cells {
-        result.section = result.section ?? cell.section
-        let label = cell.chord.map { project.chordLabel($0) }
-        if let last = result.spans.last, last.label == label, cell.section == nil {
+        if cell.keyChange != nil || cell.section != nil {
+          if !result.spans.isEmpty {
+            bars.append(result)
+            result = ChartBar(number: bar.number, spans: [])
+          }
+          result.section = cell.section
+          result.keyChange = cell.keyChange
+          previous = nil
+        }
+        let label = cell.chord.map { project.chordLabel($0, at: cell.start) }
+        if let last = result.spans.last, last.label == label {
           result.spans[result.spans.count - 1].end = cell.end
           result.spans[result.spans.count - 1].duration += cell.duration
         } else {
           result.spans.append(
             Span(
               start: cell.start, end: cell.end, duration: cell.duration, label: label,
-              repeats: result.spans.isEmpty && cell.section == nil && label == previous))
+              repeats: result.spans.isEmpty && label == previous))
         }
       }
       previous = result.spans.last?.label
-      return result
+      bars.append(result)
     }
+    return bars
   }
 }
 
@@ -164,7 +175,8 @@ struct ChartLine: Identifiable {
     var lines = [ChartLine]()
     for bar in bars {
       // The pickup before bar 1 stays off the four-bar count.
-      if lines.isEmpty || bar.section != nil || lines[lines.count - 1].bars.count == perLine
+      if lines.isEmpty || bar.section != nil || bar.keyChange != nil
+        || lines[lines.count - 1].bars.count == perLine
         || lines[lines.count - 1].bars[0].number == 0
       {
         lines.append(ChartLine(bars: []))
@@ -202,27 +214,43 @@ struct ChartOptions: View {
       set: { value in s.edit { $0.chordDisplayMode = value } })
   }
   var body: some View {
+    let project = s.chart.project
+    let frame = s.chart.span ?? 0
+    let key = project.key(at: frame)
     Menu {
-      ForEach([false, true], id: \.self) { minor in
-        Section(minor ? "Minor" : "Major") {
-          ForEach(0..<12, id: \.self) { pitch in
-            Button(ChordSymbol.name(pitch) + (minor ? " minor" : " major")) {
-              s.edit { $0.setKey(tonic: (pitch - $0.semitones + 12) % 12, minor: minor) }
-            }
-          }
+      if let section = project.sections.first(where: { $0.startFrame <= frame && frame < $0.endFrame }) {
+        Menu(section.label) {
+          KeyChoices(s: s, range: section.startFrame..<section.endFrame)
         }
       }
+      if let key, key.startFrame > 0 || key.endFrame < project.primarySource.frameCount {
+        Menu("This key segment") { KeyChoices(s: s, range: key.startFrame..<key.endFrame) }
+      }
+      Menu("Whole song") { KeyChoices(s: s, range: nil) }
     } label: {
-      Text(
-        s.chart.project.keys.first.map {
-          "Key  " + ChordSymbol.name($0.tonicPitchClass + s.chart.project.semitones)
-            + ($0.isMinor ? " minor" : " major")
-        } ?? "Set key")
+      Text(key.map { "Key  " + $0.name(semitones: project.semitones) } ?? "Set key")
     }.fixedSize()
     Picker("Notation", selection: notation) {
       ForEach(ChordDisplayMode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
     }.labelsHidden().pickerStyle(.segmented).frame(width: 196)
       .tip("Notation", "Show chords as letters, Roman numerals or Nashville numbers.")
+  }
+}
+
+private struct KeyChoices: View {
+  let s: Session
+  let range: Range<SourceFrame>?
+
+  var body: some View {
+    ForEach([false, true], id: \.self) { minor in
+      Section(minor ? "Minor" : "Major") {
+        ForEach(0..<12, id: \.self) { pitch in
+          Button(ChordSymbol.name(pitch) + (minor ? " minor" : " major")) {
+            s.edit { $0.setKey(tonic: (pitch - $0.semitones + 12) % 12, minor: minor, in: range) }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -322,7 +350,8 @@ struct ChartFit: Equatable {
       var row = lines[i]
       i += 1
       while i < lines.count, lines[i - 1].bars.count == 4, row.bars[0].number != 0,
-        lines[i].section == nil, row.bars.count + lines[i].bars.count <= n
+        lines[i].section == nil, lines[i].bars[0].keyChange == nil,
+        row.bars.count + lines[i].bars.count <= n
       {
         row.bars += lines[i].bars
         i += 1
@@ -402,7 +431,9 @@ private struct LeadLine: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if let section = line.section { SectionHeading(s: s, section: section, first: first) }
+      if line.section != nil || line.bars[0].keyChange != nil {
+        heading
+      }
       HStack(spacing: 0) {
         LineNumber(bar: line.bars[0].number)
         ForEach(0..<max(1, fit.barsPerRow / 4), id: \.self) { i in
@@ -412,6 +443,24 @@ private struct LeadLine: View {
         }
       }.frame(height: ChartMetrics.line * fit.scale)
     }
+  }
+
+  private var heading: some View {
+    HStack(spacing: 12) {
+      if let section = line.section { SectionHeading(s: s, section: section) }
+      if let key = line.bars[0].keyChange {
+        Menu {
+          KeyChoices(s: s, range: key.startFrame..<key.endFrame)
+        } label: {
+          Text(key.name(semitones: s.chart.project.semitones).replacingOccurrences(of: "b", with: "♭"))
+        }
+        .menuStyle(.borderlessButton).controlSize(.small).fixedSize().tint(Color.ink)
+      }
+      if let section = line.section, let progression = s.chart.progressions[section.id] {
+        ProgressionText(progression: progression)
+      }
+    }
+    .frame(height: 17).padding(.leading, ChartMetrics.gutter).padding(.top, first ? 1 : 5)
   }
 
   private func phrase(_ range: Range<Int>) -> some View {
@@ -554,9 +603,12 @@ private struct ChordEditor: View {
   @FocusState private var focused: Bool
 
   private var variants: [String] {
-    guard let draft = s.editingChord else { return [] }
-    let root = splitChord(s.chart.project.chordLabel(draft.original, mode: .concert)).root
-    return ["", "m", "7", "m7", "sus4"].map { root + $0 }.filter { ChordSymbol($0) != nil }
+    guard let draft = s.editingChord, let symbol = ChordSymbol(draft.text),
+      let root = symbol.root else { return [] }
+    let bass = symbol.bass.map { "/" + ChordSymbol.name($0) } ?? ""
+    return ChordQuality.all.map {
+      ChordSymbol.name(root) + ($0.name == "maj" ? "" : $0.name) + bass
+    }
   }
 
   var body: some View {
@@ -575,25 +627,54 @@ private struct ChordEditor: View {
         .overlay(
           RoundedRectangle(cornerRadius: 5).stroke(
             ChordSymbol(text.wrappedValue) == nil ? .red : .clear))
-      HStack(spacing: 4) {
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3)) {
         ForEach(variants, id: \.self) { symbol in
           Button {
             s.editingChord?.text = symbol
             _ = s.commitChord()
           } label: {
-            chordText(symbol, size: 14).frame(minWidth: 28)
+            chordText(symbol, size: 14).frame(maxWidth: .infinity)
           }
         }
       }
     }
-    .padding(10).frame(minWidth: 220)
+    .padding(10).frame(width: 310)
+  }
+}
+
+private struct ProgressionText: View {
+  let progression: SectionProgression
+
+  private func names(_ labels: [String]) -> Text {
+    Text(labels.joined(separator: "  ").replacingOccurrences(of: "b", with: "♭"))
+  }
+
+  var body: some View {
+    let labels = progression.labels
+    HStack(spacing: 8) {
+      // Shorten between symbols so an accidental or slash bass never gets cut off.
+      ViewThatFits(in: .horizontal) {
+        names(labels)
+        if labels.count > 8 {
+          names(Array(labels.prefix(6)) + ["…"] + labels.suffix(2))
+        }
+        if labels.count > 3 {
+          names(Array(labels.prefix(2)) + ["…"] + labels.suffix(1))
+        }
+      }
+      .accessibilityLabel(names(labels))
+      if progression.repeats > 1 { Text("×\(progression.repeats)").fixedSize() }
+      if let first = progression.firstSection { Text("= \(first)") }
+    }
+    .lineLimit(1).font(.system(size: 11)).foregroundStyle(Color.ink)
+    .frame(maxWidth: 440, alignment: .leading)
+    .accessibilityElement(children: .combine)
   }
 }
 
 private struct SectionHeading: View {
   let s: Session
   let section: SongSection
-  let first: Bool
   @State private var draft = ""
   /// The section being renamed, as it was when renaming began.
   @State private var original: SongSection?
@@ -614,14 +695,17 @@ private struct SectionHeading: View {
           .accessibilityLabel("Section name")
       } else {
         Text(section.label)
+          .lineLimit(1).layoutPriority(1)
           .foregroundStyle(Color.section(section, in: s.chart.project))
           .onTapGesture(count: 2) { rename() }
+          .contextMenu {
+            Menu("Key") { KeyChoices(s: s, range: section.startFrame..<section.endFrame) }
+          }
           .accessibilityAddTraits(.isHeader)
           .accessibilityAction(named: "Rename") { rename() }
       }
     }
     .font(.system(size: 12, weight: .semibold))
-    .frame(height: 17).padding(.leading, ChartMetrics.gutter).padding(.top, first ? 1 : 5)
   }
 
   private func rename() {
