@@ -228,7 +228,9 @@ func chordText(_ label: String, size: CGFloat) -> Text {
 struct ChordChart: View {
   let s: Session
   var body: some View {
-    if s.chart.lines.isEmpty {
+    if s.chart.lines.isEmpty && s.importProgress != nil {
+      ChartPlaceholder(s: s)
+    } else if s.chart.lines.isEmpty {
       Button("Analyze Chords & Sections") { s.analyze() }
         .disabled(s.job != nil).frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
@@ -284,7 +286,10 @@ private struct LeadLine: View {
         ForEach(Array(line.bars.enumerated()), id: \.element.id) { i, bar in
           Measure(
             s: s, bar: bar, repeated: i > 0 && bar.matches(line.bars[i - 1]),
-            playing: s.chart.bar == bar.id)
+            playing: s.chart.bar == bar.id
+          )
+          // Arrives left to right, the order the music is read.
+          .modifier(ResultArrival(animate: s.revealing, delay: Double(i) * 0.08))
         }
         ForEach(line.bars.count..<4, id: \.self) { _ in
           Color.clear.frame(maxWidth: .infinity)

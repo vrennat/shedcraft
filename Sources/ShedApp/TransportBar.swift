@@ -62,7 +62,7 @@ struct TransportBar: View {
       .tip(s.playing ? "Stop" : "Play", "Stopping returns to where you started.", keys: ["Space"])
       PositionReadout(s: s)
       Divider().frame(height: 42)
-      if !s.p.chords.isEmpty {
+      if !s.p.chords.isEmpty || s.importProgress != nil {
         CueReadout(s: s)
         Divider().frame(height: 42)
       }

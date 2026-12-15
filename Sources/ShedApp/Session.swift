@@ -84,6 +84,9 @@ extension Player: Transport {
   func toggleEQ() { eqOpen.toggle() }
   var engineFailure = ""
   var importProgress: ImportProgress?
+  /// When the import's chart landed, so what it brings can fade in rather than pop.
+  @ObservationIgnored var chartLanded: ContinuousClock.Instant?
+  var revealing: Bool { chartLanded.map { .now - $0 < .seconds(1) } ?? false }
   @ObservationIgnored var reportID = 0
   var phase = ""
   var stemMessage = ""

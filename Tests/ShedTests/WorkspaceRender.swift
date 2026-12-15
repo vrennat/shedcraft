@@ -194,53 +194,87 @@ private struct SilentTransport: Transport {
     (1000, 660, true, true),
   ]
   for (width, height, light, eq) in cases + [(1000, 660, false, true)] {
-    let analyzing = height == 660 && eq && !light
-    if analyzing {
-      session.chartVisible = true
-      session.p.stems = []
-      session.importProgress = ImportProgress(
-        active: .stems, failures: [.beats: "Kept manual grid"])
-      session.phase = "Separating stems"
-      session.fraction = 0.58
-      session.job = Task {}
-    }
     session.eqOpen = eq
     session.p.originalMix = !light
     session.p.mode = light ? .side : .stereo
     session.p.chordDisplayMode = light ? .roman : .concert
     session.p.semitones = light ? -12 : 0
     session.frame = light ? 24 * 32000 - 100 : 17 * 32000 + 21100
-    let workspace = practiceWorkspace(session)
-    let frame = NSRect(x: 0, y: 0, width: width, height: height)
-    let window = PracticeWindow(
-      contentRect: frame, styleMask: [.titled, .closable, .resizable, .miniaturizable],
-      backing: .buffered, defer: false)
-    window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-    window.contentViewController = workspace
-    window.setFrame(frame, display: false)
-    window.title = "After Hours — Shedcraft"
-    let root = try #require(window.contentView?.superview)
-    for _ in 0..<6 {
-      root.layoutSubtreeIfNeeded()
-      window.displayIfNeeded()
-      try await Task.sleep(for: .milliseconds(100))
-    }
-    #expect(root.bounds.size == frame.size)
-    #expect(!window.isVisible)
-    try checkTimeSurfaces(root, roll: session.rollVisible)
-    let bitmap = try #require(
-      NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width),
-        pixelsHigh: Int(root.bounds.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-        isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-    root.cacheDisplay(in: root.bounds, to: bitmap)
-    try captureWaves(in: root, root: root, into: bitmap)
-    let png = try #require(bitmap.representation(using: .png, properties: [:]))
-    let suffix = analyzing ? "-analysis" : "-\(eq ? "eq" : "mix")" + (light ? "-light" : "")
-    try png.write(to: folder.appendingPathComponent("\(width)x\(height)\(suffix).png"))
-    window.contentViewController = nil
+    let suffix = "-\(eq ? "eq" : "mix")" + (light ? "-light" : "")
+    try await render(
+      session, width, height, light: light,
+      to: folder.appendingPathComponent("\(width)x\(height)\(suffix).png"))
   }
+
+  // The states a new recording passes through.
+  let ready = session.p
+  session.eqOpen = false
+  session.p.mode = .stereo
+  session.p.chordDisplayMode = .concert
+  session.p.semitones = 0
+  session.p.chords = []
+  session.p.sections = []
+  session.p.stems = []
+  session.chartVisible = true
+  session.frame = 0
+  session.job = Task {}
+  session.importProgress = ImportProgress(active: .beats)
+  session.phase = "Detecting beats"
+  session.fraction = 0.3
+  try await render(
+    session, 1240, 860, light: false, to: folder.appendingPathComponent("loading-1-beats.png"))
+
+  var found = session.p
+  found.beatGrid = found.resolvedGrid
+  session.p = found
+  session.importProgress?.active = .stems
+  session.phase = "Separating stems"
+  session.fraction = 0.58
+  try await render(
+    session, 1240, 860, light: false, to: folder.appendingPathComponent("loading-2-stems.png"))
+
+  session.p = ready
+  session.p.mode = .stereo
+  session.p.chordDisplayMode = .concert
+  session.p.semitones = 0
+  session.job = nil
+  session.importProgress = nil
+  try await render(
+    session, 1240, 860, light: false, to: folder.appendingPathComponent("loading-3-ready.png"))
   session.rollCache.close()
+}
+
+@MainActor private func render(
+  _ session: Session, _ width: Int, _ height: Int, light: Bool, to url: URL
+) async throws {
+  let workspace = practiceWorkspace(session)
+  let frame = NSRect(x: 0, y: 0, width: width, height: height)
+  let window = PracticeWindow(
+    contentRect: frame, styleMask: [.titled, .closable, .resizable, .miniaturizable],
+    backing: .buffered, defer: false)
+  window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+  window.contentViewController = workspace
+  window.setFrame(frame, display: false)
+  window.title = "After Hours — Shedcraft"
+  let root = try #require(window.contentView?.superview)
+  for _ in 0..<6 {
+    root.layoutSubtreeIfNeeded()
+    window.displayIfNeeded()
+    try await Task.sleep(for: .milliseconds(100))
+  }
+  #expect(root.bounds.size == frame.size)
+  #expect(!window.isVisible)
+  try checkTimeSurfaces(root, roll: session.rollVisible)
+  let bitmap = try #require(
+    NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width),
+      pixelsHigh: Int(root.bounds.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+      isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+  root.cacheDisplay(in: root.bounds, to: bitmap)
+  try captureWaves(in: root, root: root, into: bitmap)
+  let png = try #require(bitmap.representation(using: .png, properties: [:]))
+  try png.write(to: url)
+  window.contentViewController = nil
 }
 
 @MainActor private func checkTimeSurfaces(_ root: NSView, roll: Bool) throws {

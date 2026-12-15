@@ -289,12 +289,17 @@ final class PracticeWindow: NSWindow {
     window.title = "Opening \(url.lastPathComponent)…"
     window.ignoresMouseEvents = true
     window.session = nil
+    if session == nil {
+      window.contentView = NSHostingView(rootView: OpeningView(name: url.lastPathComponent))
+    }
     Task {
       defer {
         loading = false
         session?.suspended = false
         window.ignoresMouseEvents = false
         window.session = session
+        // Opening failed or was cancelled with nothing to go back to.
+        if session == nil { welcome() }
         if recoveryDeferred { offerRecovery() }
       }
       await session?.job?.value

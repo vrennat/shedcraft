@@ -51,8 +51,8 @@ extension Session {
     run("Analyzing chords and sections") { try await $0.chart() }
   }
 
-  private func chart(after lead: String = "", reveal: Bool = true) async throws {
-    phase = reveal ? "Analyzing chords and sections" : "Refining chart from stems"
+  private func chart(after lead: String = "") async throws {
+    phase = "Analyzing chords and sections"
     fraction = 0
     let stems = p.stems.compactMap { assets[$0.id] }
     let result = try await AnalysisActor().analyze(
@@ -62,7 +62,7 @@ extension Session {
     let next = try result.applying(to: p)
     edit(arriving: true) { $0 = next }
     // The chart is where chords appear, so show it.
-    if reveal && !rollVisible { chartVisible = true }
+    if !rollVisible { chartVisible = true }
     let found =
       next.sections.count > 1
       ? "Chords and \(next.sections.count) sections are in the chart."
@@ -160,6 +160,8 @@ extension Session {
   func autoAnalyze(after tempo: Task<Void, Never>) {
     guard job == nil, !suspended else { return }
     importProgress = ImportProgress()
+    // The chart takes its place at once, so nothing moves when the chords arrive.
+    if !rollVisible { chartVisible = true }
     run("Estimating tempo") { session in
       defer { session.importProgress = nil }
       await tempo.value
@@ -179,18 +181,15 @@ extension Session {
           }
         }
       }
-      // The DSP chart works on the estimated or hand-edited grid even offline.
-      try await session.stage(.chart) { try await session.chart() }
       if let demucs {
         try await session.stage(.stems) {
           try await session.splitStems(demucs.model, demucs.archive)
         }
-        if session.importProgress?.failures[.stems] == nil && session.p.chartOrigin != nil {
-          session.importProgress?.refining = true
-          try await session.stage(.stems, failure: .chart) {
-            try await session.chart(reveal: false)
-          }
-        }
+      }
+      // The DSP chart works without stems, and on an estimated or hand-edited grid.
+      try await session.stage(.chart) {
+        try await session.chart()
+        session.chartLanded = .now
       }
       if let progress = session.importProgress, !progress.failures.isEmpty {
         session.message = progress.summary
@@ -220,8 +219,7 @@ extension Session {
   }
 
   private func stage(
-    _ stage: ImportProgress.Stage, failure: ImportProgress.Stage? = nil,
-    work: @MainActor () async throws -> Void
+    _ stage: ImportProgress.Stage, work: @MainActor () async throws -> Void
   ) async throws {
     try Task.checkCancellation()
     reportID += 1
@@ -229,7 +227,7 @@ extension Session {
     fraction = 0
     do { try await work() } catch {
       try Task.checkCancellation()
-      importProgress?.failures[failure ?? stage] = error.localizedDescription
+      importProgress?.failures[stage] = error.localizedDescription
     }
   }
 

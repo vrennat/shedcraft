@@ -27,6 +27,8 @@ import Testing
   #expect(!session.dirty)
 
   session.autoAnalyze(after: Task {})
+  // The chart holds its place before there is anything in it.
+  #expect(session.chartVisible && session.p.chords.isEmpty)
   session.edit { project in
     project.loop = true
     project.semitones = 3
@@ -73,12 +75,11 @@ import Testing
   }
   progress.active = .beats
   #expect(progress.portion(0) == 0.25)
-  progress.active = .chart
-  #expect(progress.portion(0) == 0.5)
   progress.active = .stems
+  #expect(progress.portion(0) == 0.5)
+  #expect(progress.awaitingStems)
+  progress.active = .chart
   #expect(progress.portion(0) == 0.75)
-  let separated = progress.portion(1)
-  progress.refining = true
-  #expect(progress.portion(0) == separated)
   #expect(progress.portion(1) == 1)
+  #expect(!progress.awaitingStems)
 }

@@ -11,6 +11,17 @@ extension Color {
   static let solo = Color(red: 0.94, green: 0.89, blue: 0.26)
 }
 
+extension StemKind {
+  var color: Color {
+    switch self {
+    case .drums: .drums
+    case .bass: .bass
+    case .vocals: .vocals
+    case .other: .other
+    }
+  }
+}
+
 /// Mixing-desk travel: most of the fader covers the range you can hear.
 enum GainTaper {
   private static let points: [(position: Double, decibels: Double)] =
@@ -122,7 +133,9 @@ struct ConsoleView: View {
   }
 
   @ViewBuilder private var strips: some View {
-    if s.missingStems || s.p.stems.isEmpty {
+    if s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
+      StemPlaceholders(s: s)
+    } else if s.missingStems || s.p.stems.isEmpty {
       Text(
         s.missingStems
           ? "Stem cache missing or damaged. Playing the original. Separate again or reimport."
@@ -163,14 +176,6 @@ private struct Strip: View, @MainActor Equatable {
     Binding(
       get: { stem[keyPath: key] },
       set: { value in s.change(stem.kind) { $0[keyPath: key] = value } })
-  }
-  private var color: Color {
-    switch stem.kind {
-    case .drums: .drums
-    case .bass: .bass
-    case .vocals: .vocals
-    case .other: .other
-    }
   }
   @State private var open = false
   static func == (a: Strip, b: Strip) -> Bool { a.stem == b.stem }
@@ -256,7 +261,7 @@ private struct Strip: View, @MainActor Equatable {
         set: { value in
           let next = GainTaper.decibels(at: value)
           if next != stem.gainDB { s.change(stem.kind) { $0.gainDB = next } }
-        }), color: color
+        }), color: stem.kind.color
     )
     .tip("\(title) level", "Drag to set the volume. Double-click for 0 dB.") {
       AnyView(StemReadout(meters: meters, slot: slot, gain: gain))

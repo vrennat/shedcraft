@@ -54,9 +54,12 @@ struct Deck: View {
         SectionStrip(
           s: s, sections: s.timelineSections, song: s.timeline.song, selected: s.timelineLoop
         )
-        .modifier(ResultArrival(animate: s.importProgress != nil))
+        .modifier(ResultArrival(animate: s.revealing))
+      } else if s.importProgress != nil {
+        Glow(style: .block, radius: 0).frame(height: 24).accessibilityHidden(true)
       }
       Wave(s: s, overview: true).frame(height: detailed ? 30 : 54)
+        .overlay { BeatScan(s: s) }
         .overlay { TimelineInput(s: s, lane: .overview) }
         .tip("Song overview", "Drag the box to pan or its edges to resize. Click to seek.")
       LoopBar(s: s)
@@ -81,6 +84,7 @@ struct Deck: View {
           BarRuler(s: s)
         }.background(Color.console)
         Wave(s: s, overview: false)
+          .overlay { BeatScan(s: s) }
           .overlay { TimelineInput(s: s, lane: .waveform) }
           .padding(.leading, s.rollVisible ? PianoRoll.gutter : 0)
           .frame(

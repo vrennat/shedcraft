@@ -2,27 +2,29 @@ import SwiftUI
 
 struct ImportProgress {
   enum Stage: Int, CaseIterable {
-    case models, beats, chart, stems
+    // In the order they run. Chords are read once, after the stems that sharpen them.
+    case models, beats, stems, chart
     var title: String {
       switch self {
       case .models: "Models"
       case .beats: "Beats"
-      case .chart: "Chords & sections"
       case .stems: "Stems"
+      case .chart: "Chords & sections"
       }
     }
   }
   var active = Stage.models
   var failures: [Stage: String] = [:]
   var modelIndex = 0
-  var refining = false
+
+  /// Stems are still on their way, so their place in the mixer is held.
+  var awaitingStems: Bool { active.rawValue <= Stage.stems.rawValue && failures[.stems] == nil }
 
   // Equal stage spans show completed work, not an estimate of time remaining.
   func portion(_ fraction: Double) -> Double {
     let withinStage =
       switch active {
       case .models: (Double(modelIndex) + fraction) / 3
-      case .stems: refining ? 0.9 + fraction * 0.1 : fraction * 0.9
       default: fraction
       }
     return (Double(active.rawValue) + withinStage) / Double(Stage.allCases.count)
