@@ -26,7 +26,8 @@ enum SectionNames {
     // Choruses are sung and are usually the loudest thing that comes back.
     let sung = repeated.filter { _, at in at.contains { !quiet[$0] } }
     let chorus = sung.max {
-      let a = level($0.value), b = level($1.value)
+      let a = level($0.value)
+      let b = level($1.value)
       return a == b ? $0.value.count < $1.value.count : a < b
     }?.key
     let others = sung.filter { $0.key != chorus }
