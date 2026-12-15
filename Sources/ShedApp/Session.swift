@@ -65,9 +65,12 @@ extension Player: Transport {
   let mic = MicControl()
   let meters = Meters()
   @ObservationIgnored private var ticks = 0
-  /// True while a control is being dragged. The level preview and the recovery write wait for it.
-  @ObservationIgnored var holding: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+  /// True while a control is being dragged. The level preview and the recovery write wait for it,
+  /// and the whole drag is one undo step.
+  @ObservationIgnored var holding: () -> Bool = { false }
   @ObservationIgnored private var checkpointDue = false
+  /// The drag in progress already has its undo step.
+  @ObservationIgnored private var dragRecorded = false
   @ObservationIgnored private var snapshot: RecoverySnapshot
   private var recovered = false
   let undo = UndoManager()
@@ -174,6 +177,7 @@ extension Player: Transport {
   }
   convenience init(live track: Track, url: URL, player: Player, recovery: RecoverySnapshot) {
     self.init(track, url: url, player: player, recovery: recovery)
+    holding = { NSEvent.pressedMouseButtons & 1 != 0 }
     prepareRoll()
     do {
       pedals = try Pedals { [weak self] pedal in Task { @MainActor in self?.receive(pedal) } }
@@ -232,8 +236,9 @@ extension Player: Transport {
   }
   /// Writing on every movement of a drag stalls the interface.
   func flushCheckpoint() {
-    guard checkpointDue, !holding() else { return }
-    checkpoint()
+    if holding() { return }
+    dragRecorded = false
+    if checkpointDue { checkpoint() }
   }
   private func checkpoint() {
     checkpointDue = false
@@ -280,9 +285,15 @@ extension Player: Transport {
       }
       engineFailure = ""
     }
-    undo.registerUndo(withTarget: self) { target in
-      MainActor.assumeIsolated { target.edit { $0 = old } }
+    // Only the first change of a drag is recorded, so undo returns to where it started.
+    // Undo and redo always record, to build each other's history.
+    let held = holding()
+    if undo.isUndoing || undo.isRedoing || !(held && dragRecorded) {
+      undo.registerUndo(withTarget: self) { target in
+        MainActor.assumeIsolated { target.edit { $0 = old } }
+      }
     }
+    dragRecorded = held
     if old.beatGrid != next.beatGrid || old.bpm != next.bpm || old.grid != next.grid {
       timing = next.resolvedGrid
     }

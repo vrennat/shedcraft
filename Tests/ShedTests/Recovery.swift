@@ -67,6 +67,39 @@ private final class SpyPlayer: Transport {
   #expect(player.frame == 4500 && session.frame == 4500)
 }
 
+@Test @MainActor func dragIsOneUndoStep() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let url = dir.appendingPathComponent("test.wav")
+  try fixture().write(url)
+  let session = Session(
+    try await Track.open(url), url: url, player: SpyPlayer(), recovery: RecoverySnapshot(in: dir))
+  var held = false
+  session.holding = { held }
+  // Each pointer movement arrives in its own run loop turn, as in the app.
+  func turn() { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+  func drag(_ speeds: [Double]) {
+    held = true
+    for speed in speeds {
+      session.edit { $0.speedRatio = speed }
+      turn()
+    }
+    held = false
+    session.flushCheckpoint()
+    turn()
+  }
+  drag([0.95, 0.9, 0.85])
+  drag([0.8, 0.75])
+  session.undo.undo()
+  #expect(session.p.speedRatio == 0.85)
+  session.undo.undo()
+  #expect(session.p.speedRatio == 1)
+  session.undo.redo()
+  #expect(session.p.speedRatio == 0.85)
+  session.undo.redo()
+  #expect(session.p.speedRatio == 0.75)
+}
+
 @Test @MainActor func recoveredCopyAndCleanup() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
