@@ -13,9 +13,7 @@ enum SectionSegmenter {
     let quarters: [[Double]]
   }
 
-  static func segment(_ beats: [BeatFeatures], meter: Meter, minimumFrames: Int64) throws
-    -> [SongSection]
-  {
+  static func segment(_ beats: [BeatFeatures], minimumFrames: Int64) throws -> [SongSection] {
     guard let end = beats.last?.end else { return [] }
     let bars = measure(beats)
     let count = bars.count

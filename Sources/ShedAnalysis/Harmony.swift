@@ -78,11 +78,7 @@ struct BeatFeatures: Sendable {
   }
 }
 
-protocol ChordRecognizer: Sendable {
-  func recognize(_ beats: [BeatFeatures]) throws -> [ChordEvent]
-}
-
-struct ChordViterbiDSP: ChordRecognizer {
+struct ChordViterbiDSP: Sendable {
   private struct Template: Sendable {
     let root: Int
     let quality: String

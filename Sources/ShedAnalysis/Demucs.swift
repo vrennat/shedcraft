@@ -4,7 +4,7 @@ import Foundation
 import ShedAudio
 import ShedCore
 
-public struct Demucs: StemSeparator {
+public struct Demucs: Sendable {
   private let model: Model
   private let archive: Data
   public init(model: Model, archive: Data) throws {

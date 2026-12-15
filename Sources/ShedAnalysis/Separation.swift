@@ -5,11 +5,6 @@ import ShedCore
 
 public typealias ProgressHandler = @Sendable (Double) -> Void
 
-public protocol StemSeparator: Sendable {
-  func split(_ pcm: PCM, source: AudioSourceRef, progress: ProgressHandler) async throws
-    -> [StemAsset]
-}
-
 // Sample-rate conversion uses the system bandlimited converter. Fit only at
 // the final boundary to absorb rounding and pad or trim external recordings.
 extension PCM {

@@ -101,8 +101,7 @@ extension BeatTests {
     try bytes.write(to: file)
     let fixture = Model(
       id: real.id, displayName: real.displayName, sha256: try Track.digest(file),
-      codeLicense: "MIT", weightsLicenseSummary: "", url: file, upstreamURL: real.upstreamURL,
-      sizeBytes: bytes.count)
+      url: file, sizeBytes: bytes.count)
     let manager = ModelDownloadManager(fixture, support: dir, block: 12) { _, range in
       bytes.subdata(in: range)
     }

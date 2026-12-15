@@ -17,8 +17,7 @@ private func fakeModel(_ dir: URL, _ bytes: Data) throws -> Model {
   try bytes.write(to: file)
   return Model(
     id: real.id, displayName: real.displayName, sha256: try Track.digest(file),
-    codeLicense: real.codeLicense, weightsLicenseSummary: real.weightsLicenseSummary,
-    url: file, upstreamURL: real.upstreamURL, sizeBytes: bytes.count)
+    url: file, sizeBytes: bytes.count)
 }
 
 private func local(_ model: Model, _ range: Range<Int>) throws -> Data {
