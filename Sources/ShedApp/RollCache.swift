@@ -141,13 +141,19 @@ extension Session {
   }
 
   func refreshRollSources() {
-    let next = [RollInput()] + p.stems.filter { assets[$0.id] != nil }.map { RollInput($0) }
+    // A saved score stays usable even after macOS purges stem audio.
+    let next = [RollInput()] + p.stems.filter {
+      assets[$0.id] != nil || p.noteParts[$0.kind] != nil
+    }.map { RollInput($0) }
     guard next != rollSources else { return }
     noteSelection = nil
     rollSources = next
     rollShown = rollShown.filter { kind in next.contains { $0.kind == kind } }
     if rollShown.isEmpty { rollShown = [nil] }
-    let inputs = next.map { ($0, $0.id.flatMap { assets[$0]?.pcm } ?? track.pcm) }
+    let inputs = next.compactMap { input -> (RollInput, PCM)? in
+      guard let id = input.id else { return (input, track.pcm) }
+      return assets[id].map { (input, $0.pcm) }
+    }
     rollCache.update(inputs, tuning: p.primarySource.detectedTuningCents)
     requestNotes()
   }

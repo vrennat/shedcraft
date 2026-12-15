@@ -346,6 +346,20 @@ private struct TestTransport: Transport {
   #expect(s.currentNotes.first?.end == 18000 && s.notePreview == nil)
   try key("\u{7f}", 51)
   #expect(s.currentNotes.isEmpty && !s.trackingTime)
+
+  let bass = try StemAsset(
+    s.track.pcm, kind: .bass, generator: "fixture", source: s.p.primarySource)
+  s.assets[bass.track.id] = bass
+  s.p.stems = [bass.track]
+  s.rollShown = [nil, .bass]
+  s.rollCache.entries[RollInput(bass.track)]?.notes = []
+  s.addNote(key: 60, at: 0, to: RollInput())
+  for clicks in 1...2 {
+    view.mouseDown(with: try event(.leftMouseDown, 601, 130, clicks: clicks))
+    view.mouseUp(with: try event(.leftMouseUp, 601, 130, clicks: clicks))
+  }
+  #expect(s.p.noteParts[nil]?.map(\.key) == [60, 62])
+  #expect(s.p.noteParts[.bass] == nil)
 }
 
 @Test @MainActor func partEditsSurviveAnalysis() async throws {
@@ -408,4 +422,20 @@ private struct TestTransport: Transport {
   #expect(s.currentNotes == [first])
   s.undo.redo()
   #expect(s.currentNotes == [second])
+}
+
+@Test @MainActor func savedNotesWithoutCachedStemAudio() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  defer { s.close() }
+  let asset = try StemAsset(
+    s.track.pcm, kind: .bass, generator: "fixture", source: s.p.primarySource)
+  let note = PitchNote(key: 40, start: 0, end: 24000)
+  s.p.stems = [asset.track]
+  s.p.noteParts[.bass] = [note]
+  s.refreshRollSources()
+  s.rollShown = [.bass]
+  #expect(s.currentNotes == [note])
+  #expect(s.rollCache.entries[RollInput(asset.track)] == nil)
 }

@@ -31,6 +31,7 @@ final class TimelineInputView: NSView {
   let lane: TimelineInput.Lane
   var keys: KeyRange?
   private var drag: Drag?
+  private var insertionPart: RollInput?
   private var origin = CGPoint.zero
   private var initial = TimeWindow(start: 0, span: 1)
   private var moved = false
@@ -96,22 +97,27 @@ final class TimelineInputView: NSView {
       return
     }
     if lane == .roll, let keys {
+      // The first click deselects the note. Keep its layer for the second.
+      if event.clickCount == 1 { insertionPart = s.noteSelection?.input }
       let row = bounds.height / CGFloat(keys.count)
       let key = keys.low + Int(origin.y / max(0.01, row))
       let frame = initial.position(origin.x, width)
       for input in s.rollLayers.reversed() {
-        guard let notes = s.notes(for: input), let index = notes.lastIndex(where: {
-          $0.key == key && $0.start <= frame && frame < $0.end
-        }) else { continue }
+        guard let notes = s.notes(for: input),
+          let index = notes.lastIndex(where: {
+            $0.key == key && $0.start <= frame && frame < $0.end
+          })
+        else { continue }
         let note = notes[index]
         let selected = NoteSelection(input: input, index: index, note: note)
         s.noteSelection = selected
         let right = initial.x(note.end, width)
         let handle = min(7, (right - initial.x(note.start, width)) / 3)
-        drag = .note(NoteDrag(selection: selected, grid: NoteGrid(s.p), resize: right - origin.x <= handle))
+        drag = .note(
+          NoteDrag(selection: selected, grid: NoteGrid(s.p), resize: right - origin.x <= handle))
         return
       }
-      let target = s.noteSelection?.input ?? s.rollLayers.last!
+      let target = s.noteSelection?.input ?? insertionPart ?? s.rollLayers.last!
       s.noteSelection = nil
       if event.clickCount == 2 || event.modifierFlags.contains(.option) {
         drag = .added
