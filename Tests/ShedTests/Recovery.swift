@@ -337,6 +337,7 @@ private final class SpyPlayer: Transport {
   let shelf = Shelf(Library(folder: blocked))
   let session = Session(try await Track.open(file), url: file, player: SpyPlayer(),
     recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: shelf)
+  session.holding = { true }
   session.edit { $0.markers.append(Marker(.bar, "Discarded", 10)) }
   var prompts = 0
   session.ask = { _ in
@@ -345,6 +346,10 @@ private final class SpyPlayer: Transport {
     return .alertSecondButtonReturn
   }
   #expect(await session.release())
+  // A display timer can fire while a new song is still opening.
+  session.holding = { false }
+  session.flushCheckpoint()
+  try await Task.sleep(for: .milliseconds(1200))
   session.close()
   await shelf.settled()
   #expect(prompts == 1)

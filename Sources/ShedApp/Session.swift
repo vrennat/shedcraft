@@ -418,7 +418,7 @@ extension Player: Transport {
   }
   /// Writing on every movement of a drag stalls the interface.
   func flushCheckpoint() {
-    if holding() { return }
+    guard !suspended, !holding() else { return }
     dragRecorded = false
     if checkpointDue { checkpoint() }
   }
@@ -555,13 +555,15 @@ extension Player: Transport {
     alert.informativeText = "Keep your loops, markers and playback settings in a .shed file."
     if let libraryFailure, location == nil {
       alert.informativeText =
-        "Shedcraft could not keep this song in its library (\(libraryFailure)). "
-        + "Save it as a project to keep your loops and settings."
+        "The library update failed (\(libraryFailure)). "
+        + "Save a project to keep your latest changes."
     } else if location != nil {
       alert.informativeText =
         "The original could not be updated. Keep your edits in a new project or discard them."
     }
-    for title in [location == nil ? "Save…" : "Save a Copy…", "Discard", "Cancel"] {
+    // The library package may already be on disk if only its Recents row failed.
+    let leave = libraryFailure != nil && location == nil ? "Close Anyway" : "Discard"
+    for title in [location == nil ? "Save…" : "Save a Copy…", leave, "Cancel"] {
       alert.addButton(withTitle: title)
     }
     switch ask(alert) {
