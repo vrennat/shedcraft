@@ -569,7 +569,7 @@ extension Application: NSMenuItemValidation {
       !document.loading && document.session != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
     case #selector(retranscribe): analyzable?.rollCache.canDetect == true
     case #selector(separateStems):
-      analyzable?.p.stems.allSatisfy { $0.external == nil } == true
+      analyzable?.canSeparateStems == true
     case #selector(detectBeats), #selector(analyzeChart):
       analyzable != nil
     default: true

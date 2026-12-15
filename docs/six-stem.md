@@ -6,25 +6,15 @@ Guitar and Piano on your Mac. Other instruments can bleed into Piano, and
 you may hear [artifacts](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L39-L40)
 when you solo it.
 
-To keep guitar and piano together in Other, open **Mix** (or **Original**),
-choose **4 stems** and click **Separate Again…**. The four-stem model is a
-separate 79 MB download on first use. To switch back, choose **6 stems** and
-repeat. **Analyze → Separate Stems** reruns the song’s current model.
-
-A successful split replaces all parts, including imported files, in one undo
-step. Level, mute, solo, pitch and EQ settings carry over for instruments in
-both mixes. If separation fails, the previous mix stays in place. **Replace
-a stem with a file** changes only the chosen part. A generated four-stem mix
-offers four replacement slots because Other already includes guitar and piano.
+Shedcraft 0.1.2 uses [Auto](auto-stems.md) for all new splits. The
+following notes document the older fixed layouts and their models.
 
 ## Detailed separation
 
-If Piano is faint, choose **6 · Detailed** in **Mix** and click **Separate
-Again…**. This runs [BS-RoFormer SW](https://github.com/jonkubis/BS-ROFO-SW-Fixed-CoreML/releases/tag/v0.1.0)
-on all six parts. New imports still use HTDemucs. The first explicit split
-downloads 327,642,134 bytes. The model stays on this Mac. Projects saved
-with the new separator ID require a build that recognizes it. Keep a
-separate copy before switching if you also use 0.1.0.
+The earlier development build offered
+[BS-RoFormer SW](https://github.com/jonkubis/BS-ROFO-SW-Fixed-CoreML/releases/tag/v0.1.0)
+as a separate 327,642,134-byte download. Auto can use this model if
+already installed. Saved projects keep their original parts.
 
 The app verifies the archive against the registry, extracts just the three
 Core ML files and runs inference with CPU and GPU. The network predicts
@@ -70,7 +60,9 @@ run `swift test --filter RoFormerTests`.
 
 ## HTDemucs artifact and provenance
 
-The project stores the successful separator ID in `separationModel` (schema 2).
+Older fixed layouts store the separator ID in `separationModel` (schema 2).
+Auto stores the selected layout in `automaticParts` and each stem's generator
+in `generatorID`.
 Demucs code is MIT licensed. Its
 [maintainer says the weight license is unclear](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L319-L326),
 including for `htdemucs_6s`, trained on Meta’s internal data.

@@ -10,14 +10,37 @@ release on `vrennat/shedcraft`, plus a Homebrew cask in `vrennat/homebrew-tap`.
   Check it with `xcrun notarytool history --keychain-profile hearsay-notary`.
 - `gh auth status` logged in with push access to both repositories.
 
+## Prepare Auto locally
+
+Use the isolated conversion environment and pinned versions in
+`scripts/convert-mega.py`. Keep the resulting files outside Git.
+The package script checks the manifest, graph and weights before invoking
+Core ML. Only the compiled Mega model is added to the application.
+The other weights are separate downloads.
+
+```sh
+python3 -I scripts/convert-mega.py /absolute/path/to/empty-directory
+export SHED_MEGA_PACKAGE=/absolute/path/to/empty-directory/Mega.mlpackage
+env -u SHED_DEVELOPER_ID -u SHED_NOTARY_PROFILE scripts/package-dmg.sh
+```
+
+Verify the local image before publication. On a test Mac with the Standard
+archive cached, mount the image and set `SHED_RELEASE_APP` to the mounted
+Shedcraft.app and `SHED_RELEASE_AUDIO` to an instrument mix in WAV format.
+Run `swift test -c release --filter releaseAutomaticSections`. This reads
+the packaged model and registry, exercises separation and section edits,
+and renders a saved loop. Use only the signed, notarized image for distribution.
+
 ## Each release
 
 1. Everything lands on `main` through a pull request. The script refuses to run from any other branch,
    or if `main` is not `origin/main`.
-2. Bump `MARKETING_VERSION` in `project.yml`, regenerate with `xcodegen generate`, commit and merge.
+2. Set `MARKETING_VERSION` and increment `CURRENT_PROJECT_VERSION` in `project.yml`.
+   Run `xcodegen generate`. Include release notes in `docs/releases/<version>.md`.
+   The script uses these when present, with generated notes as a fallback.
 3. Regenerate the notices if the model registry or credits changed:
    `scripts/generate-notices.sh > ThirdPartyNotices.md`.
-4. `scripts/release.sh <version>` builds, signs, notarizes and staples the app and the image, tags
+4. With `SHED_MEGA_PACKAGE` still exported, `scripts/release.sh <version>` builds, signs, notarizes and staples the app and the image, tags
    `v<version>`, creates the GitHub release with `Shedcraft-<version>.dmg`, and writes `version` and
    `sha256` into `Casks/shedcraft.rb`.
 5. Commit `Casks/shedcraft.rb`, copy it to `Casks/shedcraft.rb` in `vrennat/homebrew-tap`, commit and push.

@@ -31,6 +31,12 @@ security find-identity -v -p codesigning | grep -q "$IDENTITY" || die "no signin
 xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 || die "no notary profile $PROFILE"
 [[ -f "$CASK" ]] || die "$CASK is missing"
 
+[[ -d "${SHED_MEGA_PACKAGE:-}" ]] || die "Set SHED_MEGA_PACKAGE to the converted Mega.mlpackage"
+notes=(--generate-notes)
+if [[ -f "docs/releases/$WANT.md" ]]; then
+    notes=(--notes-file "docs/releases/$WANT.md")
+fi
+
 step "Packaging, signing and notarizing the disk image"
 image=".build/distribution/Shedcraft.dmg"
 if [[ -e "$image" ]]; then mv "$image" ".build/distribution/Shedcraft-previous-$(date +%s).dmg"; fi
@@ -50,7 +56,7 @@ git tag -a "$TAG" -m "Shedcraft $WANT"
 git push origin "$TAG"
 
 step "Creating GitHub release $TAG"
-gh release create "$TAG" "$dmg" --repo "$REPO" --title "Shedcraft $WANT" --generate-notes --verify-tag
+gh release create "$TAG" "$dmg" --repo "$REPO" --title "Shedcraft $WANT" "${notes[@]}" --verify-tag
 
 step "Updating $CASK"
 sed -i '' -E "s/^  version \".*\"/  version \"$WANT\"/" "$CASK"

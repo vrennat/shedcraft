@@ -121,9 +121,6 @@ public struct Project: Codable, Equatable, Sendable {
   public var separationModel = SeparationModel.six
   /// Exact layout of a completed Auto split. A missing entry means fixed-model or imported.
   public var automaticParts: [StemKind]?
-  public var usesAuto: Bool {
-    automaticParts != nil || (stems.isEmpty && separationModel == .six)
-  }
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var bands = EQBand.defaults

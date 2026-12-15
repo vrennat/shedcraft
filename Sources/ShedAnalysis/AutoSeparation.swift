@@ -153,11 +153,13 @@ public enum InstrumentModel: Sendable {
 }
 
 public enum InstrumentError: LocalizedError {
-  case noSignal, changed, imported
+  case noSignal, changed, imported, missingEditedPart(StemKind)
   public var errorDescription: String? {
     switch self {
-    case .noSignal: "No clear part found. Try another instrument or separation model."
+    case .noSignal: "No clear part found. Try isolating another instrument."
     case .changed: "The mix changed during separation. Try again."
+    case .missingEditedPart(let kind):
+      "Auto missed \(kind.rawValue.capitalized). Kept your mix to preserve that part."
     case .imported: "This mix contains imported parts. Isolate another instrument from Other."
     }
   }

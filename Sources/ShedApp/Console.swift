@@ -83,13 +83,6 @@ struct ConsoleView: View {
   let resize: (CGFloat) -> Void
   @State private var choosingSource = false
 
-  private var twoRows: Bool {
-    if !s.p.usesAuto && s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
-      return s.p.separationModel.sources.count > 4
-    }
-    return s.hasStems && s.p.stems.count > 4
-  }
-
   var body: some View {
     VStack(spacing: 5) {
       if s.eqOpen { Equalizer(s: s).frame(height: equalizer) }
@@ -104,7 +97,7 @@ struct ConsoleView: View {
           Label("EQ", systemImage: s.eqOpen ? "chevron.down" : "chevron.up")
         }.accessibilityLabel(s.eqOpen ? "Close equalizer" : "Open equalizer")
           .tip("Equalizer", "Show the spectrum and edit bands.", keys: ["E"])
-      }.frame(height: twoRows ? 60 : 28)
+      }.frame(height: s.hasStems && s.p.stems.count > 4 ? 60 : 28)
     }
     .padding(.horizontal, 12).padding(.vertical, 5)
     .background(Color.console).controlSize(.small)
@@ -142,10 +135,9 @@ struct ConsoleView: View {
   }
 
   @ViewBuilder private var strips: some View {
-    if !s.p.usesAuto && s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
-      StemPlaceholders(s: s)
-    } else if s.missingStems {
-      Text("Missing stems. Separate again or replace the missing files.")
+    if s.missingStems {
+      Text(s.canSeparateStems ? "Missing stems. Separate again or replace the missing files."
+           : "Missing stems. Choose Original → Replace from File.")
         .font(.callout).foregroundStyle(Color.ink).lineLimit(1)
     } else if !s.hasStems {
       Spacer()

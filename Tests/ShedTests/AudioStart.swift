@@ -83,7 +83,7 @@ import Testing
     try StemAsset(track.pcm, kind: $0, generator: SeparationModel.six.rawValue,
                   source: track.project.primarySource)
   }
-  try s.install(stems, replacingWith: .six)
+  try s.installLegacy(stems, model: .six)
   s.select(4410, 15435)
   s.alternate(.piano)
   s.perform(.play)

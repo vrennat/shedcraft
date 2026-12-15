@@ -6,6 +6,21 @@ import Testing
 @testable import ShedApp
 @testable import ShedAudio
 
+// Fixed layouts still occur in saved projects. Build those fixtures here
+// without exposing a fixed-model separation command in the application.
+extension Session {
+  func installLegacy(_ parts: [StemAsset], model: SeparationModel) throws {
+    guard parts.map(\.track.kind) == model.sources,
+      parts.allSatisfy({ $0.track.generatorID == model.rawValue && $0.track.external == nil })
+    else { throw CocoaError(.fileReadCorruptFile) }
+    var next = p
+    next.automaticParts = nil
+    next.separationModel = model
+    next.stems = []
+    try commitMix(next, adding: parts)
+  }
+}
+
 private final class MixerTransport: Transport {
   var renderFailed = false
   var accept = true
@@ -37,7 +52,7 @@ private final class MixerTransport: Transport {
   let stems = try model.sources.map {
     try StemAsset(track.pcm, kind: $0, generator: model.rawValue, source: track.project.primarySource)
   }
-  try s.install(stems, replacingWith: model)
+  try s.installLegacy(stems, model: model)
   s.alternate(.bass)
   #expect(s.alternating == nil)
   s.select(3000, 36000)
@@ -115,7 +130,7 @@ private final class MixerTransport: Transport {
   }
   s.refreshRollSources()
   #expect(s.p.separationModel == .six)
-  try step { try s.install(generated(.four), replacingWith: .four) }
+  try step { try s.installLegacy(generated(.four), model: .four) }
   #expect(s.hasStems && !s.p.originalMix && s.audio.count == 4)
   step {
     s.change(.bass) {
@@ -126,12 +141,12 @@ private final class MixerTransport: Transport {
   }
   let original = s.p
   let six = try generated(.six)
-  #expect(throws: Error.self) { try s.install(Array(six.dropLast()), replacingWith: .six) }
+  #expect(throws: Error.self) { try s.installLegacy(Array(six.dropLast()), model: .six) }
   transport.accept = false
-  #expect(throws: Error.self) { try s.install(six, replacingWith: .six) }
+  #expect(throws: Error.self) { try s.installLegacy(six, model: .six) }
   #expect(s.p == original && s.assets.count == 4)
   transport.accept = true
-  try step { try s.install(six, replacingWith: .six) }
+  try step { try s.installLegacy(six, model: .six) }
   #expect(s.p.stems.map(\.kind) == SeparationModel.six.slots && s.audio.count == 6)
   #expect(s.p.stems[1].gainDB == -4 && s.p[equalizer: .bass].bands[2].gain == 5)
   #expect(s.p.stems[1].alignmentOffsetFrames == 0)
@@ -177,7 +192,7 @@ private final class MixerTransport: Transport {
   #expect(throws: Error.self) { try invalid.validate() }
   let external = try StemAsset(
     track.pcm, kind: .guitar, generator: "external", source: source, external: source)
-  try step { try s.install([external], replacingWith: nil) }
+  try step { try s.installExternal(external) }
   #expect(s.p.stems[4].id == external.track.id && s.p.stems.count == 6)
   step {
     s.edit {
@@ -194,8 +209,8 @@ private final class MixerTransport: Transport {
   #expect(reopened.project.settings().targetStem == 6)
   let detailed = try generated(.detailed)
   #expect(SeparationModel.detailed.sources == [.bass, .drums, .other, .vocals, .guitar, .piano])
-  #expect(throws: Error.self) { try s.install(six, replacingWith: .detailed) }
-  try step { try s.install(detailed, replacingWith: .detailed) }
+  #expect(throws: Error.self) { try s.installLegacy(six, model: .detailed) }
+  try step { try s.installLegacy(detailed, model: .detailed) }
   #expect(s.p.separationModel == .detailed)
   #expect(s.p.stems.map(\.kind) == SeparationModel.detailed.slots)
   #expect(s.p.stems[0].id == detailed[1].track.id && s.p.stems[1].id == detailed[0].track.id)
@@ -207,7 +222,7 @@ private final class MixerTransport: Transport {
   #expect(detailCopy.project == s.p && detailCopy.assets.count == 6)
   s.undo.undo()
   #expect(s.p == saved)
-  try step { try s.install(generated(.four), replacingWith: .four) }
+  try step { try s.installLegacy(generated(.four), model: .four) }
   #expect(s.p.stems.map(\.kind) == SeparationModel.four.slots && s.audio.count == 4)
   #expect(s.p.practice?.target == nil && s.eqStem == nil && s.p.separationModel == .four)
   #expect(s.p.noteParts == saved.noteParts && s.currentNotes.isEmpty)

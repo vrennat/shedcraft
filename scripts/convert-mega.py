@@ -138,7 +138,12 @@ def main(root):
         print(name, "relative waveform error", error.item())
         if not error < 0.05:
             raise ValueError(f"Core ML prediction differs for {name}")
-    model.save(str(root / "Mega.mlpackage"))
+    package = root / "Mega.mlpackage"
+    model.save(str(package))
+    # Stable protobuf map order allows release builds to verify the graph.
+    graph = package / "Data/com.apple.CoreML/model.mlmodel"
+    spec = ct.proto.Model_pb2.Model.FromString(graph.read_bytes())
+    graph.write_bytes(spec.SerializeToString(deterministic=True))
 
 
 if __name__ == "__main__":

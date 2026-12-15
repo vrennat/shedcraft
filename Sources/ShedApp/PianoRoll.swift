@@ -110,7 +110,7 @@ struct RollOptions: View {
         .tip("Roll analysis failed", failure)
     } else if s.rollCache.missingModel && s.rollLayers.contains(where: { s.notes(for: $0) == nil })
     {
-      Button("Download Basic Pitch…") { s.runModel(.pitch) }.disabled(s.job != nil)
+      Button("Download Basic Pitch…") { s.downloadPitch() }.disabled(s.job != nil)
         .tip("Detect notes", "Download once for local note detection.")
     } else if s.rollLayers.allSatisfy({ s.notes(for: $0) != nil }) {
       let count = s.rollLayers.reduce(0) { $0 + (s.notes(for: $1)?.count ?? 0) }

@@ -77,9 +77,7 @@ import Testing
   #expect(progress.portion(0) == 0.25)
   progress.active = .stems
   #expect(progress.portion(0) == 0.5)
-  #expect(progress.awaitingStems)
   progress.active = .chart
   #expect(progress.portion(0) == 0.75)
   #expect(progress.portion(1) == 1)
-  #expect(!progress.awaitingStems)
 }

@@ -6,7 +6,7 @@
 Learn songs by ear. Slow down a recording, loop a phrase, then solo the part
 you’re learning or mute it to play along.
 
-[**Download Shedcraft 0.1.0 for Mac**](https://github.com/vrennat/shedcraft/releases/download/v0.1.0/Shedcraft-0.1.0.dmg) · Apple silicon · macOS 26 or later
+[**Download Shedcraft for Mac**](https://github.com/vrennat/shedcraft/releases/latest) · Apple silicon · macOS 26 or later
 
 Open the disk image and drag Shedcraft to Applications. Or install with Homebrew.
 
@@ -20,11 +20,10 @@ To trust just this cask, run `brew trust --cask vrennat/tap/shedcraft`, then ret
 ## First use
 
 Open a recording with Command-O or drop it on the welcome window. The first
-import automatically downloads about 143 MB of [models](Models/registry.json)
-for notes (Basic Pitch), beats (Beat This!) and separation (HTDemucs).
-The Auto preview includes its own instrument model and skips HTDemucs on import.
-Analysis runs on your Mac. Your audio stays there. Once the models are
-installed, you can analyze local recordings offline. After a network
+import downloads up to 143 MB of [models](Models/registry.json)
+for notes, beats and stem separation. The app includes its main instrument
+model, so you can separate a song even if the download fails. Once the
+models are installed, all analysis works offline. Your audio stays on your Mac. After a network
 interruption, a retry resumes from the last complete chunk. **Cancel**
 stops analysis and discards the current partial download.
 
@@ -34,7 +33,8 @@ use **Analyze → Detect Beats** or **Separate Stems** to retry, or press P
 and choose **Download Basic Pitch…** for notes.
 
 Shedcraft is early. Project formats and settings may change between versions.
-Keep your original recordings. Older projects may not open.
+Keep your original recordings. If you also use 0.1.0, choose **Save a Copy…**
+before editing an older project. That version may not recognize new instruments.
 
 ## Opening a song
 
@@ -233,20 +233,17 @@ at 0 dB and flat EQ, generated parts add back up to the recording.
 - **Isolate Instrument** solos an existing part or extracts a new one from
   Other. Click **S** to hear the band again or **M** to practice without
   that part. A quiet instrument can be missed or leak into another part.
-- The [Auto preview](docs/auto-stems.md) also recognizes horns, bowed
-  strings, organ and synth. It uses one installed model alongside Mega,
-  preferring Detailed, then Basic, then Standard. With none installed,
-  Mega runs alone. The preview has a separate library and opens existing
-  projects as copies. Keep a copy for older versions of Shedcraft.
-- For a fixed mix choose **Basic** (drums, bass, vocals and Other),
-  **Standard** (adds guitar and piano), or **Detailed** (an alternative for
-  quiet piano). Click **Separate Again…**. Basic downloads 79 MB on first
-  use and Detailed downloads 328 MB. Auto can use an installed Detailed model.
+- [Auto](docs/auto-stems.md) can separate drums, bass, vocals, guitar,
+  piano, horns, bowed strings, organ and synth. Try **Isolate Instrument**
+  if a part you want is missing.
+- Opening an older mix keeps its existing tracks. **Separate Again** runs
+  Auto on the original recording. If Auto misses a part with edits or a
+  practice target, Shedcraft keeps your previous mix.
 - **Replace from File…** changes one part. Open **…** beside that part
   for **Auto-align** (within two seconds) or **Offset in frames**.
-  Positive values delay the part. Auto keeps imports. An explicit
-  **Replace All Stems…** with a fixed model replaces them. Command-Z
-  restores the previous mix.
+  Positive values delay the part. Imported tracks prevent a full split.
+  You can still isolate an instrument from an unmodified Other track.
+  Command-Z restores the previous mix.
 
 Drag a stem’s level bar to adjust its volume. Double-click to return to
 0 dB. Press E to open the equalizer. **All** shapes the whole mix. Choose a
@@ -272,7 +269,8 @@ Keep external stem originals. The project cache holds aligned WAVs and
 waveform peaks. If stem files are missing, the player uses the original
 recording until you separate again or reimport the missing parts.
 
-The standard build downloads models separately. The Demucs maintainer says
+The app includes a converted subset of [MVSep Mega](docs/auto-stems.md).
+It can also use a separately downloaded model. The Demucs maintainer says
 the [license for the weights is unclear](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L319-L326).
 See the [six-stem model notes](docs/six-stem.md) for provenance and earlier
 measurements.
@@ -336,8 +334,9 @@ forbid commercial use or redistribution.
 
 The [release guide](docs/RELEASING.md) covers `scripts/release.sh`.
 
-Run `scripts/package-dmg.sh` without release variables for an ad-hoc signed local
-image in .build/distribution. Move an existing image before rerunning. For an
+Set `SHED_MEGA_PACKAGE` to the converted Mega.mlpackage as described in the
+[release guide](docs/RELEASING.md). Run `scripts/package-dmg.sh` without
+signing variables for an ad-hoc signed local image in .build/distribution. Move an existing image before rerunning. For an
 authorized release, SHED_DEVELOPER_ID selects a Developer ID Application
 identity and SHED_NOTARY_PROFILE selects a stored notarytool keychain profile.
 Supplying both submits the app and disk image to Apple, staples each ticket

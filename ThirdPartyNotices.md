@@ -64,9 +64,9 @@ Core ML package. No Python runtime or Python package is installed.
 YouTube import runs a user-installed [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 Neither yt-dlp nor its runtime is distributed with Shedcraft.
 
-## Auto preview
+## Bundled instrument model
 
-The instrument preview uses a converted subset of Roman Solovyev’s
+Shedcraft uses a converted subset of Roman Solovyev’s
 [MVSep Mega 53](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.21)
 checkpoint, [published under MIT by the author](https://github.com/ZFTurbo/Music-Source-Separation-Training/issues/245#issuecomment-5834608838).
 The [original checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.21/mvsep_mega_model_bs_roformer_53_stems_v1.ckpt)
@@ -94,9 +94,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Optional model downloads
+## Separate model downloads
 
-The following models are downloaded separately and listed in Models/registry.json.
+The first import can download Beat This!, Basic Pitch and HTDemucs v4 (6 stems).
+Auto also recognizes previously installed HTDemucs v4 (4 stems) and
+BS RoFormer SW Fixed models. Their original sources are listed below.
 
 ### [HTDemucs v4 · 4 stems](https://github.com/adefossez/demucs)
 

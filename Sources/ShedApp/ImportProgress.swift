@@ -17,9 +17,6 @@ struct ImportProgress {
   var failures: [Stage: String] = [:]
   var modelIndex = 0
 
-  /// Stems are still on their way, so their place in the mixer is held.
-  var awaitingStems: Bool { active.rawValue <= Stage.stems.rawValue && failures[.stems] == nil }
-
   // Equal stage spans show completed work, not an estimate of time remaining.
   func portion(_ fraction: Double) -> Double {
     let withinStage =

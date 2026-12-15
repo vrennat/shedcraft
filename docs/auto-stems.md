@@ -1,14 +1,14 @@
-# Auto separation preview
+# Auto stem separation
 
-The preview builds a mixer from the recording. A musician can solo a detected part,
-ask for a quieter instrument under **Mix → Isolate Instrument**, or choose a fixed
-model. Older saved mixes retain their instruments and shortcuts. New projects can
-have up to nine instrument faders plus Other. There is no genre classifier.
+Starting with 0.1.2, Auto builds a mixer for each recording. Click **S** to
+solo a detected part or choose **Mix → Isolate Instrument** to look for a
+quieter one. Existing projects keep their saved layouts and shortcuts.
+New projects can have up to nine instrument faders plus Other.
 
 ## How it works
 
 The [MVSep Mega checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.21)
-has overlapping instrument families. The preview converts one shared encoder and
+has overlapping instrument families. Shedcraft converts one shared encoder and
 nine output masks. Horns uses the wind family, including woodwinds. Strings uses
 bowed strings. Adding separate saxophone or trumpet estimates to the wind
 estimate could double the same player.
@@ -23,9 +23,13 @@ and noted that the training audio has separate rights holders. See
   five named estimates and adds the extra families from Mega. Otherwise it
   uses Basic if available, then Standard. Basic was faster in the local
   comparisons and had slightly stronger drums. This second pass takes time.
-  Without a companion the preview runs Mega alone. It never downloads
-  a model to improve a split. Builds without Mega retain the existing
-  Detailed or Standard path. Explicit fixed choices still run alone.
+  Basic, Standard and Detailed are names used in the measurements below.
+  They refer to HTDemucs four, HTDemucs six and BS RoFormer SW respectively.
+- If no companion is installed, a full split requests the same 66 MB Standard
+  archive as 0.1.0. If the download fails, the packaged app runs Mega alone.
+  Cancel stops the job. Single-instrument isolation in the packaged app
+  uses local models only. Basic and Detailed are never fetched by Auto.
+  Source builds without Mega can still use Detailed or Standard.
 - With either HTDemucs model, Auto uses Mega for vocals, guitar, piano and
   the extra instruments. For bass it mixes 40% HTDemucs and 60% Mega.
   For drums the weights are 70% and 30%. The estimates share a sample clock.
@@ -44,12 +48,12 @@ and noted that the training audio has separate rights holders. See
   audio files and settings and solos the new part. A user-supplied or shifted
   Other cannot be split in place. Removing the solo restores the full mix.
   Prior edits to Other still apply to the new remainder. A full split stops
-  if it would discard a part edited or selected for practice during analysis.
+  if it would discard an edited part or the current practice target.
 - A saved Auto layout records the exact parts and their providers. Opening it
   needs the cached WAV files, not a running model. Missing audio falls back to
-  original playback. The preview uses its own library and recovery folder and
-  opens existing projects as copies. A new saved project may be incompatible
-  with Shedcraft 0.1.0.
+  original playback. The release uses the regular library and recovery folder.
+  Keep a separate copy if a project needs to open in 0.1.0. The developer
+  preview script still isolates its library and opens projects as copies.
 
 ## Local measurements
 
@@ -106,7 +110,7 @@ vocals), two further generated arrangements and six constructed vocal
 mixes. The first two sessions lack a verified recording history. The
 excerpts used different source files from the development set. Overlap with
 the networks' training data is unknown. Both HTDemucs archives were
-installed on the test Mac, so the preview chose Basic alongside Mega.
+installed on the test Mac, so Auto chose Basic alongside Mega.
 
 | Reference | n | Basic | Standard | Auto with Basic |
 | --- | ---: | ---: | ---: | ---: |

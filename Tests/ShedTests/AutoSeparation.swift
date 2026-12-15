@@ -115,6 +115,41 @@ private func closeTo(_ actual: PCM, _ expected: PCM) -> Bool {
   if case .some = try await resolve([.demucs], bundled: false) { Issue.record("Basic lacks piano") }
 }
 
+@Test @MainActor func autoFirstUseAndOfflineFallback() async throws {
+  let registry = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appending(path: "../../Models/registry.json").standardized
+  let standard = try Model.read(registry, id: .demucs6)
+  let package = registry.deletingLastPathComponent().appending(path: "Mega.mlmodelc")
+  let local = InstrumentModel.mega(package)
+  var calls = 0
+  func fetch() -> (model: Model, archive: Data) {
+    calls += 1
+    return (standard, Data())
+  }
+  let first = try await Session.resolveSeparation(local, isolating: nil, standard: fetch)
+  guard case .hybrid(let bundled, let companion, _) = first else {
+    Issue.record("Fresh installs should pair the bundled model with Standard")
+    return
+  }
+  #expect(bundled == package && companion.id == standard.id && calls == 1)
+  _ = try await Session.resolveSeparation(first, isolating: nil, standard: fetch)
+  _ = try await Session.resolveSeparation(local, isolating: .horns, standard: fetch)
+  #expect(calls == 1)
+  let offline = try await Session.resolveSeparation(local, isolating: nil) {
+    throw URLError(.notConnectedToInternet)
+  }
+  guard case .mega = offline else {
+    Issue.record("Expected offline separation")
+    return
+  }
+  await #expect(throws: CancellationError.self) {
+    try await Session.resolveSeparation(local, isolating: nil) { throw CancellationError() }
+  }
+  await #expect(throws: URLError.self) {
+    try await Session.resolveSeparation(nil, isolating: nil) { throw URLError(.notConnectedToInternet) }
+  }
+}
+
 @Test func automaticProvenance() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
@@ -173,7 +208,7 @@ private final class AutoTransport: Transport {
     try body()
   }
   let start = s.p, source = start.primarySource
-  #expect(start.usesAuto)
+  #expect(s.canSeparateStems)
   let raw: [StemKind: PCM] = [.bass: bass, .piano: piano, .horns: horns, .synth: quiet]
   let parts = try InstrumentModel.assemble(raw, mix: track.pcm, source: source,
                                           progress: { _ in })
@@ -194,6 +229,11 @@ private final class AutoTransport: Transport {
   step { s.change(.horns) { $0.gainDB = -7 } }
   #expect(throws: InstrumentError.self) { try step { try s.installAutomatic(fewer, startedWith: initial) } }
   #expect(s.p.stems.last?.gainDB == -7)
+  let adjusted = s.p
+  #expect(throws: InstrumentError.self) {
+    try step { try s.installAutomatic(fewer, startedWith: adjusted) }
+  }
+  #expect(s.p == adjusted)
   s.undo.undo()
   step {
     s.edit {
@@ -203,6 +243,18 @@ private final class AutoTransport: Transport {
   }
   #expect(throws: InstrumentError.self) { try step { try s.installAutomatic(fewer, startedWith: initial) } }
   #expect(s.p.practice?.target == .horns)
+  let practicing = s.p
+  #expect(throws: InstrumentError.self) {
+    try step { try s.installAutomatic(fewer, startedWith: practicing) }
+  }
+  #expect(s.p == practicing)
+  s.undo.undo()
+  step { s.edit { $0.noteParts[.horns] = [PitchNote(key: 67, start: 0, end: 1000)] } }
+  let scored = s.p
+  #expect(throws: InstrumentError.self) {
+    try step { try s.installAutomatic(fewer, startedWith: scored) }
+  }
+  #expect(s.p == scored)
   s.undo.undo()
   var broken = initial
   broken.stems.removeLast()
@@ -211,9 +263,12 @@ private final class AutoTransport: Transport {
   broken.automaticParts = nil
   #expect(throws: Error.self) { try broken.validate() }
   let custom = try StemAsset(bass, kind: .bass, generator: "external", source: source, external: source)
-  try step { try s.install([custom], replacingWith: nil) }
+  try step { try s.installExternal(custom) }
   #expect(throws: InstrumentError.self) { try s.installAutomatic(parts, startedWith: initial) }
   #expect(throws: InstrumentError.self) { try s.installAutomatic(parts, startedWith: s.p) }
+  #expect(!s.canSeparateStems)
+  s.separate()
+  #expect(s.job == nil)
   let before = s.p
   let other = try #require(parts.last?.pcm)
   let pair = try InstrumentModel.assemble([.synth: quiet], mix: other, source: source,
@@ -248,8 +303,8 @@ private final class AutoTransport: Transport {
   let fixed = try SeparationModel.four.sources.map {
     try StemAsset(track.pcm, kind: $0, generator: SeparationModel.four.rawValue, source: source)
   }
-  try step { try s.install(fixed, replacingWith: .four) }
-  #expect(!s.p.usesAuto && s.p.automaticParts == nil)
+  try step { try s.installLegacy(fixed, model: .four) }
+  #expect(s.canSeparateStems && s.p.automaticParts == nil)
   let oldData = try JSONEncoder().encode(s.p)
   #expect(!String(decoding: oldData, as: UTF8.self).contains("automaticParts"))
   let legacy = try JSONDecoder().decode(Project.self, from: oldData)
@@ -257,6 +312,46 @@ private final class AutoTransport: Transport {
   #expect(legacy == s.p)
   s.undo.undo()
   #expect(s.p.stems == isolated.stems && s.hasStems)
+}
+
+@Test @MainActor func legacyMixToAuto() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let input = dir.appending(path: "song.wav")
+  let bass = note(87, level: 0.2), horns = note(445, level: 0.3)
+  try sum([bass, horns]).write(input)
+  let track = try await Track.open(input)
+  let source = track.project.primarySource
+  for model in SeparationModel.allCases {
+    var legacy = track.project
+    legacy.separationModel = model
+    let stems = try model.slots.map { kind in
+      let audio = kind == .bass ? bass : kind == .other ? horns : note(100, level: 0)
+      return try StemAsset(audio, kind: kind, generator: model.rawValue, source: source)
+    }
+    legacy.stems = stems.map(\.track)
+    legacy.stems[1].gainDB = -3
+    let file = dir.appending(path: model.rawValue + ".shed")
+    try track.save(legacy, to: file, assets: Dictionary(uniqueKeysWithValues: stems.map { ($0.track.id, $0) }))
+    let old = try await Track.open(file)
+    let session = Session(old, url: file, player: SilentTransport(), recovery: RecoverySnapshot(in: dir))
+    defer { session.close() }
+    #expect(session.p == legacy && session.hasStems)
+    let result = try InstrumentModel.assemble([.bass: bass, .horns: horns], mix: track.pcm,
+                                              source: source, progress: { _ in })
+    session.undo.groupsByEvent = false
+    session.undo.beginUndoGrouping()
+    try session.installAutomatic(result, startedWith: legacy)
+    session.undo.endUndoGrouping()
+    #expect(session.p.automaticParts == [.bass, .other, .horns])
+    #expect(session.p.stems.first?.gainDB == -3)
+    let copy = dir.appending(path: model.rawValue + "-auto.shed")
+    try track.save(session.p, to: copy, assets: session.assets)
+    let reopened = try await Track.open(copy)
+    #expect(reopened.project == session.p && reopened.assets.count == 3)
+    session.undo.undo()
+    #expect(session.p == legacy && session.hasStems)
+  }
 }
 
 #if SHED_PREVIEW
