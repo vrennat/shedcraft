@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 import Testing
 
 @testable import ShedAudio
@@ -30,9 +31,22 @@ import Testing
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let file = dir.appending(path: "test.wav")
-  try fixture(1).write(file)
+  // Exercise the actual render callback without making sound on the selected device.
+  let silence = [Float](repeating: 0, count: 48000 * 5)
+  try PCM(rate: 48000, left: silence, right: silence).write(file)
   let track = try await Track.open(file)
   let player = try await Player.open(track)
+  try #require(player.send(track.project, tone: false, frame: 0, playing: 1))
+  let deadline = ContinuousClock.now + .seconds(3)
+  var advanced = false
+  while ContinuousClock.now < deadline {
+    if let position = player.poll(at: CACurrentMediaTime()), position.playing, position.frame >= 4800 {
+      advanced = true
+      break
+    }
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  #expect(advanced, "Output opened but playback did not advance by 100 ms.")
   #expect(player.send(track.project, tone: false, frame: 0, playing: 0))
   #expect(!player.renderFailed)
 }

@@ -69,7 +69,7 @@ private func stage(
 public struct AudioStartTimeout: LocalizedError {
   public var errorDescription: String? { "Shedcraft could not start audio output." }
   public var recoverySuggestion: String? {
-    "macOS did not answer the audio device. Check that an output is selected in System Settings > Sound, then try again. If it keeps happening, restart your Mac."
+    "If macOS is asking for microphone access, you can choose “Don’t Allow” for playback. Check the output in System Settings → Sound, then reopen the song."
   }
 }
 
