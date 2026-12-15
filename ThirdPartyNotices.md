@@ -90,6 +90,12 @@ Code license MIT. The conversion is labeled MIT. Upstream weight rights are uncl
 
 [Archive](https://huggingface.co/mlboydaisuke/coreml-zoo/resolve/0ec3e8810048ca0c5f86ef598942634306a9e2f3/demucs/HTDemucs_SourceSeparation_F32.mlpackage.zip) · SHA-256 `0fbb941e15a5b2fa425d14fe630ed4c14b6dee72780c1f5b2b05f58803bce5f7`
 
+### [HTDemucs v4 · 6 stems](https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th)
+
+Code license MIT. The Demucs maintainer says the htdemucs_6s weight license is unclear. The code license covers the code only.
+
+[Archive](https://github.com/vrennat/shedcraft/releases/download/PLACEHOLDER/HTDemucs6.mlpackage.zip) · SHA-256 `81f74eda978a5f586a81c5945b4b5b7bee96496df8b4f0c071a704f1ebe65b05`
+
 ### [Beat This! · beats and downbeats](https://github.com/CPJKU/beat_this)
 
 Code license MIT. Beat This! final0 weights and the third-party Core ML conversion by jessengatai are MIT licensed. Some training recordings are copyrighted or have limited Creative Commons licenses. Assess whether this affects your use. No audio is uploaded.
