@@ -86,6 +86,9 @@ import UniformTypeIdentifiers
     }
     // ⌘+ and ⌘− already zoom the waveform in time, so the chart's size takes Option too.
     let view = menu("View")
+    let notation = view.addItem(withTitle: "Notation", action: #selector(toggleNotation), keyEquivalent: "n")
+    notation.keyEquivalentModifierMask = []
+    notation.target = self
     for (title, key, action) in [
       ("Larger Chart", "=", #selector(largerChart)), ("Smaller Chart", "-", #selector(smallerChart)),
       ("Default Chart Size", "0", #selector(defaultChart)),
@@ -152,6 +155,7 @@ import UniformTypeIdentifiers
     window.beginSheet(sheet)
   }
   @objc func checkForUpdates() { Task { await UpdateCheck.run() } }
+  @objc func toggleNotation() { document.session?.notationVisible.toggle() }
   @objc func largerChart() { ChartSize.change(by: 1) }
   @objc func smallerChart() { ChartSize.change(by: -1) }
   @objc func defaultChart() { ChartSize.reset() }
@@ -210,6 +214,10 @@ final class PracticeWindow: NSWindow {
       }
       if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "c" {
         if !event.isARepeat { session.chartVisible.toggle() }
+        return
+      }
+      if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "n" {
+        if !event.isARepeat { session.notationVisible.toggle() }
         return
       }
       if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "p" {
@@ -540,6 +548,8 @@ extension Application: NSMenuItemValidation {
     switch item.action {
     case #selector(undoEdit): document.session?.undo.canUndo == true && !document.loading
     case #selector(redoEdit): document.session?.undo.canRedo == true && !document.loading
+    case #selector(toggleNotation):
+      !document.loading && document.session != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
     case #selector(retranscribe): analyzable?.rollCache.canDetect == true
     case #selector(detectBeats), #selector(analyzeChart), #selector(separateStems):
       analyzable != nil

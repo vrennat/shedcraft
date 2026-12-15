@@ -116,6 +116,7 @@ struct Deck: View {
           ViewBar(s: s)
           if s.chartVisible { ChordChart(s: s) }
           if s.rollVisible { PianoRoll(s: s) }
+          if s.notationVisible { Notation(s: s) }
         }.frame(maxHeight: .infinity)
       }
     }
@@ -133,7 +134,7 @@ struct Deck: View {
       .hold(saved > 0 ? saved : short ? 150 : 185)
   }
 
-  private var detailed: Bool { s.chartVisible || s.rollVisible }
+  private var detailed: Bool { s.chartVisible || s.rollVisible || s.notationVisible }
 }
 
 struct DeckToggle: ToggleStyle {
@@ -168,9 +169,11 @@ private struct ViewBar: View {
         .tip("Chord chart", "Show or hide the chart.", keys: ["C"])
       Toggle(isOn: $s.rollVisible) { Label("Piano roll", systemImage: "pianokeys") }
         .tip("Piano roll", "Double-click to add. Drag a note to move it or its right edge to resize. Delete removes the selection.", keys: ["P"])
+      Toggle(isOn: $s.notationVisible) { Label("Notation", systemImage: "music.quarternote.3") }
+        .tip("Notation", "Show or hide notation.", keys: ["N"])
       Spacer(minLength: 4)
       if s.chartVisible && !s.p.chords.isEmpty { ChartOptions(s: s) }
-      if s.rollVisible { RollOptions(s: s) }
+      if s.rollVisible || s.notationVisible { RollOptions(s: s) }
     }
     .controlSize(.small).toggleStyle(DeckToggle(color: Color(red: 0.77, green: 0.81, blue: 0.87)))
     .padding(.horizontal, 12).frame(height: 30).background(Color.console)

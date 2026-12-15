@@ -29,7 +29,9 @@ extension Session {
     let notes = currentNotes.compactMap { $0.clipped(to: range) }
     guard !suspended, !notes.isEmpty else { return }
     let panel = NSSavePanel()
-    panel.allowedContentTypes = [UTType(filenameExtension: format == .xml ? "musicxml" : "mid") ?? .data]
+    panel.allowedContentTypes = [
+      UTType(filenameExtension: format == .xml ? "musicxml" : "mid") ?? .data
+    ]
     panel.nameFieldStringValue = format == .xml ? "Notes.musicxml" : "Notes.mid"
     panel.message = "Choose a new file for the visible notes at source pitch."
     guard panel.runModal() == .OK, let url = panel.url, !suspended else { return }
@@ -38,7 +40,8 @@ extension Session {
       if format == .xml {
         data = try ChartScore(p).musicXML(notes: notes, range: range)
       } else {
-        data = try NoteMIDI.encode(notes, range: range, rate: rate, grid: format == .snapped ? timing : nil)
+        data = try NoteMIDI.encode(
+          notes, range: range, rate: rate, grid: format == .snapped ? timing : nil)
       }
       try data.write(to: url, options: .withoutOverwriting)
     } catch { NSAlert(error: error).runModal() }
@@ -64,10 +67,14 @@ struct RollOptions: View {
         ForEach(s.rollSources, id: \.self) { PartChip(s: s, kind: $0.kind) }
       }
       if s.importProgress == nil { detection }
-      Button("Fit keys") { s.rollKeys = nil }
-        .tip(
-          "Fit keys",
-          "Fit visible notes. Scroll on the piano keys to move, pinch or ⌘/⌥-scroll to zoom.")
+      if s.notationVisible {
+        NotationPicker(s: s)
+      } else {
+        Button("Fit keys") { s.rollKeys = nil }
+          .tip(
+            "Fit keys",
+            "Fit visible notes. Scroll on the piano keys to move, pinch or ⌘/⌥-scroll to zoom.")
+      }
       Menu("Export") {
         ForEach(NoteFormat.allCases, id: \.self) { format in
           Button(format.rawValue) { s.exportNotes(format) }
@@ -86,7 +93,8 @@ struct RollOptions: View {
     if let failure = data.lazy.compactMap({ $0?.noteError }).first {
       Button("Retry") { s.retranscribe(failedOnly: true) }
         .tip("Roll analysis failed", failure)
-    } else if s.rollCache.missingModel && s.rollLayers.contains(where: { s.notes(for: $0) == nil }) {
+    } else if s.rollCache.missingModel && s.rollLayers.contains(where: { s.notes(for: $0) == nil })
+    {
       Button("Download Basic Pitch…") { s.runModel(.pitch) }.disabled(s.job != nil)
         .tip("Detect notes", "Download once for local note detection.")
     } else if s.rollLayers.allSatisfy({ s.notes(for: $0) != nil }) {
@@ -108,7 +116,9 @@ private struct PartChip: View {
   var body: some View {
     let on = s.rollShown.contains(kind)
     let tint = kind?.color ?? Color.ink
-    Button { s.toggleRollPart(kind) } label: {
+    Button {
+      s.toggleRollPart(kind)
+    } label: {
       HStack(spacing: 4) {
         Circle().fill(tint.opacity(on ? 1 : 0.35)).frame(width: 7, height: 7)
         Text(kind?.rawValue.capitalized ?? "Original")

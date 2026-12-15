@@ -106,3 +106,28 @@ import Testing
   }
   #expect(loaded == notes)
 }
+
+@Test @MainActor func tabAndPlaybackPages() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await makeProject(dir, fixture(12))
+  p.bpm = 120
+  let notes = [40, 47, 52, 56, 59, 64].map { PitchNote(key: $0, start: 0, end: 48000) }
+  let score = NoteScore(p, notes: notes)
+  let frets = try #require(NotationMode.guitar.frets(score.bars[0].groups[0].pitches))
+  #expect(frets.map(\.string) == [0, 1, 2, 3, 4, 5])
+  #expect(frets.map(\.fret) == [0, 0, 1, 2, 2, 0])
+  #expect(!NotationMode.guitar.supports([PitchNote(key: 30, start: 0, end: 12000)]))
+  #expect(NotationMode.bass.supports([PitchNote(key: 30, start: 0, end: 12000)]))
+  let paper = ScoreView(frame: CGRect(x: 0, y: 0, width: 1000, height: 150))
+  paper.update(project: p, notes: notes, mode: .staff, loop: 24000...480000, frame: 24000)
+  #expect(paper.page.contains(24000))
+  let start = paper.page
+  paper.needsDisplay = false
+  for frame in 24001...24120 { paper.show(Int64(frame)) }
+  #expect(paper.page == start && !paper.needsDisplay)
+  paper.show(479999)
+  #expect(paper.page.contains(479999) && paper.page != start)
+  paper.show(24000)
+  #expect(paper.page == start)
+}
