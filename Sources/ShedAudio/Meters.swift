@@ -55,7 +55,7 @@ public enum EQ {
 
 /// Turns a block of samples into log-spaced columns from 20 Hz to 20 kHz.
 public struct Analyzer {
-  public static let columns = 96
+  public static let columns = 192
   public static let low = 20.0, high = 20000.0
   private static let size = 4096
   private let window = vDSP.window(

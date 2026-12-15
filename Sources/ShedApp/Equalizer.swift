@@ -407,17 +407,34 @@ final class SpectrumTraceView: NSView, MeterFollower {
     place(animated: false)
   }
 
+  /// A Catmull-Rom curve through `points`, so the trace flows instead of zigzagging.
+  static func smooth(_ points: [CGPoint], edge: CGFloat) -> CGMutablePath {
+    let path = CGMutablePath()
+    guard let first = points.first, let last = points.last else { return path }
+    path.move(to: CGPoint(x: 0, y: first.y))
+    path.addLine(to: first)
+    for i in 0..<points.count - 1 {
+      let p0 = points[max(0, i - 1)], p1 = points[i], p2 = points[i + 1]
+      let p3 = points[min(points.count - 1, i + 2)]
+      path.addCurve(
+        to: p2,
+        control1: CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6),
+        control2: CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6))
+    }
+    path.addLine(to: CGPoint(x: edge, y: last.y))
+    return path
+  }
+
   private func place(animated: Bool) {
     guard !spectrum.isEmpty else { return }
     let size = bounds.size
-    let trace = CGMutablePath()
-    for (i, db) in spectrum.enumerated() {
-      let x = size.width * (CGFloat(i) + 0.5) / CGFloat(spectrum.count)
-      // -72 to 0 dB fills the graph from bottom to top.
-      let y = size.height * (1 - CGFloat(min(1, max(0, -db / 72))))
-      if i == 0 { trace.move(to: CGPoint(x: 0, y: y)) }
-      trace.addLine(to: CGPoint(x: x, y: y))
+    // -72 to 0 dB fills the graph from bottom to top.
+    let points = spectrum.enumerated().map { i, db in
+      CGPoint(
+        x: size.width * (CGFloat(i) + 0.5) / CGFloat(spectrum.count),
+        y: size.height * (1 - CGFloat(min(1, max(0, -db / 72)))))
     }
+    let trace = Self.smooth(points, edge: size.width)
     let closed = trace.mutableCopy() ?? CGMutablePath()
     closed.addLine(to: CGPoint(x: size.width, y: 0))
     closed.addLine(to: .zero)
@@ -614,7 +631,7 @@ private struct EqualizerCurve: View {
   }
 
   private func draw(_ bands: [EQBand], in context: GraphicsContext, size: CGSize) {
-    let hz = (0...240).map { Analyzer.frequency(column: Double($0) * 0.4) }
+    let hz = (0...240).map { Analyzer.frequency(column: Double($0) * Double(Analyzer.columns) / 240) }
     func curve(_ list: [EQBand]) -> Path {
       let db = EQ.response(of: list, rate: s.rate, at: hz)
       var path = Path()
