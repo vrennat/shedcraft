@@ -18,11 +18,7 @@ private struct StemPlaceholder: View {
   var body: some View {
     let amount = s.importProgress?.active == .stems ? s.fraction : 0
     RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.06))
-      .overlay {
-        GeometryReader { geo in
-          Rectangle().fill(kind.color.opacity(0.35)).frame(width: geo.size.width * amount)
-        }.clipShape(.rect(cornerRadius: 5))
-      }
+      .overlay { StemFill(amount: amount, color: kind.color).clipShape(.rect(cornerRadius: 5)) }
       .overlay(alignment: .leading) {
         Text(kind.rawValue.capitalized).font(.system(size: 11, weight: .bold))
           .foregroundStyle(Color.ink).padding(.horizontal, 6)
@@ -30,6 +26,28 @@ private struct StemPlaceholder: View {
       .frame(height: 28).frame(maxWidth: .infinity)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("\(kind.rawValue.capitalized) stem, still being separated")
+  }
+}
+
+/// Progress arrives once per slice of the recording. The fill takes about as long
+/// to reach each value as the last one took to arrive, so it keeps moving between
+/// them and never runs ahead of the work.
+private struct StemFill: View {
+  let amount: Double
+  let color: Color
+  @State private var shown = 0.0
+  @State private var reported = Date.now
+
+  var body: some View {
+    GeometryReader { geo in
+      Rectangle().fill(color.opacity(0.35)).frame(width: geo.size.width * shown)
+    }
+    .onAppear { shown = amount }
+    .onChange(of: amount) { _, next in
+      let gap = min(3, max(0.1, -reported.timeIntervalSinceNow))
+      reported = .now
+      withAnimation(next < shown ? nil : .linear(duration: gap)) { shown = next }
+    }
   }
 }
 
