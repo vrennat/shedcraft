@@ -52,7 +52,7 @@ Open a local recording with Command-O. Click either waveform to move the tape
 anchor. Drag to create a loop of at least 50 ms, drag its edges to adjust it, or Shift-drag to scrub.
 Space plays or stops at the
 anchor. Shift-Space pauses in place. I and O set loop points, L toggles looping,
-and Backspace restarts with the selected count-in. B taps the tempo and adds
+and Backspace restarts with the selected count-in unless a roll note is selected. B taps the tempo and adds
 a beat marker. M adds a bar and Shift-M adds a section. The manual grid defaults
 to four beats per bar. See [the shortcut map](docs/SPEC-APPENDIX.md#a2-canonical-keyboard--foot-pedal-shortcut-map)
 for the transport controls.
@@ -135,7 +135,7 @@ text larger or smaller, and Option-Command-0 returns to the default. (Command-Pl
 and Command-Minus zoom the waveform.) Rows hold as many bars as fit with every
 chord at that size, so a smaller window or larger text shows fewer bars per row
 rather than shrinking the chords. Drag the line between the waveform and the
-chart or piano roll, or the top edge of the equalizer, to resize them. The chart
+chart, notation or piano roll, or the top edge of the equalizer, to resize them. The chart
 size and both splits are kept for every song across launches, and a split saved
 in a large window is held to what fits in a smaller one.
 
@@ -145,29 +145,37 @@ chord notes, tempo changes and section markers. Choose a new file. MusicXML
 and MIDI use transposed Concert pitch. Chart exports cover the full song
 at source timing regardless of practice speed.
 
-## Piano roll and note export
+## Piano roll, notation and note export
 
-Press P to switch to the piano roll or hide it. C switches back to the chart.
-Choose the original or an aligned stem. The roll shares the waveform’s ruler,
-playhead, seek, scrub and loop gestures. It fits the keys to visible notes.
-Drag or scroll on the piano keys to move vertically. Pinch or Command/Option-scroll
-there to zoom vertically. Double-click the keys or choose **Fit keys** to reset.
-VoiceOver reads sounding notes and offers actions to step by bar.
+Press **P** for the piano roll, **N** for notation or **C** for the chart.
+Press the same key again to hide the view. Use the part buttons to show
+the original recording, aligned stems or a combination. Note detection
+runs locally in the background for the parts you show.
 
-Turn on Loop to transcribe A–B only. Otherwise the whole source is read.
-Importing a recording downloads the pinned models once (about 155 MB; licenses
-are in the third-party notices). The app verifies each archive and runs Core ML
-locally, in the background as the track opens and as stems arrive. The roll
-keeps notes in memory for each source and alignment. Very short and weak notes
-are filtered. The bass stem also filters pitches outside B0–G4 and weaker
-overlapping octaves. **Spectrum** adds faint tuned pitch energy and works
-without the model. Export before closing.
+In the roll, click a note to select it. Drag to move it, drag its right edge
+to resize it, or press Delete to remove it. Escape clears the selection.
+Double-click or Option-click empty space to add an eighth note. Show just
+one part to target it when adding notes. Edits snap to sixteenths on the
+local beat grid. Command-Z undoes one edit at a time. The project keeps
+each edited part through analysis. **Analyze → Retranscribe Visible Parts**
+replaces those parts when the new transcription succeeds.
 
-Choose **Export MIDI** or Command-E. Raw MIDI preserves timing at 120 BPM.
-Beat-quantized MIDI snaps to the current grid and follows tempo changes.
-Both start at the selection origin, preserve trailing rests and use source
-note numbers. An active loop clips the export to A–B, including notes held
-across the boundaries. Otherwise the file covers the whole recording.
+The roll shares the waveform’s ruler, playhead and navigation. Drag empty
+space to set a loop. Drag or scroll on the piano keys to move vertically.
+Pinch or Command/Option-scroll there to zoom. Double-click the keys or
+choose **Fit keys** to reset. VoiceOver reads sounding notes.
+
+Notation follows playback and marks the active loop. Click the score to
+seek. The staff shows the recording’s pitches and chords. Guitar and bass
+tab use standard tuning and up to 24 frets when all shown pitches fit.
+The numbers suggest one fingering. A × marks a chord that cannot fit on
+separate strings.
+
+Choose **Export** in either view or use the Notes formats in Command-E.
+MusicXML includes the staff and chords. Raw MIDI preserves timing at
+120 BPM. Beat-quantized MIDI snaps to beats and follows tempo changes.
+All three use source pitch and clip to the active A–B loop, including
+notes held over its boundaries. Turn off Loop for the whole recording.
 Choose a new destination.
 
 ## YouTube songs

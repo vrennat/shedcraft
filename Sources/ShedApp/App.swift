@@ -86,6 +86,9 @@ import UniformTypeIdentifiers
     }
     // ⌘+ and ⌘− already zoom the waveform in time, so the chart's size takes Option too.
     let view = menu("View")
+    let notation = view.addItem(withTitle: "Notation", action: #selector(toggleNotation), keyEquivalent: "n")
+    notation.keyEquivalentModifierMask = []
+    notation.target = self
     for (title, key, action) in [
       ("Larger Chart", "=", #selector(largerChart)), ("Smaller Chart", "-", #selector(smallerChart)),
       ("Default Chart Size", "0", #selector(defaultChart)),
@@ -98,6 +101,7 @@ import UniformTypeIdentifiers
     // changing the tempo.
     let analyze = menu("Analyze")
     for (title, action) in [
+      ("Retranscribe Visible Parts", #selector(retranscribe)),
       ("Detect Beats", #selector(detectBeats)),
       ("Analyze Chords & Sections", #selector(analyzeChart)),
       ("Separate Stems", #selector(separateStems)),
@@ -151,6 +155,7 @@ import UniformTypeIdentifiers
     window.beginSheet(sheet)
   }
   @objc func checkForUpdates() { Task { await UpdateCheck.run() } }
+  @objc func toggleNotation() { document.session?.notationVisible.toggle() }
   @objc func largerChart() { ChartSize.change(by: 1) }
   @objc func smallerChart() { ChartSize.change(by: -1) }
   @objc func defaultChart() { ChartSize.reset() }
@@ -163,6 +168,7 @@ import UniformTypeIdentifiers
     s.beginChordEdit(at: s.frame)
   }
   @objc func exportFile() { document.exportSheet() }
+  @objc func retranscribe() { analyzable?.retranscribe() }
   @objc func detectBeats() { analyzable?.detectBeats() }
   @objc func analyzeChart() { analyzable?.analyze() }
   @objc func separateStems() { analyzable?.separate() }
@@ -199,8 +205,19 @@ final class PracticeWindow: NSWindow {
   override func sendEvent(_ event: NSEvent) {
     if event.type == .keyDown, let session, !(firstResponder is NSTextView) {
       let mods = event.modifierFlags.intersection([.command, .option, .shift, .control])
+      if mods.isEmpty, session.rollVisible, let note = session.noteSelection {
+        if event.keyCode == 51 || event.keyCode == 117 {
+          if !event.isARepeat { session.replaceNote(note, with: nil) }
+          return
+        }
+        if event.keyCode == 53 { session.noteSelection = nil; return }
+      }
       if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "c" {
         if !event.isARepeat { session.chartVisible.toggle() }
+        return
+      }
+      if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "n" {
+        if !event.isARepeat { session.notationVisible.toggle() }
         return
       }
       if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "p" {
@@ -466,7 +483,7 @@ final class PracticeWindow: NSWindow {
       options.item(at: i)?.isEnabled = !session.p.chords.isEmpty
     }
     let noteStart = options.numberOfItems
-    options.addItems(withTitles: ["Notes · raw MIDI", "Notes · beat-quantized MIDI"])
+    options.addItems(withTitles: NoteFormat.allCases.map { "Notes · " + $0.rawValue })
     for i in noteStart..<options.numberOfItems {
       options.item(at: i)?.isEnabled = session.canExportNotes
     }
@@ -480,7 +497,7 @@ final class PracticeWindow: NSWindow {
         !session.suspended else { return }
       let i = options.indexOfSelectedItem
       if i >= noteStart {
-        session.exportNotes(snapped: i > noteStart)
+        session.exportNotes(NoteFormat.allCases[i - noteStart])
       } else if i >= audio.count {
         session.exportChart(ChartFormat.allCases[i - audio.count])
       } else {
@@ -531,6 +548,9 @@ extension Application: NSMenuItemValidation {
     switch item.action {
     case #selector(undoEdit): document.session?.undo.canUndo == true && !document.loading
     case #selector(redoEdit): document.session?.undo.canRedo == true && !document.loading
+    case #selector(toggleNotation):
+      !document.loading && document.session != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
+    case #selector(retranscribe): analyzable?.rollCache.canDetect == true
     case #selector(detectBeats), #selector(analyzeChart), #selector(separateStems):
       analyzable != nil
     default: true

@@ -42,3 +42,4 @@ conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments
     excerpts recur. Tanner chose to cut the two vendored dependencies. Remove
     engine selection from the app, projects and the telemetry in amendment 4.
     Other engines can return if a human listening test disagrees.
+12. **Build recording-synced notation and piano roll editing now** (Tanner). This supersedes the founding notation schedule for the native staff and guitar/bass tab viewer and editing transcribed notes in the piano roll. Keep edits with the song through analysis and include them in MusicXML and MIDI. Direct score and tab entry remain outside this change.

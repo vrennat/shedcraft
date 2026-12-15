@@ -4,6 +4,12 @@ import ShedCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum NoteFormat: String, CaseIterable {
+  case raw = "Raw MIDI"
+  case snapped = "Beat-quantized MIDI"
+  case xml = "MusicXML"
+}
+
 extension Session {
   var rollRange: Range<Int64> {
     guard let loop = timelineLoop else { return 0..<length }
@@ -11,24 +17,32 @@ extension Session {
   }
   /// Notes of every part on show, for export.
   var currentNotes: [PitchNote] {
-    rollLayers.flatMap { rollCache.entries[$0]?.notes ?? [] }.sorted { $0.start < $1.start }
+    rollLayers.flatMap { notes(for: $0) ?? [] }.sorted { $0.start < $1.start }
   }
   var canExportNotes: Bool {
     let range = rollRange
     return currentNotes.contains { $0.end > range.lowerBound && $0.start < range.upperBound }
   }
 
-  func exportNotes(snapped: Bool) {
+  func exportNotes(_ format: NoteFormat) {
     let range = rollRange
     let notes = currentNotes.compactMap { $0.clipped(to: range) }
     guard !suspended, !notes.isEmpty else { return }
     let panel = NSSavePanel()
-    panel.allowedContentTypes = [UTType(filenameExtension: "mid") ?? .data]
-    panel.nameFieldStringValue = snapped ? "Beats.mid" : "Notes.mid"
-    panel.message = "Choose a new file for the detected notes at source pitch."
+    panel.allowedContentTypes = [
+      UTType(filenameExtension: format == .xml ? "musicxml" : "mid") ?? .data
+    ]
+    panel.nameFieldStringValue = format == .xml ? "Notes.musicxml" : "Notes.mid"
+    panel.message = "Choose a new file for the visible notes at source pitch."
     guard panel.runModal() == .OK, let url = panel.url, !suspended else { return }
     do {
-      let data = try NoteMIDI.encode(notes, range: range, rate: rate, grid: snapped ? timing : nil)
+      let data: Data
+      if format == .xml {
+        data = try ChartScore(p).musicXML(notes: notes, range: range)
+      } else {
+        data = try NoteMIDI.encode(
+          notes, range: range, rate: rate, grid: format == .snapped ? timing : nil)
+      }
       try data.write(to: url, options: .withoutOverwriting)
     } catch { NSAlert(error: error).runModal() }
   }
@@ -53,16 +67,21 @@ struct RollOptions: View {
         ForEach(s.rollSources, id: \.self) { PartChip(s: s, kind: $0.kind) }
       }
       if s.importProgress == nil { detection }
-      Button("Fit keys") { s.rollKeys = nil }
-        .tip(
-          "Fit keys",
-          "Fit visible notes. Scroll on the piano keys to move, pinch or ⌘/⌥-scroll to zoom.")
-      Menu("Export MIDI") {
-        Button("Raw") { s.exportNotes(snapped: false) }
-        Button("Beat-quantized") { s.exportNotes(snapped: true) }
+      if s.notationVisible {
+        NotationPicker(s: s)
+      } else {
+        Button("Fit keys") { s.rollKeys = nil }
+          .tip(
+            "Fit keys",
+            "Fit visible notes. Scroll on the piano keys to move, pinch or ⌘/⌥-scroll to zoom.")
+      }
+      Menu("Export") {
+        ForEach(NoteFormat.allCases, id: \.self) { format in
+          Button(format.rawValue) { s.exportNotes(format) }
+        }
       }.disabled(!s.canExportNotes).fixedSize()
         .tip(
-          "Export MIDI",
+          "Export notes",
           "Export the notes of the parts shown, at source pitch, in the active loop or the whole recording."
         )
     }
@@ -72,13 +91,14 @@ struct RollOptions: View {
   @ViewBuilder private var detection: some View {
     let data = s.rollLayers.map { s.rollCache.entries[$0] }
     if let failure = data.lazy.compactMap({ $0?.noteError }).first {
-      Button("Retry") { s.rollLayers.forEach { s.rollCache.retry($0) } }
+      Button("Retry") { s.retranscribe(failedOnly: true) }
         .tip("Roll analysis failed", failure)
-    } else if s.rollCache.missingModel {
+    } else if s.rollCache.missingModel && s.rollLayers.contains(where: { s.notes(for: $0) == nil })
+    {
       Button("Download Basic Pitch…") { s.runModel(.pitch) }.disabled(s.job != nil)
         .tip("Detect notes", "Download once for local note detection.")
-    } else if data.allSatisfy({ $0?.notes != nil }) {
-      let count = data.reduce(0) { $0 + ($1?.notes?.count ?? 0) }
+    } else if s.rollLayers.allSatisfy({ s.notes(for: $0) != nil }) {
+      let count = s.rollLayers.reduce(0) { $0 + (s.notes(for: $1)?.count ?? 0) }
       Text(count == 0 ? "No notes detected" : "\(count) notes")
         .foregroundStyle(Color.ink).monospacedDigit()
     } else {
@@ -96,7 +116,9 @@ private struct PartChip: View {
   var body: some View {
     let on = s.rollShown.contains(kind)
     let tint = kind?.color ?? Color.ink
-    Button { s.toggleRollPart(kind) } label: {
+    Button {
+      s.toggleRollPart(kind)
+    } label: {
       HStack(spacing: 4) {
         Circle().fill(tint.opacity(on ? 1 : 0.35)).frame(width: 7, height: 7)
         Text(kind?.rawValue.capitalized ?? "Original")
