@@ -24,6 +24,12 @@ extension StemKind {
   }
 }
 
+extension StemTrack {
+  var experimentalPiano: Bool {
+    kind == .piano && external == nil && generatorID == SeparationModel.six.rawValue
+  }
+}
+
 /// Mixing-desk travel: most of the fader covers the range you can hear.
 enum GainTaper {
   private static let points: [(position: Double, decibels: Double)] =
@@ -92,7 +98,7 @@ struct ConsoleView: View {
       HStack(spacing: 10) {
         source.fixedSize()
         if s.p.mode != .stereo { channelAlert.fixedSize() }
-        strips
+        strips.frame(maxWidth: .infinity)
         OutputMeter(meters: s.meters).frame(width: 74)
         Button {
           s.toggleEQ()
@@ -159,8 +165,18 @@ private struct Strips: View {
 
   var body: some View {
     let stems = s.mix.stems
-    let columns = stems.count > 4 ? 3 : max(1, stems.count)
-    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 4) {
+    if stems.count > 4 {
+      VStack(spacing: 4) {
+        row(stems.prefix(3))
+        row(stems.dropFirst(3))
+      }
+    } else {
+      row(stems[...])
+    }
+  }
+
+  private func row(_ stems: ArraySlice<StemTrack>) -> some View {
+    HStack(spacing: 10) {
       ForEach(stems) { stem in
         Strip(s: s, stem: stem)
           .equatable()
@@ -210,11 +226,16 @@ private struct Strip: View, @MainActor Equatable {
   }
 
   private var name: some View {
-    HStack(spacing: 3) {
-      Text(title).font(.system(size: 11, weight: .bold))
-      if stem.octaveUpMonitor { tag("8va") }
-      if let equalizer = stem.equalizer, equalizer.shapesSound {
-        tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 3) {
+        Text(title).font(.system(size: 11, weight: .bold))
+        if stem.octaveUpMonitor { tag("8va") }
+        if let equalizer = stem.equalizer, equalizer.shapesSound {
+          tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+        }
+      }
+      if stem.experimentalPiano {
+        Text("experimental").font(.system(size: 9)).foregroundStyle(Color.ink)
       }
     }
     .shadow(color: .console, radius: 2)
@@ -257,7 +278,7 @@ private struct Strip: View, @MainActor Equatable {
     .tip("\(title) level", "Drag to set the volume. Double-click for 0 dB.") {
       AnyView(StemReadout(meters: meters, slot: slot, gain: gain))
     }
-    .accessibilityLabel("\(title) gain")
+    .accessibilityLabel(stem.experimentalPiano ? "Piano gain, experimental" : "\(title) gain")
     .accessibilityValue(String(format: "%.1f decibels", stem.gainDB))
   }
 

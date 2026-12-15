@@ -73,6 +73,10 @@ private final class MixerTransport: Transport {
   try step { try s.install(six, replacingWith: .six) }
   #expect(s.p.stems.map(\.kind) == SeparationModel.six.slots && s.audio.count == 6)
   #expect(s.p.stems[1].gainDB == -4 && s.p[equalizer: .bass].bands[2].gain == 5)
+  #expect(s.p.stems.filter(\.experimentalPiano).map(\.kind) == [.piano])
+  let piano = StemTrack(
+    kind: .piano, generator: "external", source: source.sha256, hash: source.sha256, external: source)
+  #expect(!piano.experimentalPiano)
   #expect(s.rollSources.count == 7)
   s.rollShown = [.piano, .guitar]
   #expect(s.rollLayers.map(\.kind) == [.guitar, .piano])

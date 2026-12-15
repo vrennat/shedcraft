@@ -428,7 +428,12 @@ private struct SilentTransport: Transport {
 
 @MainActor private func checkTimeSurfaces(_ root: NSView, roll: Bool) throws {
   var areas = [TimelineInput.Lane: CGRect]()
+  // A collapsed mixer still produces a PNG, with names painted over gain controls.
+  func checkMeter(_ view: LevelView) {
+    #expect(view.bounds.width >= 40)
+  }
   func visit(_ view: NSView) {
+    if let meter = view as? LevelView { checkMeter(meter) }
     if let input = view as? TimelineInputView {
       let rect = input.convert(input.bounds, to: root)
       areas[input.lane] = rect
