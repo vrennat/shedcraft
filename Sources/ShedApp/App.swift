@@ -13,8 +13,9 @@ import UniformTypeIdentifiers
     withExtendedLifetime(delegate) { app.run() }
   }
   let document = PracticeDocument()
-  let preferences = Preferences()
-  private var video: VideoWindow?
+  var preferences: Preferences { document.preferences }
+  private let youtube = YouTubeImport()
+  private var youtubePanel: NSPanel?
   func applicationDidFinishLaunching(_ notification: Notification) {
     let main = NSMenu()
     func menu(_ title: String) -> NSMenu {
@@ -32,7 +33,7 @@ import UniformTypeIdentifiers
       keyEquivalent: "q")
     let file = menu("File")
     file.addItem(withTitle: "Open…", action: #selector(openFile), keyEquivalent: "o").target = self
-    file.addItem(withTitle: "Practice with YouTube…", action: #selector(openVideo), keyEquivalent: "y").target = self
+    file.addItem(withTitle: "Add from YouTube…", action: #selector(openVideo), keyEquivalent: "y").target = self
     file.addItem(withTitle: "Save Project…", action: #selector(saveFile), keyEquivalent: "s")
       .target = self
     file.addItem(withTitle: "Save a Copy…", action: #selector(copyProject), keyEquivalent: "S")
@@ -60,12 +61,21 @@ import UniformTypeIdentifiers
     document.offerRecovery()
   }
   @objc func openVideo() {
-    if let session = document.session {
-      if session.playing { session.perform(.pause) }
-      session.mic.stop()
+    if youtubePanel == nil {
+      let panel = NSPanel(contentViewController: NSHostingController(
+        rootView: YouTubeImportView(model: youtube)))
+      panel.title = "Add from YouTube"
+      panel.styleMask = [.titled, .closable]
+      panel.isReleasedWhenClosed = false
+      panel.hidesOnDeactivate = false
+      panel.center()
+      youtube.opened = { [weak self] file in
+        self?.youtubePanel?.close()
+        self?.document.load(file)
+      }
+      youtubePanel = panel
     }
-    if video == nil { video = VideoWindow() }
-    video?.makeKeyAndOrderFront(nil)
+    youtubePanel?.makeKeyAndOrderFront(nil)
   }
   @objc func settings() { preferences.open() }
   @objc func openFile() { document.choose() }
@@ -83,6 +93,7 @@ import UniformTypeIdentifiers
     if let url = urls.first { document.load(url) }
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    youtube.cancel()
     guard let session = document.session else { return .terminateNow }
     guard session.confirmClose() else { return .terminateCancel }
     let pending = session.job
@@ -109,6 +120,28 @@ final class PracticeWindow: NSWindow {
       if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "p" {
         if !event.isARepeat { session.rollVisible.toggle() }
         return
+      }
+      let key = event.charactersIgnoringModifiers?.lowercased()
+      if mods == .command || mods == [.command, .shift] {
+        if key == "=" || key == "+" { session.zoomTime(2); return }
+        if key == "-" { session.zoomTime(0.5); return }
+      }
+      if mods.isEmpty {
+        switch key {
+        case "e":
+          if !event.isARepeat { session.toggleEQ() }
+          return
+        case "z":
+          if !event.isARepeat { session.timeline.fit(session.p.a..<session.p.b) }
+          return
+        case "x":
+          if !event.isARepeat { session.timeline.restore() }
+          return
+        case "f":
+          if !event.isARepeat { session.timeline.toggleFollow(session.frame) }
+          return
+        default: break
+        }
       }
       let numbers: [UInt16] = [18, 19, 20, 21]
       if let slot = numbers.firstIndex(of: event.keyCode), mods == .command || mods == .option {
@@ -152,7 +185,10 @@ final class PracticeWindow: NSWindow {
   let window = PracticeWindow(
     contentRect: NSRect(x: 0, y: 0, width: 1160, height: 740),
     styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-  var session: Session?
+  let preferences = Preferences()
+  var session: Session? {
+    didSet { preferences.current.session = session }
+  }
   var loading = false
   override func makeWindowControllers() {
     window.title = "Shedcraft"
@@ -169,7 +205,7 @@ final class PracticeWindow: NSWindow {
         Image(systemName: "waveform").font(.system(size: 64)).foregroundStyle(Color.accentColor)
         Text("Shedcraft").font(.largeTitle.bold())
         Text("Open a local recording or a saved practice project.").foregroundStyle(.secondary)
-        Button("Practice with YouTube…") { (NSApp.delegate as? Application)?.openVideo() }
+        Button("Add from YouTube…") { (NSApp.delegate as? Application)?.openVideo() }
         Button("Open…") { [weak self] in self?.choose() }.buttonStyle(.borderedProminent)
           .controlSize(.large)
       }.frame(maxWidth: .infinity, maxHeight: .infinity))
@@ -261,16 +297,11 @@ final class PracticeWindow: NSWindow {
         let editor = try Session(track, url: url, recovery: recovery)
         session?.close()
         session = editor
-        let split = NSSplitViewController()
-        let sidebar = NSSplitViewItem(
-          sidebarWithViewController: NSHostingController(rootView: Rack(s: editor)))
-        sidebar.minimumThickness = 235
-        sidebar.maximumThickness = 320
-        split.addSplitViewItem(sidebar)
-        split.addSplitViewItem(
-          NSSplitViewItem(viewController: NSHostingController(rootView: Deck(s: editor))))
-        window.contentViewController = split
+        window.contentViewController = practiceWorkspace(editor)
         window.title = track.project.primarySource.name + " — Shedcraft"
+        if track.diskState == nil && recovery.state == nil {
+          editor.autoAnalyze(after: editor.estimateTempo())
+        }
       } catch {
         window.title = "Shedcraft"
         NSAlert(error: error).runModal()
@@ -294,7 +325,7 @@ final class PracticeWindow: NSWindow {
     let noteStart = options.numberOfItems
     options.addItems(withTitles: ["Notes · raw MIDI", "Notes · beat-quantized MIDI"])
     for i in noteStart..<options.numberOfItems {
-      options.item(at: i)?.isEnabled = !session.currentNotes.isEmpty
+      options.item(at: i)?.isEnabled = session.canExportNotes
     }
     options.setAccessibilityLabel("Export format")
     options.selectItem(at: session.p.loop ? 1 : 0)
@@ -314,4 +345,8 @@ final class PracticeWindow: NSWindow {
       }
     }
   }
+}
+
+@MainActor func practiceWorkspace(_ session: Session) -> NSViewController {
+  NSHostingController(rootView: Deck(s: session))
 }

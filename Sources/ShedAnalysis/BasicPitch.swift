@@ -8,14 +8,56 @@ public struct PitchNote: Sendable {
   public let start, end: Int64
   // One signed third of a semitone per contour bin.
   public let bends: [Int8]
+  public let strength: Float
+
+  public func clipped(to range: Range<Int64>) -> PitchNote? {
+    let a = max(start, range.lowerBound)
+    let b = min(end, range.upperBound)
+    guard a < b else { return nil }
+    if a == start && b == end { return self }
+    let first = Int((a - start) * Int64(bends.count) / (end - start))
+    let last = Int(((b - start) * Int64(bends.count) + end - start - 1) / (end - start))
+    return PitchNote(
+      key: key, start: a, end: b, bends: Array(bends[first..<last]), strength: strength)
+  }
 }
 
 public enum BasicPitch {
   public static func notes(
-    _ pcm: PCM, range: Range<Int64>, model: Model, archive: Data,
+    _ pcm: PCM, offset: Int64, bass: Bool, model: Model, archive: Data,
     progress: ProgressHandler
   ) async throws -> [PitchNote] {
-    try await measured(pcm, range: range, model: model, archive: archive, progress: progress).notes
+    let result = try await measured(
+      pcm.delayed(by: offset), range: 0..<Int64(pcm.left.count),
+      model: model, archive: archive, progress: progress)
+    return bass ? bassLine(result.notes) : result.notes
+  }
+
+  /// Basic Pitch returns notes in onset order. Keep octave jumps, but discard
+  /// weaker simultaneous harmonics that mostly sit inside a lower note.
+  static func bassLine(_ notes: [PitchNote]) -> [PitchNote] {
+    let candidates = notes.filter { (23...67).contains($0.key) }
+    var sounding = [Int]()
+    var ghosts = Set<Int>()
+    for (i, note) in candidates.enumerated() {
+      sounding.removeAll { candidates[$0].end <= note.start }
+      for j in sounding {
+        let other = candidates[j]
+        let distance = abs(note.key - other.key)
+        guard distance == 12 || distance == 24 else { continue }
+        let (high, low) = note.key > other.key ? (i, j) : (j, i)
+        let upper = candidates[high]
+        let overlap = min(note.end, other.end) - note.start
+        if upper.strength <= candidates[low].strength
+          && overlap * 4 >= (upper.end - upper.start) * 3
+        {
+          ghosts.insert(high)
+        }
+      }
+      sounding.append(i)
+    }
+    let result = candidates.indices.compactMap { ghosts.contains($0) ? nil : candidates[$0] }
+    return result
   }
 
   static func measured(
@@ -79,6 +121,7 @@ public enum BasicPitch {
 }
 
 struct NoteDecoder {
+  private var strengths = [Float](repeating: 0, count: 88)
   private var starts = [Int64](repeating: 0, count: 88)
   private var bends = [[Int8]](repeating: [], count: 88)
   private var attacking = [Bool](repeating: false, count: 88)
@@ -95,6 +138,7 @@ struct NoteDecoder {
       attacking[i] = attack
       guard active else { continue }
       if bends[i].isEmpty { starts[i] = frame }
+      strengths[i] += notes[slot]
       let center = i * 3
       var best = center
       for j in max(0, center - 3)...min(263, center + 3) {
@@ -104,9 +148,14 @@ struct NoteDecoder {
     }
   }
   private mutating func close(_ i: Int, _ frame: Int64) {
-    if bends[i].count >= 6 && frame > starts[i] {
-      result.append(PitchNote(key: i + 21, start: starts[i], end: frame, bends: bends[i]))
+    // Seven 256-sample hops at 22.05 kHz are about 81 ms. A brief
+    // threshold crossing sustained only by decoder hysteresis is usually bleed.
+    let mean = strengths[i] / Float(max(1, bends[i].count))
+    if bends[i].count >= 7 && mean >= 0.42 && frame > starts[i] {
+      result.append(
+        PitchNote(key: i + 21, start: starts[i], end: frame, bends: bends[i], strength: mean))
     }
+    strengths[i] = 0
     bends[i] = []
   }
   mutating func finish(_ end: Int64) -> [PitchNote] {

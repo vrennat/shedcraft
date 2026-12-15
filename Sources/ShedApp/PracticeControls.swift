@@ -10,18 +10,6 @@ protocol PracticeInput: AnyObject {
 }
 extension Player: PracticeInput {}
 
-/// Only one feature listens at a time. Claiming the mic stops the previous user.
-@MainActor final class MicLease {
-  static let shared = MicLease()
-  private weak var holder: AnyObject?
-  private var release: (@MainActor () -> Void)?
-  func claim(_ owner: AnyObject, release: @escaping @MainActor () -> Void) {
-    if holder !== owner { self.release?() }
-    holder = owner
-    self.release = release
-  }
-}
-
 @MainActor @Observable final class MicControl {
   private weak var input: (any PracticeInput)?
   private(set) var pending: Task<Void, Never>?
@@ -47,13 +35,16 @@ extension Player: PracticeInput {}
       message = "Input changed. Check Sound settings and enable the mic again."
     }
   }
-  func toggle(_ device: any PracticeInput,
+  func toggle(
+    _ device: any PracticeInput,
     permission: @escaping @MainActor () async -> Bool = {
       await AVCaptureDevice.requestAccess(for: .audio)
     }
   ) {
-    if enabled { stop(); return }
-    MicLease.shared.claim(self) { [weak self] in self?.stop() }
+    if enabled {
+      stop()
+      return
+    }
     message = "Requesting microphone access…"
     pending = Task { [weak self, weak device] in
       let allowed = await permission()
@@ -77,19 +68,48 @@ extension Player: PracticeInput {}
 
 struct PracticeControls: View {
   let s: Session
+  @State private var open = false
   private func setting<T>(_ key: WritableKeyPath<PracticeConfig, T>) -> Binding<T> {
-    Binding(get: { s.p.resolvedPractice[keyPath: key] }, set: { value in
-      s.edit { project in
-        var config = project.resolvedPractice
-        config[keyPath: key] = value
-        project.practice = config
-      }
-    })
+    Binding(
+      get: { s.p.resolvedPractice[keyPath: key] },
+      set: { value in
+        s.edit { project in
+          var config = project.resolvedPractice
+          config[keyPath: key] = value
+          project.practice = config
+        }
+      })
   }
   var body: some View {
+    HStack(spacing: 2) {
+      MicToggle(s: s)
+      Button {
+        open.toggle()
+      } label: {
+        Image(
+          systemName: s.mic.bluetooth || !s.mic.message.isEmpty
+            ? "exclamationmark.triangle.fill" : "chevron.down"
+        )
+        .foregroundStyle(s.mic.bluetooth || !s.mic.message.isEmpty ? Color.cue : .ink)
+      }.accessibilityLabel("Mic Auto-Restart settings")
+        .tip(
+          "Mic Auto-Restart",
+          s.mic.message.isEmpty
+            ? "Set the target, dropout and restart count-in." : s.mic.message
+        )
+        .popover(isPresented: $open) {
+          VStack(alignment: .leading, spacing: 12) {
+            Text("Mic Auto-Restart").font(.headline)
+            MicNotice(mic: s.mic)
+            details
+          }.padding(16).frame(width: 280)
+        }
+    }
+  }
+
+  @ViewBuilder private var details: some View {
     let mic = s.mic
     let config = s.p.resolvedPractice
-    Text("Mic Auto-Restart").font(.headline)
     if mic.enabled && mic.message.isEmpty {
       if !s.p.loop || !s.playing {
         Text("Play a loop to listen for notes.")
@@ -108,9 +128,19 @@ struct PracticeControls: View {
     } else {
       Text("Target · Whole loop").foregroundStyle(.secondary)
     }
-    Stepper(String(format: "Dropout %.1f beats", config.holdBeats),
-      value: setting(\.holdBeats), in: 0.5...4, step: 0.5)
-    Stepper("Restart count-in \(config.countIn)", value: setting(\.countIn), in: 1...4)
+    LabeledContent("Dropout") {
+      ScrubValue.linear(
+        "Dropout", String(format: "%.1f beats", config.holdBeats),
+        value: setting(\.holdBeats), range: 0.5...4, step: 0.5, reset: 1.5, perPoint: 0.04
+      )
+      .frame(width: 90)
+    }
+    LabeledContent("Restart count-in") {
+      ScrubValue.integer(
+        "Restart count-in", "\(config.countIn) beats",
+        value: setting(\.countIn), range: 1...4, reset: 2
+      ).frame(width: 90)
+    }
   }
 }
 
@@ -120,11 +150,15 @@ struct MicToggle: View {
     let mic = s.mic
     Toggle(isOn: Binding(get: { mic.enabled }, set: { _ in s.perform(.microphone) })) {
       HStack(spacing: 5) {
-        Image(systemName: mic.signalPresent ? "circle.fill" : "circle")
-        Text("Mic Auto-Restart")
+        Image(systemName: mic.signalPresent ? "waveform" : "mic.fill")
+        Text(mic.armed ? "Armed" : "Auto")
       }
-    }.toggleStyle(.button)
-      .help("Use headphones or direct input (Command-Shift-L)")
+    }.toggleStyle(DeckToggle(color: .cycle)).controlSize(.small)
+      .tip(
+        "Mic Auto-Restart",
+        "Listens while you play and restarts the loop when you stop. Use headphones or direct input.",
+        keys: ["⇧⌘L"]
+      )
       .accessibilityLabel("Mic Auto-Restart")
       .accessibilityValue(mic.signalPresent ? "Signal" : "Quiet")
   }
@@ -134,9 +168,11 @@ struct MicNotice: View {
   let mic: MicControl
   var body: some View {
     if mic.bluetooth {
-      Label("Bluetooth mic may switch playback to mono (HFP). Use a built-in or USB mic.",
-        systemImage: "exclamationmark.triangle.fill")
-        .padding(8).background(.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+      Label(
+        "Bluetooth mic may switch playback to mono (HFP). Use a built-in or USB mic.",
+        systemImage: "exclamationmark.triangle.fill"
+      )
+      .padding(8).background(.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
     } else if !mic.message.isEmpty {
       Text(mic.message)
     }

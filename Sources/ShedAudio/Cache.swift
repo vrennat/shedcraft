@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 import ShedCore
 
 enum PeakCache {
@@ -116,6 +117,14 @@ public struct StemAsset: Sendable {
     }
     return StemAsset(track: stem, pcm: pcm, file: url)
   }
+  private static let verified = OSAllocatedUnfairLock(initialState: [String: String]())
+  /// Changes if the file is replaced or written to, whatever it is named.
+  private static func stamp(_ url: URL, _ hash: String) throws -> String {
+    var info = Darwin.stat()
+    guard lstat(url.path, &info) == 0 else { throw CocoaError(.fileReadUnknown) }
+    return "\(info.st_ino) \(info.st_size) \(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec) "
+      + "\(info.st_ctimespec.tv_sec).\(info.st_ctimespec.tv_nsec) \(hash)"
+  }
   func store(in cache: URL) throws {
     let folder = cache.appendingPathComponent("stems")
     let fm = FileManager.default
@@ -126,7 +135,12 @@ public struct StemAsset: Sendable {
     let dest = folder.appendingPathComponent(track.filename)
     try PackageStore.check(dest, directory: false, allowMissing: true)
     if fm.fileExists(atPath: dest.path) {
+      // Saves and recovery copies come here after every pause. Hashing hundreds of
+      // megabytes each time stalls the window, so hash again only if the file changed.
+      let stamp = try Self.stamp(dest, track.wavSHA256)
+      if Self.verified.withLock({ $0[dest.path] }) == stamp { return }
       if try Track.digest(dest) != track.wavSHA256 { throw CocoaError(.fileWriteFileExists) }
+      Self.verified.withLock { $0[dest.path] = stamp }
       return
     }
     let stage = folder.appendingPathComponent(UUID().uuidString + ".tmp")

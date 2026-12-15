@@ -39,7 +39,7 @@ int main() {
   s.loop = true;
   s.b = rate;
   s.bpm = 120;
-  s.eq[1] = 3;
+  s.bands[1] = {ShedBandBell, 250, 3, 1};
 #ifndef RTSAN
   watching = true;
   ::operator delete(::operator new(100));

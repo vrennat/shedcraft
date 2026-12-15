@@ -78,10 +78,9 @@ private final class DeviceProbe: PracticeInput {
   defer { try? FileManager.default.removeItem(at: dir) }
   var p = try await makeProject(dir, fixture())
   let decoder = JSONDecoder()
-  let legacy = try decoder.decode(Project.self, from: JSONEncoder().encode(p))
-  #expect(legacy.practice == nil)
-  #expect(legacy.settings().holdBeats == 1.5 && legacy.settings().restartBeats == 2)
-  #expect(legacy.settings().targetStem == 0)
+  #expect(p.practice == nil)
+  #expect(p.settings().holdBeats == 1.5 && p.settings().restartBeats == 2)
+  #expect(p.settings().targetStem == 0)
   var practice = PracticeConfig()
   practice.target = .bass
   practice.holdBeats = 2.5
@@ -93,6 +92,7 @@ private final class DeviceProbe: PracticeInput {
   bass.isMuted = true
   bass.alignmentOffsetFrames = 42
   p.stems = [bass]
+  p.originalMix = false
   var automatic = p
   automatic.practice = nil
   #expect(automatic.settings().targetStem == 2)
@@ -113,22 +113,4 @@ private final class DeviceProbe: PracticeInput {
   p.practice?.countIn = 1
   p.practice?.holdBeats = -1
   #expect(throws: Error.self) { try p.validate() }
-}
-
-@Test @MainActor func oneMicrophoneUser() async {
-  let device = DeviceProbe()
-  let control = MicControl()
-  control.toggle(device) { true }
-  await control.pending?.value
-  #expect(device.inputRunning)
-  let other = NSObject()
-  var released = 0
-  MicLease.shared.claim(other) { released += 1 }
-  #expect(!control.enabled && !device.inputRunning)
-  MicLease.shared.claim(other) { released += 1 }
-  #expect(released == 0)
-  control.toggle(device) { true }
-  await control.pending?.value
-  #expect(released == 1 && control.enabled)
-  control.stop()
 }

@@ -208,7 +208,7 @@ Single shortcut specification for Shedcraft v1 (zero duplicate bindings). Single
 9. Display chord transposition is derived dynamically from `(ChordEvent, KeySegment, pitchSemitones)`.
 10. Downloadable weights live in `~/Library/Application Support/Shedcraft/Models/<model-id>/`, verified by `SHA-256` against `Models/registry.json` before activation.
 11. Deleting all downloaded weights leaves M1 playback, bundled `Beat This!`, DSP chords/sections, Chord Chart export, mic auto-restart, and bundled `Basic Pitch` operational.
-12. The app opens `0` network sockets except during user-initiated downloads in `ModelDownloadManager`.
+12. The app opens `0` network sockets except for model downloads in `ModelDownloadManager` (at import) and the YouTube tools the user starts.
 
 ### Project Package (`UTType("org.shedcraft.project")`, conforms to `com.apple.package`)
 

@@ -22,14 +22,14 @@ or adding source files regenerate with XcodeGen 2.49 (`xcodegen generate`).
 
 Open a local recording with Command-O. Click either waveform to move the tape
 anchor. Drag to create a loop of at least 50 ms, drag its edges to adjust it, or Shift-drag to scrub.
-Pinch the main waveform or use the zoom slider. Space plays or stops at the
+Space plays or stops at the
 anchor. Shift-Space pauses in place. I and O set loop points, L toggles looping,
 and Backspace restarts with the selected count-in. B taps the tempo and adds
 a beat marker. M adds a bar and Shift-M adds a section. The manual grid defaults
 to four beats per bar. See [the shortcut map](docs/SPEC-APPENDIX.md#a2-canonical-keyboard--foot-pedal-shortcut-map)
 for the transport controls.
 
-Connect MIDI devices before opening a track. Choose an action in MIDI learn and
+Connect MIDI devices before opening a track. Choose an action in Settings → MIDI learn and
 press a note or controller. Bindings persist across projects. They stay active
 during text entry. Keyboard shortcuts yield to the text editor.
 
@@ -48,29 +48,41 @@ Use headphones or a direct instrument input. Choose the input in macOS Sound
 settings. A Bluetooth headset mic can switch playback to mono. Prefer the
 built-in mic or a USB interface.
 
-1. Play an A–B loop. In the sidebar choose the part you are practicing.
+1. Play an A–B loop. Open the arrow beside **Mic Auto** in the loop bar and choose the part you are practicing.
    A single muted part is the initial target. **Whole loop** works without
    stems or downloads, but cannot recognize rests in the missing part.
 2. Turn on **Mic Auto-Restart** with Command-Shift-L or a learned MIDI pedal.
    Allow microphone access. The dot fills when the loop detects input.
 3. Play two distinct notes to arm each pass. Stop mid-phrase and the loop
    fades, counts you in and returns to A. Adjust **Dropout** (1.5 beats,
-   limited to 450–1200 ms) and **Restart count-in** (2 beats) in the sidebar.
+   limited to 450–1200 ms) and **Restart count-in** (2 beats) in the same popover.
    The manual count-in stays independent.
 
 Turn the mic off with the same shortcut. Projects remember your settings
 and always open with the mic off. Shedcraft neither saves nor sends mic audio.
 
+## Timeline
+
+- Drag the numbered ruler down to zoom in and up to zoom out. Drag sideways
+  in the same gesture to pan. Click to seek.
+- Drag the overview box to move the window. Drag either edge to resize it.
+- Scroll horizontally or vertically to pan. Pinch or hold Command or Option
+  while scrolling to zoom around the pointer.
+- Command-Plus and Command-Minus zoom at the playhead, or at the centre if the
+  playhead is offscreen. Z fits A–B and X restores the previous window.
+- F toggles Follow. Panning pauses it until you play again or press F.
+
 ## Beats and chord charts
 
 Set the meter, tap a tempo and place bar one, or choose **Detect Beats** to
-use Beat This! after an optional download. Drag a barline on the numbered
+use Beat This! after an optional download. Shift-drag a barline on the numbered
 ruler above the zoomed waveform to lock it. Locked bars appear in orange.
 Use `[` and `]` to step by bar.
 
-Choose **Analyze Chords & Sections** to chart the original mix on the current
-grid. This works offline with a manual grid. Run it again after changing the
-timing. Click a section above the overview to loop it. `Option+[` and `Option+]`
+Choose **Analyze Chords & Sections** to chart the song on the current grid.
+It reads the separated bass and Other stems when both exist, which gives better
+chords than the original mix. This works offline with a manual grid. Run it
+again after changing the timing. Click a section above the overview to loop it. `Option+[` and `Option+]`
 move the loop between sections.
 
 Press C to show or hide the chart. Choose Concert, Roman or Nashville, and
@@ -88,52 +100,62 @@ at source timing regardless of practice speed.
 ## Piano roll and note export
 
 Press P to switch to the piano roll or hide it. C switches back to the chart.
-Choose the original or an aligned stem. Blue shows tuned constant-Q energy
-from A0 to C8 at source pitch. The roll shares the waveform’s barlines, zoom,
-seek and loop gestures. Use the VoiceOver Actions menu to step by bar.
+Choose the original or an aligned stem. The roll shares the waveform’s ruler,
+playhead, seek, scrub and loop gestures. It fits the keys to visible notes.
+Drag or scroll on the piano keys to move vertically. Pinch or Command/Option-scroll
+there to zoom vertically. Double-click the keys or choose **Fit keys** to reset.
+VoiceOver reads sounding notes and offers actions to step by bar.
 
-Turn on Loop to transcribe A–B only. Otherwise **Detect notes** uses the
-whole source. On first use, review the Basic Pitch license and choose
-**Download model**. The app verifies the pinned Spotify archive and runs
-Core ML locally. The spectrogram works without it. Yellow traces show
-detected notes and pitch movement. VoiceOver reads sounding note names.
-Results stay in memory for that source and range. Export before closing.
+Turn on Loop to transcribe A–B only. Otherwise the whole source is read.
+Importing a recording downloads the pinned models once (about 155 MB; licenses
+are in the third-party notices). The app verifies each archive and runs Core ML
+locally, in the background as the track opens and as stems arrive. The roll
+keeps notes in memory for each source and alignment. Very short and weak notes
+are filtered. The bass stem also filters pitches outside B0–G4 and weaker
+overlapping octaves. **Spectrum** adds faint tuned pitch energy and works
+without the model. Export before closing.
 
 Choose **Export MIDI** or Command-E. Raw MIDI preserves timing at 120 BPM.
 Beat-quantized MIDI snaps to the current grid and follows tempo changes.
 Both start at the selection origin, preserve trailing rests and use source
-note numbers. Pitch curves are visual only. Choose a new destination.
+note numbers. An active loop clips the export to A–B, including notes held
+across the boundaries. Otherwise the file covers the whole recording.
+Choose a new destination.
 
-## YouTube practice
+## YouTube songs
 
-Use File → Practice with YouTube (Command-Y). Paste an HTTPS video link and
-choose Load video. This opens YouTube’s official online player in a separate
-window. YouTube controls availability, seeking precision and playback rates
-within 0.25–2×. Use Space, I, O, L, M and Backspace for playback, boundaries,
-looping, markers and restart. Set a count-in and tempo for restarts. Markers
-are temporary. A–B loops can have a gap while YouTube seeks.
+Install yt-dlp and a JavaScript runtime once (`brew install yt-dlp deno`).
+Shedcraft bundles neither. Use File → Add from YouTube (Command-Y), paste an
+HTTPS video link and choose Download. The audio is saved to `Music/Shedcraft`
+and opens like any local recording, with the waveform, markers, pitch, stems
+and analysis. Live streams are not supported. YouTube's terms restrict
+downloading; use only recordings you have the right to download.
 
-Use headphones and a hardware microphone. With a loop enabled, Command-Shift-L
-arms mic restart. Two attacks followed by 0.8 seconds of quiet restart the
-loop without stem gating. Only input levels drive this control. Shedcraft
-never captures or stores YouTube media. For waveform, pitch, stems, drum lock,
-beat or chord analysis, open a local recording you have rights to use.
-The [yt-dlp helper](https://github.com/yt-dlp/yt-dlp) is external.
+## Tempo
+
+A newly opened recording gets a tempo and a first downbeat estimated without a
+model. The estimate assumes a steady tempo and can be off by half or double,
+or place the downbeat on the wrong beat. Drag or click the BPM value, use manual
+tempo, or run Detect Beats for a grid that follows tempo changes.
 
 ## Stems and pitch
 
-Settings selects the stretch engine for new recordings. The sidebar changes it
-on this song, including during a loop. Projects remember the selection.
+Open the bottom console with **Stems** or press E to toggle the equalizer.
+Short windows show Stems and EQ as separate tabs. Click the amber channel
+indicator to restore stereo. Drag a number to adjust it, click to type or
+Option-click to reset. Open **Speed** for the loop trainer.
+
+Settings selects the stretch engine for new recordings and for the current
+song, including during a loop. Projects remember the selection.
 Signalsmith is the default. Bungee and Apple's AUTimePitch are alternatives.
 
-Use **Import stem** to load each part into Drums, Bass, Vocals or Other.
+Use the source menu under **Stems** → **Import Stem** to load each part into Drums, Bass, Vocals or Other.
 Auto-align searches two seconds either side of the original timing.
-Enter an offset in source frames to adjust it manually. Positive values
+Click the arrows beside an imported part and enter an offset in source frames to adjust it manually. Positive values
 delay the stem. **Play original mix** bypasses the mixer. Exports follow
 the selected mix, including the bass octave and pitch locks.
 
-**Separate Stems** uses an optional HTDemucs download. Review the license
-sheet before downloading. A retry after a network interruption resumes at
+**Separate Stems** uses an optional HTDemucs download. A retry after a network interruption resumes at
 the last complete range. Cancel discards the partial download. See the
 [installed-model measurements](docs/m2-verification.md) for timing and
 memory use. No weights ship in the app. Imported parts and the practice player work without a model.

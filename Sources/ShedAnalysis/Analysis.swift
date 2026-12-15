@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 import ShedAudio
 import ShedCore
@@ -5,9 +6,9 @@ import ShedCore
 public actor AnalysisActor {
   public init() {}
 
-  public func analyze(_ pcm: PCM, project: Project, progress: ProgressHandler) throws
-    -> ChartAnalysis
-  {
+  public func analyze(
+    _ pcm: PCM, project: Project, stems: [StemAsset] = [], progress: ProgressHandler
+  ) throws -> ChartAnalysis {
     try Task.checkCancellation()
     try project.validate()
     let source = project.primarySource
@@ -16,20 +17,49 @@ public actor AnalysisActor {
     }
     let grid = project.resolvedGrid
     let beats = try BeatFeatures.extract(
-      pcm, grid: grid, tuning: source.detectedTuningCents,
-      progress: progress)
+      Self.harmony(stems, source: source) ?? pcm, grid: grid,
+      tuning: source.detectedTuningCents, progress: progress)
     let chords = try ChordViterbiDSP().recognize(beats)
     progress(0.9)
     try Task.checkCancellation()
     let keys = KeyEstimator.estimate(beats, chords: chords)
-    let sections = try SectionSegmenter.segment(
+    var sections = try SectionSegmenter.segment(
       beats, meter: grid.meter,
       minimumFrames: project.minimumLoopFrames)
+    let voice = Self.stem(.vocals, in: stems, source: source)
+    let names = SectionNames.name(
+      sections.map(\.label), loudness: sections.map { Self.loudness(pcm, $0) },
+      voice: voice.map { voice in sections.map { Self.loudness(voice, $0) } })
+    for (i, name) in names.enumerated() { sections[i].label = name }
     try Task.checkCancellation()
     progress(1)
     return ChartAnalysis(
       chords: chords, keys: keys, sections: sections,
       projectID: project.id, source: source, grid: grid)
+  }
+
+  private static func stem(_ kind: StemKind, in stems: [StemAsset], source: AudioSourceRef) -> PCM? {
+    stems.first {
+      $0.track.kind == kind && $0.track.external == nil
+        && $0.track.sourceSHA256 == source.sha256 && $0.pcm.left.count == source.frameCount
+        && $0.pcm.rate == source.sampleRate
+    }?.pcm
+  }
+
+  private static func loudness(_ pcm: PCM, _ section: SongSection) -> Double {
+    let range = Int(section.startFrame)..<min(Int(section.endFrame), pcm.left.count)
+    guard !range.isEmpty else { return 0 }
+    return Double(vDSP.rootMeanSquare(pcm.left[range]) + vDSP.rootMeanSquare(pcm.right[range])) / 2
+  }
+
+  /// Bass plus instruments, without the drums and voice that blur chords.
+  /// Only separated stems qualify: imported ones may be offset or partial.
+  static func harmony(_ stems: [StemAsset], source: AudioSourceRef) -> PCM? {
+    let parts = [StemKind.bass, .other].compactMap { stem($0, in: stems, source: source) }
+    guard parts.count == 2 else { return nil }
+    return PCM(
+      rate: source.sampleRate, left: vDSP.add(parts[0].left, parts[1].left),
+      right: vDSP.add(parts[0].right, parts[1].right))
   }
 }
 

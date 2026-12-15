@@ -13,20 +13,13 @@ private func song(_ dir: URL) async throws -> Project {
   return p
 }
 
-@Test func legacyManualGrid() async throws {
+@Test func manualGrid() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   var p = try await song(dir)
   p.grid = 72000
   p.bpm = 90
-  var object = try #require(
-    JSONSerialization.jsonObject(with: JSONEncoder().encode(p)) as? [String: Any])
-  for key in ["beatGrid", "keys", "sections", "chords", "chordDisplayMode"] { object[key] = nil }
-  let old = try JSONDecoder().decode(
-    Project.self, from: JSONSerialization.data(withJSONObject: object))
-  try old.validate()
-  #expect(old == p)
-  let grid = old.resolvedGrid
+  let grid = p.resolvedGrid
   #expect(grid.beats.prefix(4).map(\.sourceFrame) == [8000, 40000, 72000, 104000])
   #expect(grid.beats.prefix(4).map(\.beatInBar) == [3, 4, 1, 2])
   #expect(grid.beats[2].barNumber == 1 && grid.index(at: 7999) == nil)

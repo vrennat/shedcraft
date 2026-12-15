@@ -16,7 +16,7 @@ conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments
 ## Amendments (2026-12-13, override SPEC.md)
 
 1. **Build straight through M1–M5.** No human gate between milestones; each milestone still ends with green tests and a runnable app. Human acceptance sessions in SPEC.md become a single session after M5.
-2. **Ship no model weights at all.** Every model (Beat This!, Basic Pitch, HTDemucs, BTC, …) is an optional, user-initiated, SHA-256-verified download. The app must open, play, loop, stretch, pitch-shift, mark, export and run DSP chords/sections with zero models installed. Features that need a model show a one-click "Download model" affordance with its license sheet.
+2. **Ship no model weights at all.** Every model (Beat This!, Basic Pitch, HTDemucs, BTC, …) is a SHA-256-verified download, fetched automatically when a recording is imported, with no prompt (Tanner). The app must open, play, loop, stretch, pitch-shift, mark, export and run DSP chords/sections with zero models installed. A failed download leaves the rest of the app working.
 3. **Signing.** Builds are Developer ID signed and notarized from M1. The signing identity and notary credentials come from the owner's keychain / environment at build time and are never committed. Scripts must work unsigned (ad-hoc) when those are absent.
 4. **Dev-phase telemetry (on by default, opt-out).** This replaces "no telemetry" in SPEC.md for pre-1.0 builds only; telemetry is removed before 1.0, which ships privacy-first.
    - Sent: crashes and hangs, audio overload counts, timings (open, separation, analysis), chosen stretch engine and installed models, feature-use counts, app version, OS and hardware model.
@@ -28,3 +28,6 @@ conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments
 ## Amendment (2026-12-14)
 
 6. **macOS 26 is the minimum.** Earlier versions are not supported. This replaces macOS 15+ here and in SPEC.md.
+7. **YouTube songs are downloaded, not embedded** (Tanner, after trying YouTube mode). This replaces amendment 5, including its "never capture" rule, and the SPEC non-goal on online audio. The app runs the user's own yt-dlp (still none bundled) and opens the audio as a local recording.
+8. **No backwards compatibility before 1.0** (Tanner). There are no saved projects to protect: change the project format and internal interfaces outright, with no fallbacks, migrations or legacy readers.
+9. **Live displays never pause for input** (Tanner). Anything that redraws on a clock uses `liveTimer`, so it keeps moving during drags, sliders and menus.

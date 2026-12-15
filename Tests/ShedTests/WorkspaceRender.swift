@@ -1,0 +1,252 @@
+import AppKit
+import CoreImage
+import MetalKit
+import ShedCore
+import Testing
+
+@testable import ShedAnalysis
+@testable import ShedApp
+@testable import ShedAudio
+
+private struct SilentTransport: Transport {
+  var renderFailed: Bool { false }
+  func poll() -> Position? { nil }
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
+    true
+  }
+}
+
+@MainActor private func rehearsal(_ url: URL) throws -> Session {
+  let bar: Int64 = 32000
+  let count = 100 * bar
+  let source = try AudioSourceRef(
+    url: url, hash: String(repeating: "a", count: 64), rate: 16000,
+    frames: count, tuning: 7)
+  var p = Project(source)
+  let form = [(0, 8, "Intro"), (8, 32, "Verse"), (32, 56, "Chorus"), (56, 100, "Bridge")]
+  let patterns = [
+    ["Ab", "Bbm7"], ["Ab", "Bbm7"], ["Fm7", "Eb", "Db"], ["Db"],
+    ["Bbm7", "Ab/C"], ["Dbmaj7", "Eb"], ["Fm7", "Bbm7"], ["Eb", "Ebsus4", "Eb"],
+    ["Ab"], ["Ab"], ["Fm7", "Eb"], ["Fm7", "Eb"],
+    ["Dbmaj7", "Ab/C"], ["Bbm7", "Eb"], ["Ab", "Db", "Eb"], ["Ab"],
+  ]
+  p.setKey(tonic: 8, minor: false)
+  for (a, b, name) in form {
+    p.sections.append(
+      SongSection(startFrame: Int64(a) * bar, endFrame: Int64(b) * bar, label: name))
+    for i in a..<b {
+      let pattern = patterns[(i - a + a / 8 * 4) % patterns.count]
+      let offsets: [Int64] =
+        pattern.count == 3 ? [0, 1, 2, 4] : (pattern.count == 2 ? [0, 2, 4] : [0, 4])
+      for (j, label) in pattern.enumerated() {
+        let symbol = try #require(ChordSymbol(label))
+        let start = Int64(i) * bar + offsets[j] * bar / 4
+        let end = Int64(i) * bar + offsets[j + 1] * bar / 4
+        p.chords.append(
+          ChordEvent(
+            startFrame: start, endFrame: end, rootPitchClass: symbol.root,
+            quality: symbol.quality, bassPitchClass: symbol.bass))
+      }
+    }
+  }
+
+  var seed: UInt64 = 21
+  func noise() -> Float {
+    seed = 6_364_136_223_846_793_005 &* seed &+ 1
+    return Float(seed >> 40) / 16_777_216
+  }
+  var peaks = [Float]()
+  for i in 0..<(Int(count) / 128) {
+    let pulse = Double(i % 250) / 62.5
+    let accent = pulse < 1 ? 0.52 : 0.34
+    let beat = accent * exp(-6 * pulse.truncatingRemainder(dividingBy: 1))
+    let phrase = 0.09 * sin(Double(i) / 76) + 0.06 * sin(Double(i) / 18)
+    let envelope = 0.24 + phrase + beat
+    let dynamics = i < 2000 ? 0.6 : (i < 8000 ? 0.94 : (i < 14000 ? 1.12 : 0.8))
+    peaks.append(Float(dynamics * envelope) * (0.55 + noise() * 0.92))
+  }
+  let samples = [Float](repeating: 0, count: Int(count))
+  let pcm = PCM(rate: source.sampleRate, left: samples, right: samples)
+  var assets = [UUID: StemAsset]()
+  for kind in StemKind.allCases {
+    let asset = try StemAsset(pcm, kind: kind, generator: "fixture", source: source)
+    assets[asset.track.id] = asset
+    var track = asset.track
+    track.gainDB = [-3, 1.5, -12, -4.5][kind.slot]
+    p.stems.append(track)
+  }
+  p.changeBand(1) { $0.gain = -4 }
+  p.changeBand(2) { $0.gain = 7 }
+  p.changeBand(3) { $0.gain = 2 }
+  p.a = 16 * bar
+  p.anchor = p.a
+  p.b = 24 * bar
+  p.loop = true
+  p.metronome = true
+  p.speedRatio = 0.85
+  p.countIn = 2
+  p.savedLoops = [SavedLoop("Verse ending", p.a, p.b)]
+  try p.validate()
+  let track = Track(
+    pcm: pcm, project: p, diskState: p, peaks: peaks, assets: assets, reusedPeaks: false)
+  let session = Session(track, url: url, player: SilentTransport())
+  session.playing = true
+  session.frame = 17 * bar + 21100
+  session.refreshRollSources()
+  session.rollVisible = true
+  session.rollStem = .bass
+  session.timeline.fit((15 * bar)..<(25 * bar))
+  session.timeline.resume(session.frame)
+  var notes = [PitchNote]()
+  // Syncopated eighths, held roots and octave jumps around the loop boundaries.
+  let roots = [39, 32, 32, 29, 39, 37, 34, 29, 39, 32]
+  for (index, root) in roots.enumerated() {
+    let rhythm = index.isMultiple(of: 2) ? [0, 3, 4, 6, 7] : [0, 2, 5, 6]
+    let intervals = index.isMultiple(of: 2) ? [0, 7, 12, 7, 5] : [0, 0, 7, 10]
+    for (i, eighth) in rhythm.enumerated() {
+      let start = Int64(15 + index) * bar + Int64(eighth) * bar / 8 + Int64(noise() * 230)
+      let next = i + 1 < rhythm.count ? rhythm[i + 1] : 8
+      let end = start + Int64(next - eighth) * bar / 8 - Int64(300 + noise() * 1200)
+      let note = PitchNote(
+        key: root + intervals[i], start: start, end: end,
+        bends: [0, 0, 0, 1, 0, 0, 0], strength: 0.55 + noise() * 0.35)
+      notes.append(note)
+    }
+  }
+  session.rollCache.entries[session.rollInput]?.notes = notes
+  session.message =
+    "Detected 400 beats. Bar lines now follow the recording (Undo to revert). Chords and 4 sections are in the chart."
+  var scope = [Float]()
+  for i in 0..<4096 {
+    let t = 2 * Double.pi * Double(i) / source.sampleRate
+    let bass = sin(t * 77.78) + 0.6 * sin(t * 155.56)
+    let mid = sin(t * 311.13) + sin(t * 392.0) + sin(t * 466.16)
+    scope.append(Float(0.24 * bass + 0.05 * mid) + (noise() - 0.5) * 0.045)
+  }
+  session.meters.update(
+    Levels(stems: [0.64, 0.42, 0.09, 0.25], output: [0.74, 0.68], scope: scope),
+    rate: source.sampleRate, elapsed: 1 / 30)
+  return session
+}
+
+// cacheDisplay omits CAMetalLayers. Reuse the live encoder with a texture target.
+@MainActor private func captureWaves(in view: NSView, root: NSView, into bitmap: NSBitmapImageRep)
+  throws
+{
+  guard let wave = view as? WaveView else {
+    for child in view.subviews { try captureWaves(in: child, root: root, into: bitmap) }
+    return
+  }
+  let device = try #require(wave.device)
+  let size = wave.bounds.size
+  let desc = MTLTextureDescriptor.texture2DDescriptor(
+    pixelFormat: wave.colorPixelFormat,
+    width: Int(size.width), height: Int(size.height), mipmapped: false)
+  desc.usage = [.renderTarget, .shaderRead]
+  let texture = try #require(device.makeTexture(descriptor: desc))
+  let pass = MTLRenderPassDescriptor()
+  pass.colorAttachments[0].texture = texture
+  pass.colorAttachments[0].clearColor = wave.clearColor
+  pass.colorAttachments[0].loadAction = .clear
+  pass.colorAttachments[0].storeAction = .store
+  let command = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+  let encoder = try #require(command.makeRenderCommandEncoder(descriptor: pass))
+  wave.encode(encoder, size: size)
+  encoder.endEncoding()
+  command.commit()
+  command.waitUntilCompleted()
+  try #require(command.status == .completed)
+  let image = try #require(
+    CIImage(mtlTexture: texture, options: [.colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!]))
+  let context = CIContext(mtlDevice: device)
+  let cgImage = try #require(context.createCGImage(image, from: image.extent))
+  var rect = wave.convert(wave.bounds, to: root)
+  if root.isFlipped { rect.origin.y = root.bounds.height - rect.maxY }
+  let graphics = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+  graphics.cgContext.draw(cgImage, in: rect)
+}
+
+/// Opt in with SHED_UI_RENDERS pointing to an output directory. Never order a window on screen.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))
+@MainActor func workspaceRender() async throws {
+  _ = NSApplication.shared
+  let folder = URL(
+    fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_UI_RENDERS"]))
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let session = try rehearsal(URL(fileURLWithPath: #filePath))
+  let cases: [(Int, Int, Bool, Session.Console)] = [
+    (1240, 1330, false, .eq), (1000, 860, true, .eq),
+    (1000, 660, false, .compact), (1000, 660, true, .compact),
+    (1000, 660, true, .eq), (1000, 660, false, .stems),
+  ]
+  for (width, height, light, console) in cases + [(1000, 660, false, .eq)] {
+    let analyzing = height == 660 && console == .eq && !light
+    if analyzing {
+      session.chartVisible = true
+      session.p.stems = []
+      session.importProgress = ImportProgress(
+        active: .stems, failures: [.beats: "Kept manual grid"])
+      session.phase = "Separating stems"
+      session.fraction = 0.58
+      session.job = Task {}
+    }
+    session.console = console
+    session.p.originalMix = !light
+    session.p.mode = light ? .side : .stereo
+    session.p.chordDisplayMode = light ? .roman : .concert
+    session.p.semitones = light ? -12 : 0
+    session.frame = light ? 24 * 32000 - 100 : 17 * 32000 + 21100
+    let workspace = practiceWorkspace(session)
+    let frame = NSRect(x: 0, y: 0, width: width, height: height)
+    let window = PracticeWindow(
+      contentRect: frame, styleMask: [.titled, .closable, .resizable, .miniaturizable],
+      backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+    window.contentViewController = workspace
+    window.setFrame(frame, display: false)
+    window.title = "After Hours — Shedcraft"
+    let root = try #require(window.contentView?.superview)
+    for _ in 0..<6 {
+      root.layoutSubtreeIfNeeded()
+      window.displayIfNeeded()
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(root.bounds.size == frame.size)
+    #expect(!window.isVisible)
+    try checkTimeSurfaces(root, roll: session.rollVisible)
+    let bitmap = try #require(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width),
+        pixelsHigh: Int(root.bounds.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+        isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    root.cacheDisplay(in: root.bounds, to: bitmap)
+    try captureWaves(in: root, root: root, into: bitmap)
+    let png = try #require(bitmap.representation(using: .png, properties: [:]))
+    let suffix = analyzing ? "-analysis" : "-\(console)" + (light ? "-light" : "")
+    try png.write(to: folder.appendingPathComponent("\(width)x\(height)\(suffix).png"))
+    window.contentViewController = nil
+  }
+  session.rollCache.close()
+}
+
+@MainActor private func checkTimeSurfaces(_ root: NSView, roll: Bool) throws {
+  var areas = [TimelineInput.Lane: CGRect]()
+  func visit(_ view: NSView) {
+    if let input = view as? TimelineInputView {
+      let rect = input.convert(input.bounds, to: root)
+      areas[input.lane] = rect
+      let middle = CGPoint(x: rect.midX, y: rect.midY)
+      #expect(root.hitTest(root.convert(middle, to: root.superview)) === input)
+    }
+    for child in view.subviews { visit(child) }
+  }
+  visit(root)
+  #expect(areas.count == (roll ? 4 : 3))
+  let wave = try #require(areas[.waveform])
+  #expect(wave.width >= 900)
+  #expect(wave.height >= 56)
+  for lane in roll ? [TimelineInput.Lane.roll, .ruler] : [.ruler] {
+    let area = try #require(areas[lane])
+    #expect(area.minX == wave.minX && area.width == wave.width)
+  }
+}

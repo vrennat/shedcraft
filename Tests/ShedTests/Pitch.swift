@@ -41,9 +41,12 @@ func pitchTiming() async throws {
 @Test func rollGeometry() {
   for zoom in [1.0, 1.5, 4, 8, 16, 31.7, 64] {
     for at: Int64 in [0, 1_234_567, 7_700_000, 14_399_999] {
-      let page = WavePage(at, 14_400_000, zoom)
+      var timeline = Timeline(length: 14_400_000, rate: 48000, anchor: at)
+      timeline.fit(0..<14_400_000)
+      timeline.zoom(by: zoom, at: Double(at) / 14_400_000)
+      let page = timeline.visible
       for frame in stride(from: page.start, to: page.start + page.span, by: 96000) {
-        let clip = WavePage.metalX(frame, start: page.start, span: page.span)
+        let clip = page.metalX(frame)
         for width: CGFloat in [711, 1250, 3840] {
           let screen = CGFloat(clip + 1) * width / 2
           #expect(abs(page.x(frame, width) - screen) < 0.001)
@@ -73,7 +76,7 @@ func pitchTiming() async throws {
   #expect(!HTTPS.allowed(URL(string: "https://files.pythonhosted.org.example.com/a")))
   let bad = Data(repeating: 0, count: model.sizeBytes)
   await #expect(throws: Error.self) {
-    try await BasicPitch.notes(fixture(), range: 0..<100, model: model, archive: bad) { _ in }
+    try await BasicPitch.notes(fixture(), offset: 0, bass: false, model: model, archive: bad) { _ in }
   }
 }
 
@@ -104,9 +107,9 @@ func pitchTiming() async throws {
     [0, 24000, 48000, 84000, 120000], downbeats: [0, 120000],
     generator: "test", source: p.primarySource)
   let notes = [
-    PitchNote(key: 64, start: 28800, end: 70000, bends: []),
-    PitchNote(key: 64, start: 71000, end: 73000, bends: []),
-    PitchNote(key: 67, start: 30000, end: 48000, bends: []),
+    PitchNote(key: 64, start: 28800, end: 70000, bends: [], strength: 0.8),
+    PitchNote(key: 64, start: 71000, end: 73000, bends: [], strength: 0.8),
+    PitchNote(key: 67, start: 30000, end: 48000, bends: [], strength: 0.8),
   ]
   for snapped in [true, false] {
     let data = try NoteMIDI.encode(
@@ -132,7 +135,7 @@ func pitchTiming() async throws {
   defer { try? FileManager.default.removeItem(at: dir) }
   var p = try await makeProject(dir, fixture(4))
   p.bpm = 120
-  let note = PitchNote(key: 60, start: 0, end: 24000, bends: [])
+  let note = PitchNote(key: 60, start: 0, end: 24000, bends: [], strength: 0.8)
   for snapped in [false, true] {
     let data = try NoteMIDI.encode(
       [note], range: 0..<192000, rate: 48000, grid: snapped ? p.resolvedGrid : nil)
@@ -163,7 +166,7 @@ func museScoreNoteImport() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let project = try await makeProject(dir, fixture(3))
-  let notes = [PitchNote(key: 64, start: 14400, end: 88000, bends: [])]
+  let notes = [PitchNote(key: 64, start: 14400, end: 88000, bends: [], strength: 0.8)]
   for snapped in [false, true] {
     let input = dir.appendingPathComponent("notes-\(snapped).mid")
     let output = input.deletingPathExtension().appendingPathExtension("musicxml")
@@ -180,4 +183,39 @@ func museScoreNoteImport() async throws {
     let xml = try String(contentsOf: output, encoding: .utf8)
     #expect(xml.contains("<step>E</step>"))
   }
+}
+
+@Test func weakAndShortBlips() {
+  var decoder = NoteDecoder()
+  let attacks = [Float](repeating: 0, count: 88)
+  let contour = [Float](repeating: 0, count: 264)
+  for i in 0..<12 {
+    var activity = attacks
+    activity[2] = i == 0 ? 0.45 : 0.26
+    activity[3] = i < 6 ? 0.9 : 0
+    activity[4] = 0.7
+    decoder.consume(Int64(i) * 512, row: 0, notes: activity, attacks: attacks, contour: contour)
+  }
+  #expect(decoder.finish(12 * 512).map(\.key) == [25])
+}
+
+@Test func bassOctavesAndLoopExport() throws {
+  func note(_ key: Int, _ start: Int64, _ end: Int64, _ strength: Float) -> PitchNote {
+    PitchNote(key: key, start: start, end: end, bends: [0, 1, 0, -1], strength: strength)
+  }
+  let notes = [
+    note(21, 0, 10000, 0.8), note(45, 0, 9000, 0.55), note(33, 100, 10100, 0.9),
+    note(57, 200, 9000, 0.5), note(70, 300, 8000, 1), note(45, 9500, 16000, 0.7),
+  ]
+  let bass = BasicPitch.bassLine(notes)
+  #expect(bass.map(\.key) == [33, 45])
+  let keys = KeyRange.fitting(bass, bass: true)
+  #expect(keys.low < 33 && keys.high > 45)
+  #expect(keys.zoom(2, at: 1).high == keys.high)
+  let range: Range<Int64> = 2600..<7600
+  let selected = bass.compactMap { $0.clipped(to: range) }
+  #expect(selected.count == 1 && selected.first?.bends == [1, 0])
+  #expect(selected.first?.start == range.lowerBound && selected.first?.end == range.upperBound)
+  let midi = try NoteMIDI.encode(selected, range: range, rate: 48000, grid: nil)
+  #expect(midi.range(of: Data([0, 0x90, 33, 88])) != nil)
 }

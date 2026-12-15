@@ -170,7 +170,7 @@ public struct ModelDownloadManager: Sendable {
     return data
   }
 
-  // Only call after the user accepts the license sheet. Preserve completed
+  // Preserve completed
   // ranges on transport failure. Explicit cancellation discards the partial.
   public func download(progress: @Sendable (Double) -> Void) async throws -> Data {
     let dir = try ModelDirectory(support, id: model.id)

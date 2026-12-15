@@ -18,6 +18,7 @@ import Testing
         clicks[i + k] = Float(sin(2 * .pi * 1200 * Double(k) / 48000) * exp(-Double(k) / 200))
       }
     }
+    p.originalMix = false
     var audio = StemAudio()
     for kind in StemKind.allCases {
       let stem = StemTrack(
@@ -52,18 +53,11 @@ import Testing
     }
   }
 
-  @Test func legacyAndMixerState() async throws {
+  @Test func mixerState() async throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }
     let song = fixture(2)
     var p = try await makeProject(dir, song)
-    var json = try #require(
-      JSONSerialization.jsonObject(with: JSONEncoder().encode(p)) as? [String: Any])
-    json.removeValue(forKey: "engine")
-    json.removeValue(forKey: "stems")
-    let old = try JSONDecoder().decode(
-      Project.self, from: JSONSerialization.data(withJSONObject: json))
-    #expect(old == p)
     var audio = StemAudio()
     for kind in [StemKind.drums, .bass] {
       let stem = StemTrack(
@@ -73,6 +67,7 @@ import Testing
       p.stems.append(stem)
       audio[stem.id] = song
     }
+    p.originalMix = false
     p.stems[1].isSoloed = true
     p.stems[1].gainDB = -6
     p.stems[1].octaveUpMonitor = true

@@ -35,7 +35,7 @@ func temporary() throws -> URL {
   let original = p
   p.speedRatio = 0.55
   p.snap = true
-  p.eq[2] = 8
+  p.changeBand(2) { $0.gain = 8 }
   try PackageStore.save(p, to: root, replacing: original)
   #expect(throws: Error.self) { try PackageStore.save(original, to: root, replacing: original) }
   let loaded = try await Track.open(root)
@@ -126,7 +126,7 @@ func frequency(_ samples: [Float]) -> Double {
   let side = try Bounce.render(pcm, p, loop: false)
   #expect(side.left.allSatisfy { abs($0) < 0.0001 })
   p.mode = .mono
-  p.eq[1] = 12
+  p.changeBand(1) { $0.gain = 12 }
   let boosted = try Bounce.render(pcm, p, loop: false)
   #expect(boosted.left.max()! > 0.6)
 }
@@ -254,7 +254,7 @@ func frequency(_ samples: [Float]) -> Double {
   try fm.createSymbolicLink(at: cache, withDestinationURL: dir)
   #expect(throws: Error.self) { try PackageStore.save(p, to: own, replacing: p) }
   var bad = p
-  bad.eq = []
+  bad.bands[1] = bad.bands[0]
   #expect(throws: Error.self) { try bad.validate() }
   let file = dir.appendingPathComponent("test.wav")
   let before = try Track.digest(file)

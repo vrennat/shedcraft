@@ -1,0 +1,83 @@
+import AppKit
+import ShedAudio
+import ShedCore
+import Testing
+
+@testable import ShedApp
+
+/// A stage that can't get its model is reported, and the rest still runs.
+/// The test bundle has no model registry, so nothing is downloaded here.
+@Test @MainActor func importAnalysisReportsEveryStageItCannotRun() async throws {
+  let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "test.wav")
+  try fixture(1).write(file)
+  let track = try await Track.open(file)
+  let session = Session(
+    track, url: file, player: try Player(track),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  defer { session.close() }
+  session.autoAnalyze(after: Task {})
+  #expect(session.importProgress?.active == .models)
+  session.job?.cancel()
+  await session.job?.value
+  #expect(session.importProgress == nil)
+  #expect(session.p.chartOrigin == nil)
+  #expect(!session.dirty)
+
+  session.autoAnalyze(after: Task {})
+  session.edit { project in
+    project.loop = true
+    project.semitones = 3
+  }
+  await session.job?.value
+  #expect(session.job == nil)
+  #expect(session.message.contains("Beats:") && session.message.contains("Stems:"))
+  #expect(session.importProgress == nil)
+  #expect(session.p.chartOrigin != nil)
+  #expect(session.chartVisible)
+  #expect(session.p.loop && session.p.semitones == 3)
+}
+
+/// Stems are made in the background, so the recording keeps playing until one is used.
+@Test @MainActor func stemControlsSwitchAwayFromTheOriginalMix() async throws {
+  let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "test.wav")
+  try fixture(1).write(file)
+  let track = try await Track.open(file)
+  let session = Session(
+    track, url: file, player: try Player(track),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  defer { session.close() }
+  let hash = session.p.primarySource.sha256
+  let bass = StemTrack(kind: .bass, generator: "test", source: hash, hash: hash)
+  var project = session.p
+  project.stems = [bass]
+  session.p = project
+  #expect(session.p.originalMix)
+  session.change(.bass) { $0.alignmentOffsetFrames = 42 }
+  #expect(session.p.originalMix)
+  session.change(.bass) { $0.isMuted = true }
+  #expect(!session.p.originalMix)
+}
+
+@Test func importProgressDoesNotRestartForDownloadsOrRefinement() {
+  var progress = ImportProgress()
+  for index in 0..<3 {
+    progress.modelIndex = index
+    #expect(progress.portion(1) == Double(index + 1) / 12)
+  }
+  progress.active = .beats
+  #expect(progress.portion(0) == 0.25)
+  progress.active = .chart
+  #expect(progress.portion(0) == 0.5)
+  progress.active = .stems
+  #expect(progress.portion(0) == 0.75)
+  let separated = progress.portion(1)
+  progress.refining = true
+  #expect(progress.portion(0) == separated)
+  #expect(progress.portion(1) == 1)
+}

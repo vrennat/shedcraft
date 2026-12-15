@@ -32,7 +32,12 @@ extension Session {
   func change(_ kind: StemKind, _ body: (inout StemTrack) -> Void) {
     edit { project in
       guard let index = project.stems.firstIndex(where: { $0.kind == kind }) else { return }
+      let old = project.stems[index]
       body(&project.stems[index])
+      // Using a stem control means wanting to hear it. Re-timing a stem doesn't.
+      var new = project.stems[index]
+      new.alignmentOffsetFrames = old.alignmentOffsetFrames
+      if new != old { project.originalMix = false }
     }
   }
 
@@ -40,86 +45,203 @@ extension Session {
   func detectBeats() { runModel(.beats) }
 
   func analyze() {
-    run("Analyzing chords and sections") { session in
-      let result = try await AnalysisActor().analyze(session.track.pcm, project: session.p,
-        progress: session.report("Analyzing chords and sections"))
-      try Task.checkCancellation()
-      guard !session.suspended else { return }
-      let next = try result.applying(to: session.p)
-      session.edit { $0 = next }
-    }
+    // Chords are read beat by beat. Find the beats first if nothing has placed them,
+    // or every chord lands on the provisional tempo grid.
+    if p.beatGrid == nil && runModel(.beats, thenChart: true) { return }
+    run("Analyzing chords and sections") { try await $0.chart() }
   }
 
-  func runModel(_ id: ModelID) {
-    guard job == nil, let url = Bundle.main.url(forResource: "registry", withExtension: "json")
-    else { return }
+  private func chart(after lead: String = "", reveal: Bool = true) async throws {
+    phase = reveal ? "Analyzing chords and sections" : "Refining chart from stems"
+    fraction = 0
+    let stems = p.stems.compactMap { assets[$0.id] }
+    let result = try await AnalysisActor().analyze(
+      track.pcm, project: p, stems: stems, progress: report(phase))
+    try Task.checkCancellation()
+    guard !suspended else { return }
+    let next = try result.applying(to: p)
+    edit { $0 = next }
+    // The chart is where chords appear, so show it.
+    if reveal && !rollVisible { chartVisible = true }
+    let found =
+      next.sections.count > 1
+      ? "Chords and \(next.sections.count) sections are in the chart."
+      : "Chords are in the chart. No distinct sections were found."
+    let tip =
+      stems.contains { $0.track.external == nil }
+      ? "Automatic results need checking."
+      : "Separate stems first for better chords."
+    message = [lead, found, tip].filter { !$0.isEmpty }.joined(separator: " ")
+  }
+
+  @discardableResult
+  func runModel(_ id: ModelID, thenChart: Bool = false) -> Bool {
+    guard job == nil, !suspended,
+      let url = Bundle.main.url(forResource: "registry", withExtension: "json")
+    else { return false }
     do {
       let manager = try ModelDownloadManager(registry: url, id: id)
       let initial = p
-      let input = rollInput
-      let range = rollRange
-      let pcm = rollPCM
       run("Checking model") { session in
-        let data = await Task.detached(priority: .utility) { try? manager.installed() }.value
-        try Task.checkCancellation()
-        let archive: Data
-        if let data {
-          archive = data
-        } else {
-          guard !session.suspended, let window = NSApp.keyWindow else { return }
-          let sheet = NSAlert()
-          let m = manager.model
-          sheet.messageText = "Download \(m.displayName)?"
-          sheet.informativeText = """
-            \(m.weightsLicenseSummary)
-
-            Code license · \(m.codeLicense)
-            \(m.upstreamURL.absoluteString)
-
-            \(ByteCountFormatter.string(fromByteCount: Int64(m.sizeBytes), countStyle: .file)) from \(m.url.host ?? ""). The model stays in Application Support until you remove it.
-            """
-          sheet.addButton(withTitle: "Download model")
-          sheet.addButton(withTitle: "Cancel")
-          guard await sheet.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
-          try Task.checkCancellation()
-          archive = try await manager.download(progress: session.report("Downloading"))
-        }
+        let archive = try await session.archive(manager)
         try Task.checkCancellation()
         session.fraction = 0
         switch id {
         case .pitch:
-          session.phase = "Detecting notes"
-          let notes = try await BasicPitch.notes(pcm.delayed(by: input.offset), range: range,
-            model: manager.model, archive: archive, progress: session.report("Detecting notes"))
-          try Task.checkCancellation()
-          guard !session.suspended, session.rollInput == input, session.rollRange == range else {
-            session.message = "Source or loop changed. Run note detection again."
-            return
-          }
-          session.noteInput = input
-          session.noteRange = range
-          session.pitchNotes = notes
-          session.message = notes.isEmpty ? "No notes detected." : "Detected \(notes.count) notes."
+          session.rollCache.use(manager.model, archive)
         case .demucs:
-          session.phase = "Preparing HTDemucs"
-          let separator = try Demucs(model: manager.model, archive: archive)
-          let result = try await separator.split(
-            session.track.pcm, source: session.p.primarySource,
-            progress: session.report("Separating"))
-          try Task.checkCancellation()
-          session.install(result)
+          try await session.splitStems(manager.model, archive)
         case .beats:
-          session.phase = "Detecting beats"
-          let tracker = try await Task.detached(priority: .utility) {
-            try BeatThis(model: manager.model, archive: archive)
-          }.value
-          try Task.checkCancellation()
-          let prediction = try await tracker.track(session.track.pcm, progress: session.report("Detecting beats"))
-          try Task.checkCancellation()
-          try session.installBeats(prediction, startedWith: initial)
+          let prediction = try await session.predictBeats(manager.model, archive)
+          try await session.applyBeats(prediction, startedWith: initial, thenChart: thenChart)
         }
       }
     } catch { stemMessage = error.localizedDescription }
+    return true
+  }
+
+  private func splitStems(_ model: Model, _ archive: Data) async throws {
+    phase = "Preparing HTDemucs"
+    let separator = try await Task.detached(priority: .utility) {
+      try Demucs(model: model, archive: archive)
+    }.value
+    try Task.checkCancellation()
+    let result = try await separator.split(
+      track.pcm, source: p.primarySource, progress: report("Separating stems"))
+    try Task.checkCancellation()
+    install(result)
+  }
+
+  private func predictBeats(_ model: Model, _ archive: Data) async throws -> BeatPrediction {
+    phase = "Detecting beats"
+    let tracker = try await Task.detached(priority: .utility) {
+      try BeatThis(model: model, archive: archive)
+    }.value
+    try Task.checkCancellation()
+    let prediction = try await tracker.track(track.pcm, progress: report("Detecting beats"))
+    try Task.checkCancellation()
+    return prediction
+  }
+
+  /// A model already on this Mac. Never downloads or asks.
+  func downloaded(_ id: ModelID) async throws -> (model: Model, archive: Data)? {
+    guard let url = Bundle.main.url(forResource: "registry", withExtension: "json") else {
+      return nil
+    }
+    let manager = try ModelDownloadManager(registry: url, id: id)
+    let data = await Task.detached(priority: .utility) { try? manager.installed() }.value
+    try Task.checkCancellation()
+    return data.map { (manager.model, $0) }
+  }
+
+  /// The model's archive, downloading it first when this Mac doesn't have it yet.
+  private func archive(_ manager: ModelDownloadManager) async throws -> Data {
+    let data = await Task.detached(priority: .utility) { try? manager.installed() }.value
+    try Task.checkCancellation()
+    if let data { return data }
+    let name = manager.model.displayName
+    let size = ByteCountFormatter.string(
+      fromByteCount: Int64(manager.model.sizeBytes), countStyle: .file)
+    phase = "Downloading \(name) (\(size))"
+    fraction = 0
+    let downloaded = try await manager.download(progress: report("Downloading \(name) (\(size))"))
+    try Task.checkCancellation()
+    return downloaded
+  }
+
+  private func fetch(_ id: ModelID) async throws -> (model: Model, archive: Data) {
+    guard let url = Bundle.main.url(forResource: "registry", withExtension: "json") else {
+      throw CocoaError(.fileNoSuchFile)
+    }
+    let manager = try ModelDownloadManager(registry: url, id: id)
+    return (manager.model, try await archive(manager))
+  }
+
+  func autoAnalyze(after tempo: Task<Void, Never>) {
+    guard job == nil, !suspended else { return }
+    importProgress = ImportProgress()
+    run("Estimating tempo") { session in
+      defer { session.importProgress = nil }
+      await tempo.value
+      try Task.checkCancellation()
+      let before = session.p
+      let pitch = try await session.importModel(.pitch, index: 0)
+      if let pitch { session.rollCache.use(pitch.model, pitch.archive) }
+      let beats = try await session.importModel(.beats, index: 1)
+      let demucs = try await session.importModel(.demucs, index: 2)
+
+      if let beats {
+        try await session.stage(.beats) {
+          let prediction = try await session.predictBeats(beats.model, beats.archive)
+          try session.installBeats(prediction, startedWith: before)
+          if session.timing.generatorID != ModelID.beats.rawValue {
+            session.importProgress?.failures[.beats] = session.message
+          }
+        }
+      }
+      // The DSP chart works on the estimated or hand-edited grid even offline.
+      try await session.stage(.chart) { try await session.chart() }
+      if let demucs {
+        try await session.stage(.stems) {
+          try await session.splitStems(demucs.model, demucs.archive)
+        }
+        if session.importProgress?.failures[.stems] == nil && session.p.chartOrigin != nil {
+          session.importProgress?.refining = true
+          try await session.stage(.stems, failure: .chart) {
+            try await session.chart(reveal: false)
+          }
+        }
+      }
+      if let progress = session.importProgress, !progress.failures.isEmpty {
+        session.message = progress.summary
+      }
+    }
+  }
+
+  private func importModel(_ id: ModelID, index: Int) async throws -> (model: Model, archive: Data)?
+  {
+    reportID += 1
+    importProgress?.modelIndex = index
+    phase = "Checking models"
+    fraction = 0
+    do {
+      return try await fetch(id)
+    } catch {
+      try Task.checkCancellation()
+      let name = id == .pitch ? "Notes" : id == .beats ? "Beats" : "Stems"
+      let issue = "\(name) model unavailable."
+      let previous = importProgress?.failures[.models] ?? ""
+      importProgress?.failures[.models] = previous + issue + " "
+      if id != .pitch {
+        importProgress?.failures[id == .beats ? .beats : .stems] = error.localizedDescription
+      }
+      return nil
+    }
+  }
+
+  private func stage(
+    _ stage: ImportProgress.Stage, failure: ImportProgress.Stage? = nil,
+    work: @MainActor () async throws -> Void
+  ) async throws {
+    try Task.checkCancellation()
+    reportID += 1
+    importProgress?.active = stage
+    fraction = 0
+    do { try await work() } catch {
+      try Task.checkCancellation()
+      importProgress?.failures[failure ?? stage] = error.localizedDescription
+    }
+  }
+
+  /// Installs detected beats, then reads any generated chart again: it belongs to the old beats.
+  func applyBeats(
+    _ prediction: BeatPrediction, startedWith initial: Project, thenChart: Bool = false
+  )
+    async throws
+  {
+    let before = timing
+    try installBeats(prediction, startedWith: initial)
+    if thenChart || p.chartOrigin != nil && timing != before { try await chart(after: message) }
   }
 
   func installBeats(_ prediction: BeatPrediction, startedWith initial: Project) throws {
@@ -134,12 +256,17 @@ extension Session {
       message = "No beats detected. Keeping the current grid."
       return
     }
-    let detected = try BeatGrid.detected(prediction.beats, downbeats: prediction.downbeats,
+    let detected = try BeatGrid.detected(
+      prediction.beats, downbeats: prediction.downbeats,
       generator: ModelID.beats.rawValue, source: p.primarySource)
     edit { project in
-      do { try project.replaceGrid(detected) }
-      catch let error as GridEditError { message = error.localizedDescription }
-      catch { message = "Detected beats conflict with locked bars. Keeping the current grid." }
+      do {
+        try project.replaceGrid(detected)
+        message =
+          "Detected \(detected.beats.count) beats. Bar lines now follow the recording (Undo to revert)."
+      } catch let error as GridEditError { message = error.localizedDescription } catch {
+        message = "Detected beats conflict with locked bars. Keeping the current grid."
+      }
     }
   }
 
@@ -147,7 +274,6 @@ extension Session {
     guard !suspended else { return }
     for asset in additions { assets[asset.track.id] = asset }
     edit { project in
-      project.originalMix = nil
       for asset in additions {
         var next = asset.track
         if let old = project.stems.first(where: { $0.kind == next.kind }) {
@@ -192,6 +318,7 @@ extension Session {
     fraction = 0
     job = Task {
       defer {
+        reportID += 1
         job = nil
         phase = ""
       }
@@ -201,91 +328,14 @@ extension Session {
     }
   }
   private func report(_ title: String) -> ProgressHandler {
-    { [weak self] value in
+    reportID += 1
+    let id = reportID
+    return { [weak self] value in
       Task { @MainActor in
-        guard let self, self.job != nil else { return }
-        self.phase = title
-        self.fraction = value
+        guard let self, self.job != nil, self.reportID == id else { return }
+        if self.phase != title { self.phase = title }
+        self.fraction = max(self.fraction, min(1, value))
       }
     }
-  }
-}
-
-struct Mixer: View {
-  @Bindable var s: Session
-  var body: some View {
-    EnginePicker(label: "Engine", selection: s.binding(\.engine))
-    Divider()
-    Picker("Meter", selection: Binding(get: { s.timing.meter }, set: { s.setMeter($0) })) {
-      ForEach(Meter.choices, id: \.self) { meter in
-        Text("\(meter.numerator)/\(meter.denominator)").tag(meter)
-      }
-    }
-    Button("Detect Beats…") { s.detectBeats() }.disabled(s.job != nil)
-    Button("Analyze Chords & Sections") { s.analyze() }.disabled(s.job != nil)
-    if s.job != nil {
-      ProgressView(value: s.fraction > 0 ? s.fraction : nil) { Text(s.phase) }
-      Button("Cancel") { s.job?.cancel() }
-    } else {
-      Divider()
-      Text("Stems").font(.headline)
-      Button("Separate Stems…") { s.separate() }
-      Menu("Import stem…") {
-        ForEach(StemKind.allCases, id: \.self) { kind in
-          Button(kind.rawValue.capitalized) { s.importFile(kind) }
-        }
-      }
-    }
-    if !s.stemMessage.isEmpty { Text(s.stemMessage).font(.callout) }
-    if s.missingStems {
-      Text(
-        "Stem cache missing or damaged. Playing the original. Separate again or reimport the missing tracks."
-      )
-    } else if !s.p.stems.isEmpty {
-      Toggle(
-        "Play original mix",
-        isOn: Binding(
-          get: { s.p.originalMix == true }, set: { value in s.edit { $0.originalMix = value } }))
-    }
-    ForEach(s.p.stems) { stem in
-      Strip(s: s, stem: stem).disabled(s.assets[stem.id] == nil || s.p.originalMix == true)
-    }
-  }
-}
-
-private struct Strip: View {
-  let s: Session
-  let stem: StemTrack
-  private func binding<T>(_ key: WritableKeyPath<StemTrack, T>) -> Binding<T> {
-    Binding(
-      get: { stem[keyPath: key] },
-      set: { value in s.change(stem.kind) { $0[keyPath: key] = value } })
-  }
-  var body: some View {
-    let title = stem.kind.rawValue.capitalized
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Text(title).bold()
-        Spacer()
-        Toggle("M", isOn: binding(\.isMuted)).accessibilityLabel("Mute \(title)")
-        Toggle("S", isOn: binding(\.isSoloed)).accessibilityLabel("Solo \(title)")
-        if stem.kind == .bass { Toggle("+8va", isOn: binding(\.octaveUpMonitor)).accessibilityLabel("Bass up one octave") }
-      }.toggleStyle(.button)
-      HStack {
-        Slider(value: binding(\.gainDB), in: -96...12, step: 0.5).accessibilityLabel(
-          "\(title) gain").accessibilityValue(String(format: "%.1f decibels", stem.gainDB))
-        Text(String(format: "%+.1f dB", stem.gainDB)).monospacedDigit()
-      }
-      Toggle("Follow Global Pitch", isOn: binding(\.followsGlobalPitch)).accessibilityLabel(
-        "\(title) follows global pitch")
-      if let external = stem.external {
-        Text(external.name).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-        HStack {
-          TextField("Frames", value: binding(\.alignmentOffsetFrames), format: .number)
-            .accessibilityLabel("Offset in frames, positive delays playback")
-          Button("Auto-align") { s.align(stem) }.disabled(s.job != nil)
-        }
-      }
-    }.controlSize(.small)
   }
 }

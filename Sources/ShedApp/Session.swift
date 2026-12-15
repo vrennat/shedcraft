@@ -48,39 +48,80 @@ enum Action: String, CaseIterable {
 protocol Transport {
   var renderFailed: Bool { get }
   func poll() -> Position?
+  func levels() -> Levels?
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool
 }
-extension Player: Transport {}
+extension Transport {
+  // Test transports have no audio to meter.
+  func levels() -> Levels? { nil }
+}
+extension Player: Transport {
+  func levels() -> Levels? { meterLevels() }
+}
 
 @MainActor @Observable final class Session {
   let track: Track
   let player: any Transport
   let mic = MicControl()
+  let meters = Meters()
+  @ObservationIgnored private var ticks = 0
   @ObservationIgnored private var snapshot: RecoverySnapshot
   private var recovered = false
   let undo = UndoManager()
   var assets: [UUID: StemAsset]
   var job: Task<Void, Never>?
+  enum Console { case compact, stems, eq }
+  var console = Console.compact
+  func toggleEQ() { console = console == .eq ? .compact : .eq }
+  var engineFailure = ""
+  var importProgress: ImportProgress?
+  @ObservationIgnored var reportID = 0
   var phase = ""
   var stemMessage = ""
   var fraction = 0.0
-  var p: Project
+  // Publish the timeline fields separately. A mixer edit replaces p too.
+  var p: Project {
+    didSet {
+      chart.update(p, frame: frame)
+      if oldValue.anchor != p.anchor { timelineAnchor = p.anchor }
+      if oldValue.sections != p.sections { timelineSections = p.sections }
+      if oldValue.markers != p.markers { timelineMarkers = p.markers }
+      if oldValue.a != p.a || oldValue.b != p.b || oldValue.loop != p.loop {
+        timelineLoop = p.loop ? p.a...p.b : nil
+      }
+      if !rollSources.isEmpty && oldValue.stems != p.stems { refreshRollSources() }
+    }
+  }
+  private(set) var timelineAnchor: Int64
+  private(set) var timelineSections: [SongSection]
+  private(set) var timelineMarkers: [Marker]
+  private(set) var timelineLoop: ClosedRange<Int64>?
+  let chart: ChartState
   private var diskState: Project?
   var saved: Project
   var location: URL?
-  var frame: Int64
+  var frame: Int64 { didSet { chart.follow(frame) } }
   var playing = false
   var tone = false
   var speed: Double
   var count = 0
-  var zoom = 4.0
-  var pinnedWave: WavePage?
+  var timeline: Timeline
+  var trackingTime = false
+  var loopPreview: ClosedRange<Int64>?
+  var barPreview: (bar: BeatAnchor, frame: Int64)?
+  var loopBounds: ClosedRange<Int64>? {
+    loopPreview ?? timelineLoop
+  }
+  func zoomTime(_ factor: Double) {
+    let x = timeline.visible.x(frame, 1)
+    timeline.zoom(by: factor, at: (0...1).contains(x) ? x : 0.5)
+  }
   var chartVisible = false { didSet { if chartVisible { rollVisible = false } } }
   var rollVisible = false { didSet { if rollVisible { chartVisible = false } } }
-  var rollStem: StemKind?
-  var noteInput: RollInput?
-  var noteRange: Range<Int64>?
-  var pitchNotes = [PitchNote]()
+  let rollCache = RollCache()
+  var rollSources = [RollInput]()
+  var rollStem: StemKind? { didSet { rollCache.prioritize(rollInput) } }
+  @ObservationIgnored var pitchCheck: Task<Void, Never>?
   var editingChord: ChordDraft?
   var loopName = ""
   var suspended = false
@@ -90,8 +131,8 @@ extension Player: Transport {}
   @ObservationIgnored private var autosave: Task<Void, Never>?
   @ObservationIgnored private var pedals: Pedals?
   @ObservationIgnored private var timer: Timer?
-  var rate: Double { p.primarySource.sampleRate }
-  var length: Int64 { p.primarySource.frameCount }
+  var rate: Double { track.project.primarySource.sampleRate }
+  var length: Int64 { track.project.primarySource.frameCount }
   private(set) var timing: BeatGrid
   var dirty: Bool { recovered || p != saved }
 
@@ -109,14 +150,19 @@ extension Player: Transport {}
     {
       project.engine = engine
     }
+    timelineAnchor = project.anchor
+    timelineSections = project.sections
+    timelineMarkers = project.markers
+    timelineLoop = project.loop ? project.a...project.b : nil
     p = project
+    chart = ChartState(project, frame: project.anchor)
+    chartVisible = !project.chords.isEmpty
     timing = project.resolvedGrid
-    // Keep the exact JSON state for conflict checks. Expanding a legacy
-    // selection for playback alone must not cause an implicit save on close.
+    // Keep the exact JSON state for conflict checks.
     diskState = track.diskState
-    var clean = track.diskState ?? project
-    clean.expandLegacyLoops()
-    saved = clean
+    saved = track.diskState ?? project
+    timeline = Timeline(length: project.primarySource.frameCount,
+      rate: project.primarySource.sampleRate, anchor: project.anchor)
     frame = track.project.anchor
     speed = track.project.speedRatio
     if !recovered && url.pathExtension.lowercased() == "shed" { location = url }
@@ -126,22 +172,31 @@ extension Player: Transport {}
   convenience init(_ track: Track, url: URL, recovery: RecoverySnapshot) throws {
     let player = try Player(track)
     self.init(track, url: url, player: player, recovery: recovery)
+    prepareRoll()
     do {
       pedals = try Pedals { [weak self] pedal in Task { @MainActor in self?.receive(pedal) } }
     } catch { message = "MIDI unavailable" }
-    timer = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated {
-        guard let self else { return }
-        self.mic.checkInput()
-        guard let pos = self.player.poll() else { return }
-        self.mic.armed = pos.armed
-        self.mic.signalPresent = pos.signalPresent
-        if self.player.renderFailed { self.stemMessage = "Render failed. Try another engine." }
-        self.frame = pos.frame
-        self.playing = pos.playing
-        self.speed = pos.speed
-        self.count = pos.count
+    timer = liveTimer(every: 1 / 60) { [weak self] in
+      guard let self else { return }
+      self.mic.checkInput()
+      // Meters redraw at half the transport rate.
+      self.ticks += 1
+      if self.ticks % 2 == 0, let levels = self.player.levels() {
+        self.meters.update(levels, rate: self.rate, elapsed: 1 / 30)
       }
+      guard let pos = self.player.poll() else { return }
+      self.mic.armed = pos.armed
+      self.mic.signalPresent = pos.signalPresent
+      if self.player.renderFailed { self.engineFailure = "Render failed. Try another engine." }
+      self.frame = pos.frame
+      if pos.playing && !self.playing { self.timeline.resume(pos.frame) }
+      self.playing = pos.playing
+      let page = self.timeline.visible
+      if pos.playing && self.timeline.follows && !self.timeline.paused && !self.trackingTime && (pos.frame < page.start || pos.frame >= page.end) {
+        self.timeline.follow(pos.frame)
+      }
+      self.speed = pos.speed
+      self.count = pos.count
     }
   }
   func close() {
@@ -157,6 +212,8 @@ extension Player: Transport {}
       sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
     }
     job?.cancel()
+    pitchCheck?.cancel()
+    rollCache.close()
     assets.removeAll()
     timer?.invalidate()
     autosave?.cancel()
@@ -193,7 +250,7 @@ extension Player: Transport {}
   }
   func send(frame: Int64 = -1, playing: Int32 = -1) {
     if !player.send(monitor, audio: audio, tone: tone, frame: frame, playing: playing) {
-      stemMessage = "Could not start \(p.engine.rawValue). Try another engine."
+      engineFailure = "Could not start \(p.engine.rawValue). Try another engine."
     }
   }
   func binding<T>(_ key: WritableKeyPath<Project, T>) -> Binding<T> {
@@ -209,10 +266,10 @@ extension Player: Transport {}
       var candidate = next
       if missingStems { candidate.stems = [] }
       guard player.send(candidate, audio: audio, tone: tone, frame: -1, playing: -1) else {
-        stemMessage = "\(next.engine.rawValue) unavailable. Keeping \(old.engine.rawValue)."
+        engineFailure = "\(next.engine.rawValue) unavailable. Keeping \(old.engine.rawValue)."
         return
       }
-      stemMessage = ""
+      engineFailure = ""
     }
     undo.registerUndo(withTarget: self) { target in
       MainActor.assumeIsolated { target.edit { $0 = old } }
@@ -313,6 +370,7 @@ extension Player: Transport {}
       if k < $0.a || k >= $0.b { $0.loop = false }
     }
     frame = k
+    timeline.reveal(k)
     send(frame: k)
   }
   func select(_ a: Int64, _ b: Int64) {
@@ -325,7 +383,30 @@ extension Player: Transport {}
       $0.anchor = a
     }
     frame = a
+    timeline.reveal(a)
     send(frame: a)
+  }
+  /// Fills in a new recording's tempo. It is recomputed on each open, so it
+  /// neither dirties the document nor enters undo.
+  @discardableResult func estimateTempo() -> Task<Void, Never> {
+    let pcm = track.pcm
+    return Task { [weak self] in
+      let found = await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value
+      guard let self, let found, !suspended, p.beatGrid == nil, p.bpm == saved.bpm,
+        p.grid == saved.grid
+      else { return }
+      var next = p
+      var clean = saved
+      do {
+        try next.useManualTempo(found.bpm, barOne: found.barOne)
+        try clean.useManualTempo(found.bpm, barOne: found.barOne)
+      } catch { return }
+      p = next
+      saved = clean
+      timing = next.resolvedGrid
+      send()
+      message = String(format: "Detected %.1f BPM", found.bpm)
+    }
   }
   func setTempo(_ bpm: Double, barOne: Int64) {
     edit { project in
@@ -365,12 +446,15 @@ extension Player: Transport {}
       if playing {
         send(frame: action == .play ? p.anchor : -1, playing: 0)
       } else {
+        timeline.resume(frame)
         send(playing: 1)
       }
       playing.toggle()
     case .microphone:
       if !suspended, let input = player as? any PracticeInput { mic.toggle(input) }
-    case .restart: send(frame: p.loop ? p.a : p.anchor, playing: 1)
+    case .restart:
+      timeline.resume(p.loop ? p.a : p.anchor)
+      send(frame: p.loop ? p.a : p.anchor, playing: 1)
     case .rewind: send(frame: p.anchor)
     case .anchor: edit { $0.anchor = frame }
     case .back, .forward:
@@ -443,5 +527,15 @@ extension Player: Transport {}
         }
       }
     }
+  }
+}
+
+extension BeatGrid {
+  /// Median beat spacing, so stray detections do not skew the readout.
+  func typicalBPM(rate: Double) -> Double? {
+    guard beats.count > 1 else { return nil }
+    let gaps = zip(beats, beats.dropFirst()).map { $1.sourceFrame - $0.sourceFrame }.sorted()
+    let median = gaps[gaps.count / 2]
+    return median > 0 ? 60 * rate / Double(median) : nil
   }
 }

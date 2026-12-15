@@ -109,7 +109,7 @@ struct HarmonyTests {
     p.bpm = 240
     let actor = AnalysisActor()
     let chart = try await actor.analyze(pcm, project: p) { _ in }
-    #expect(chart.sections.map(\.label) == ["A", "B", "A", "C"])
+    #expect(chart.sections.map(\.label) == ["Chorus", "Part B", "Chorus", "Outro"])
     #expect(chart.sections.map(\.startFrame) == [0, 64000, 128000, 192000])
     #expect(chart.sections.map(\.endFrame) == [64000, 128000, 192000, 256000])
     try chart.applying(to: p).validate()
@@ -327,6 +327,29 @@ private final class HarmonyPlayer: Transport {
   s.undo.endUndoGrouping()
 }
 
+@Test @MainActor func detectedBeatsRedoTheChart() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appendingPathComponent("song.wav")
+  let song = [Voicing](repeating: c, count: 8) + [Voicing](repeating: am, count: 8)
+  try render(song, lengths: Array(repeating: 8000, count: 16), rate: 16000, cents: 0).write(file)
+  let s = Session(
+    try await Track.open(file), url: file, player: HarmonyPlayer(),
+    recovery: RecoverySnapshot(in: dir))
+  defer { s.close() }
+  // Chart on a tempo grid that is half a beat off the recording.
+  s.setTempo(120, barOne: 4000)
+  s.analyze()
+  await s.job?.value
+  let detected = (0..<16).map { Int64($0 * 8000) }
+  #expect(!s.p.chords.isEmpty)
+  #expect(!s.p.chords.dropFirst().allSatisfy { detected.contains($0.startFrame) })
+  try await s.applyBeats(
+    BeatPrediction(beats: detected, downbeats: stride(from: 0, to: 16, by: 4).map { detected[$0] }),
+    startedWith: s.p)
+  #expect(s.p.chords.allSatisfy { detected.contains($0.startFrame) })
+}
+
 extension HarmonyTests {
   @Test func repetitionWithVariableBeats() async throws {
     let dir = try temporary()
@@ -346,7 +369,7 @@ extension HarmonyTests {
       starts, downbeats: bars, generator: "test", source: p.primarySource)
     let result = try await AnalysisActor().analyze(pcm, project: p) { _ in }
     #expect(result.sections.map(\.startFrame) == [0, starts[12], starts[24]])
-    #expect(result.sections.map(\.label) == ["A", "B", "A"])
+    #expect(result.sections.map(\.label) == ["Chorus", "Bridge", "Chorus"])
     #expect(
       result.sections.map(\.endFrame) == [starts[12], starts[24], p.primarySource.frameCount])
   }

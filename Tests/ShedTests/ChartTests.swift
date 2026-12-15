@@ -338,7 +338,7 @@ private final class ChartPlayer: Transport {
   #expect(s.p.sections[0].label == "Intro" && s.p.sections[0].isUserEdited)
   s.undo.endUndoGrouping()
   s.undo.undo()
-  let page = WavePage(84000, s.length, 2)
+  let page = TimeWindow(start: 72000, span: s.length / 2)
   let moved = page.position(page.x(103200, 900), 900)
   s.undo.beginUndoGrouping()
   s.lockBar(2, at: moved)
@@ -384,11 +384,11 @@ private final class ChartPlayer: Transport {
   try #require(window.makeFirstResponder(field))
   try key("p")
   #expect(!session.rollVisible)
-  let view = WaveView(frame: window.frame, device: nil)
-  view.configure(session, overview: false)
-  view.roll = true
-  view.update(frame: 0, project: session.p, zoom: 1)
-  #expect(view.accessibilityLabel() == "Piano roll, A0 to C8")
+  try key("z")
+  #expect(session.timeline.previous == nil)
+  #expect(session.timeline.visible.span < session.length)
+  let view = TimelineInputView(session, .roll)
+  #expect(view.accessibilityLabel() == "Piano roll")
   #expect(view.accessibilityCustomActions()?.count == 2)
   #expect(view.accessibilityValue() as? String == "0 notes. ")
 }
@@ -406,4 +406,70 @@ private final class ChartPlayer: Transport {
   #expect(s.playing && player.sent.last == 1)
   s.close()
   #expect(!s.playing && player.sent.last == 0)
+}
+
+@Test func chartBarsMergeHeldChordsIntoLines() async throws {
+  #expect(splitChord("Bbm7").root == "Bb" && splitChord("Bbm7").rest == "m7")
+  #expect(splitChord("IVmaj7").root == "IV" && splitChord("IVmaj7").rest == "maj7")
+  #expect(splitChord("b7").root == "b7" && splitChord("C/E").rest == "/E")
+
+  let span = { (start: SourceFrame, end: SourceFrame, ticks: Int) in
+    ChartBar.Span(start: start, end: end, duration: ticks, label: "C")
+  }
+  let bar = ChartBar(number: 1, spans: [span(0, 100, 3), span(100, 500, 1)])
+  #expect(bar.progress(at: 50) == 0.375 && bar.progress(at: 300) == 0.875)
+  let bars = (0...9).map {
+    ChartBar(number: $0, spans: [span(SourceFrame($0) * 10, SourceFrame($0) * 10 + 10, 1)])
+  }
+  #expect(ChartLine.lines(bars, perLine: 4).map { $0.bars.map(\.number) }
+    == [[0], [1, 2, 3, 4], [5, 6, 7, 8], [9]])
+}
+
+@Test func repeatMarkRequiresMatchingRhythmAndHarmony() {
+  let first = ChartBar(number: 1, spans: [
+    ChartBar.Span(start: 0, end: 100, duration: 2, label: "Db"),
+    ChartBar.Span(start: 100, end: 200, duration: 2, label: "Ab"),
+  ])
+  var second = ChartBar(number: 2, spans: [
+    ChartBar.Span(start: 200, end: 305, duration: 2, label: "Db"),
+    ChartBar.Span(start: 305, end: 390, duration: 2, label: "Ab"),
+  ])
+  #expect(second.matches(first))
+  second.spans[0].duration = 1
+  second.spans[1].duration = 3
+  #expect(!second.matches(first))
+  second.spans = first.spans
+  second.spans[1] = ChartBar.Span(start: 100, end: 200, duration: 2, label: "Ab7")
+  #expect(!second.matches(first))
+  let gap = ChartBar(number: 3, spans: [
+    ChartBar.Span(start: 390, end: 590, duration: 4, label: nil)
+  ])
+  #expect(!gap.matches(gap))
+}
+
+@Test func chordCueFollowsPlaybackOrder() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  p.chordDisplayMode = .concert
+  let pickup = ChordCue(p, at: 11999)
+  #expect(pickup.now == "N.C." && pickup.next == "Ebm7/Bb")
+  #expect(ChordCue(p, at: 12000).now == "Ebm7/Bb")
+  #expect(ChordCue(p, at: 48000).next == "Ebm")
+  #expect(ChordCue(p, at: 108000).next == nil)
+  p.loop = true
+  p.a = 20000
+  p.b = 108000
+  let wrapped = ChordCue(p, at: 107999)
+  #expect(wrapped.now == "Bb7" && wrapped.next == "Ebm7/Bb")
+  p.b = 48000
+  #expect(ChordCue(p, at: 24000).next == nil)
+  p.loop = false
+  p.chordDisplayMode = .roman
+  #expect(ChordCue(p, at: 48000).now == p.chordLabel(p.chords[2]))
+  p.chords[2].endFrame = 98000
+  let gap = ChordCue(p, at: 98000)
+  #expect(gap.now == nil && gap.next == p.chordLabel(p.chords[3]))
+  p.chords.removeAll()
+  #expect(ChordCue(p, at: 0).next == nil)
 }

@@ -104,12 +104,13 @@ struct ChordViterbiDSP: ChordRecognizer {
     var scores = [Double](repeating: 0, count: none + 1)
     var back = [UInt8]()
     back.reserveCapacity(beats.count * scores.count)
-    // A uniform change cost makes the best incoming path either the previous
+    // One change cost per beat makes the best incoming path either the previous
     // state itself or the global winner. This keeps Viterbi linear in states.
+    // Chords mostly change at barlines, so changing there is cheaper.
     var best = none
     for beat in beats {
       try Task.checkCancellation()
-      let change = scores[best] - 0.065
+      let change = scores[best] - (beat.downbeat ? 0.08 : 0.16)
       let winner = best
       var high = -Double.infinity
       for i in scores.indices {
@@ -117,11 +118,16 @@ struct ChordViterbiDSP: ChordRecognizer {
         back.append(UInt8(stay ? i : winner))
         let emission: Double
         if i == none {
-          emission = 0.76
+          // Flat noise scores about 0.55; a dense full mix about 0.8.
+          emission = 0.62
         } else {
           let t = Self.templates[i]
           let cosine = t.notes.reduce(0.0) { $0 + beat.chroma[$1] } * t.scale
-          emission = cosine + 0.09 * beat.bass[t.root]
+          // Spread-out chroma flatters four-note and unusual shapes.
+          let rare = ["dim", "m7b5", "sus4", "sus2", "aug", "dim7"].contains(t.quality)
+          emission =
+            cosine + 0.12 * beat.bass[t.root] - (t.notes.count == 4 ? 0.03 : 0)
+            - (rare ? 0.04 : 0)
         }
         scores[i] = (stay ? scores[i] : change) + emission
         if scores[i] > high {

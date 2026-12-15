@@ -2,9 +2,15 @@ import ShedCore
 import SwiftUI
 
 @MainActor let diagnostics = Diagnostics()
+@MainActor @Observable final class CurrentRecording {
+  weak var session: Session?
+}
+
 @MainActor final class Preferences {
+  let current = CurrentRecording()
   private lazy var window: NSWindow = {
-    let panel = NSWindow(contentViewController: NSHostingController(rootView: PrivacySettings()))
+    let panel = NSWindow(
+      contentViewController: NSHostingController(rootView: SettingsView(current: current)))
     panel.title = "Shedcraft Settings"
     panel.isReleasedWhenClosed = false
     panel.center()
@@ -24,14 +30,37 @@ import SwiftUI
   }
 }
 
-struct PrivacySettings: View {
+struct SettingsView: View {
+  let current: CurrentRecording
   @AppStorage("stretchEngine") private var engine = StretchEngine.signalsmith
   @State private var enabled = diagnostics.enabled
   @State private var id = diagnostics.installation
   @State private var showPending = false
+  private func midi(_ s: Session) -> some View {
+    HStack {
+      Menu("MIDI learn…") {
+        ForEach(Action.allCases, id: \.self) { action in
+          Button(action.rawValue) { s.learning = action }
+        }
+      }.fixedSize().tip("MIDI learn", "Choose an action, then press a MIDI note or pedal.")
+      if let action = s.learning {
+        Text("Play a note or CC for \(action.rawValue).").fixedSize(
+          horizontal: false, vertical: true)
+        Button("Cancel") { s.learning = nil }
+      }
+    }.onDisappear { s.learning = nil }
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       EnginePicker(label: "Engine for new recordings", selection: $engine)
+      if let s = current.session {
+        EnginePicker(label: "Engine for this recording", selection: s.binding(\.engine))
+          .disabled(s.suspended)
+        midi(s)
+      } else {
+        Text("Open a recording to learn MIDI controls.").foregroundStyle(.secondary)
+      }
       Divider()
       Text("Development diagnostics").font(.title2.bold())
       Toggle("Allow development telemetry", isOn: $enabled)

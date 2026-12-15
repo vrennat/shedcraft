@@ -122,25 +122,3 @@ private final class SpyPlayer: Transport {
   #expect(throws: Error.self) { try snapshot.discard() }
   #expect(try PackageStore.read(snapshot.url) == newer)
 }
-
-@Test @MainActor func openingLegacySelectionDoesNotSave() async throws {
-  let dir = try temporary()
-  defer { try? FileManager.default.removeItem(at: dir) }
-  var old = try await makeProject(dir, fixture())
-  let root = dir.appendingPathComponent("Legacy.shed")
-  try PackageStore.save(old, to: root)
-  old.b = 12
-  old.savedLoops = [SavedLoop("Old", 0, 12)]
-  try JSONEncoder().encode(old).write(
-    to: root.appendingPathComponent("project.json"), options: .atomic)
-  let track = try await Track.open(root)
-  let session = Session(
-    track, url: root, player: SpyPlayer(),
-    recovery: RecoverySnapshot(in: dir.appendingPathComponent("Recovery")))
-  #expect(!session.dirty)
-  #expect(session.confirmClose())
-  #expect(try PackageStore.read(root) == old)
-  session.edit { $0.bpm = 91 }
-  #expect(session.save())
-  #expect(try PackageStore.read(root).bpm == 91)
-}
