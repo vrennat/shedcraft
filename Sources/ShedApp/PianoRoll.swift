@@ -9,7 +9,10 @@ extension Session {
     guard let loop = timelineLoop else { return 0..<length }
     return loop.lowerBound..<loop.upperBound
   }
-  var currentNotes: [PitchNote] { rollCache.entries[rollInput]?.notes ?? [] }
+  /// Notes of every part on show, for export.
+  var currentNotes: [PitchNote] {
+    rollLayers.flatMap { rollCache.entries[$0]?.notes ?? [] }.sorted { $0.start < $1.start }
+  }
   var canExportNotes: Bool {
     let range = rollRange
     return currentNotes.contains { $0.end > range.lowerBound && $0.start < range.upperBound }
@@ -36,25 +39,20 @@ struct PianoRoll: View {
   let s: Session
 
   var body: some View {
-    RollGrid(s: s).onChange(of: s.rollInput) { s.rollKeys = nil }
+    RollGrid(s: s).onChange(of: s.rollLayers) { s.rollKeys = nil }
   }
 }
 
 /// The piano roll's controls, on the right of the view bar.
 struct RollOptions: View {
-  @Bindable var s: Session
+  let s: Session
 
   var body: some View {
     HStack(spacing: 10) {
-      Picker("Source", selection: $s.rollStem) {
-        Text("Original").tag(Optional<StemKind>.none)
-        ForEach(s.rollSources.compactMap(\.kind), id: \.self) { kind in
-          Text(kind.rawValue.capitalized).tag(Optional(kind))
-        }
-      }.frame(width: 150)
+      HStack(spacing: 4) {
+        ForEach(s.rollSources, id: \.self) { PartChip(s: s, kind: $0.kind) }
+      }
       if s.importProgress == nil { detection }
-      Toggle("Spectrum", isOn: $s.rollSpectrum).toggleStyle(.checkbox)
-        .tip("Spectrum", "Show faint pitch energy behind the notes.")
       Button("Fit keys") { s.rollKeys = nil }
         .tip(
           "Fit keys",
@@ -64,28 +62,54 @@ struct RollOptions: View {
         Button("Beat-quantized") { s.exportNotes(snapped: true) }
       }.disabled(!s.canExportNotes).fixedSize()
         .tip(
-          "Export MIDI", "Export notes at source pitch in the active loop or the whole recording.")
+          "Export MIDI",
+          "Export the notes of the parts shown, at source pitch, in the active loop or the whole recording."
+        )
     }
     .font(.callout)
   }
 
   @ViewBuilder private var detection: some View {
-    let data = s.rollCache.entries[s.rollInput]
-    if let failure = data?.noteError ?? (s.rollSpectrum ? data?.spectrumError : nil) {
-      Button("Retry") { s.rollCache.retry(s.rollInput) }.tip("Roll analysis failed", failure)
-    } else if let notes = data?.notes {
-      Text(notes.isEmpty ? "No notes detected" : "\(notes.count) notes")
-        .foregroundStyle(Color.ink).monospacedDigit()
+    let data = s.rollLayers.map { s.rollCache.entries[$0] }
+    if let failure = data.lazy.compactMap({ $0?.noteError }).first {
+      Button("Retry") { s.rollLayers.forEach { s.rollCache.retry($0) } }
+        .tip("Roll analysis failed", failure)
     } else if s.rollCache.missingModel {
       Button("Download Basic Pitch…") { s.runModel(.pitch) }.disabled(s.job != nil)
         .tip("Detect notes", "Download once for local note detection.")
+    } else if data.allSatisfy({ $0?.notes != nil }) {
+      let count = data.reduce(0) { $0 + ($1?.notes?.count ?? 0) }
+      Text(count == 0 ? "No notes detected" : "\(count) notes")
+        .foregroundStyle(Color.ink).monospacedDigit()
     } else {
       Text("Detecting notes…").foregroundStyle(Color.ink)
-    }
-    if data?.notes == nil && data?.noteError == nil && !s.rollCache.missingModel
-      || s.rollSpectrum && data?.spectrum == nil && data?.spectrumError == nil
-    {
       ProgressView().controlSize(.mini).accessibilityLabel("Preparing piano roll")
     }
+  }
+}
+
+/// One part of the recording, shown on the roll or not. Its color is the color of its notes.
+private struct PartChip: View {
+  let s: Session
+  let kind: StemKind?
+
+  var body: some View {
+    let on = s.rollShown.contains(kind)
+    let tint = kind?.color ?? Color.ink
+    Button { s.toggleRollPart(kind) } label: {
+      HStack(spacing: 4) {
+        Circle().fill(tint.opacity(on ? 1 : 0.35)).frame(width: 7, height: 7)
+        Text(kind?.rawValue.capitalized ?? "Original")
+      }
+      .padding(.horizontal, 8).padding(.vertical, 3)
+      .background(Capsule().fill(tint.opacity(on ? 0.22 : 0)))
+      .overlay(Capsule().stroke(tint.opacity(on ? 0.6 : 0.25), lineWidth: 1))
+      .foregroundStyle(on ? Color.primary : Color.secondary)
+    }
+    .buttonStyle(.plain)
+    .accessibilityValue(on ? "Shown" : "Hidden")
+    .tip(
+      kind?.rawValue.capitalized ?? "Original",
+      on ? "Hide this part's notes." : "Show this part's notes.")
   }
 }

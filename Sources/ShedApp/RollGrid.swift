@@ -47,23 +47,32 @@ final class KeyFit {
   }
 }
 
+/// The notes of one part, drawn in that part's color. A nil kind is the original recording.
+struct RollLayer {
+  let kind: StemKind?
+  let notes: [PitchNote]
+}
+
 struct RollGrid: View {
   let s: Session
   @State private var fit = KeyFit()
 
   var body: some View {
     let page = s.timeline.visible
-    let near = s.currentNotes.filter {
-      $0.start < page.end + page.span && $0.end > page.start - page.span
+    let sources = s.rollLayers
+    let layers = sources.map { input in
+      let all = s.rollCache.entries[input]?.notes ?? []
+      return RollLayer(
+        kind: input.kind,
+        notes: all.filter { $0.start < page.end + page.span && $0.end > page.start - page.span })
     }
-    let notes = near.filter { $0.start < page.end && $0.end > page.start }
-    let keys = s.rollKeys ?? fit.range(for: near, bass: s.rollInput.kind == .bass)
+    let near = layers.flatMap(\.notes)
+    let keys = s.rollKeys ?? fit.range(for: near, bass: sources.allSatisfy { $0.kind == .bass })
     HStack(spacing: 0) {
       Keyboard(keys: keys, manual: Bindable(s).rollKeys).frame(width: PianoRoll.gutter)
       ZStack {
-        if s.rollSpectrum { RollSpectrum(s: s, keys: keys, page: page) }
         NoteBlocks(
-          page: page, keys: keys, notes: notes, grid: s.timing, loop: s.loopBounds,
+          page: page, keys: keys, layers: layers, grid: s.timing, loop: s.loopBounds,
           markers: s.timelineMarkers)
         RollCursor(s: s, page: page)
         TimelineInput(s: s, lane: .roll)
@@ -176,7 +185,7 @@ private struct NoteBlocks: View {
   @Environment(\.colorScheme) private var scheme
   let page: TimeWindow
   let keys: KeyRange
-  let notes: [PitchNote]
+  let layers: [RollLayer]
   let grid: BeatGrid
   let loop: ClosedRange<Int64>?
   let markers: [Marker]
@@ -209,19 +218,24 @@ private struct NoteBlocks: View {
         line(beat.sourceFrame, .ink.opacity(beat.isDownbeat ? 0.5 : 0.19), 1)
       }
       for marker in markers { line(marker.sourceFrame, .pink.opacity(0.8), 1.5) }
-      for note in notes where note.key >= keys.low && note.key <= keys.high {
-        let a = x(note.start)
-        let b = x(note.end)
-        let y = CGFloat(keys.high - note.key) * h
-        let gap = min(1.5, h * 0.1)
-        let rect = CGRect(x: a, y: y + gap, width: max(1, b - a - 1), height: h - 2 * gap)
-        let path = Path(roundedRect: rect, cornerRadius: min(4, h * 0.25, rect.width / 3))
-        let fill = scheme == .dark ? Color.cycle : Color.loopInk
-        context.fill(path, with: .color(fill))
-        if h >= 14 && rect.width > (accidental(note.key) ? 28 : 21) {
-          let label = Text(pitchName(note.key)).font(.system(size: 10, weight: .bold))
-            .foregroundColor(scheme == .dark ? .black : .white)
-          context.draw(label, at: CGPoint(x: a + 4, y: rect.midY), anchor: .leading)
+      for layer in layers {
+        let fill = layer.kind?.color ?? Color.ink.opacity(0.85)
+        for note in layer.notes
+        where note.key >= keys.low && note.key <= keys.high && note.start < page.end
+          && note.end > page.start
+        {
+          let a = x(note.start)
+          let b = x(note.end)
+          let y = CGFloat(keys.high - note.key) * h
+          let gap = min(1.5, h * 0.1)
+          let rect = CGRect(x: a, y: y + gap, width: max(1, b - a - 1), height: h - 2 * gap)
+          let path = Path(roundedRect: rect, cornerRadius: min(4, h * 0.25, rect.width / 3))
+          context.fill(path, with: .color(fill))
+          if h >= 14 && rect.width > (accidental(note.key) ? 28 : 21) {
+            let label = Text(pitchName(note.key)).font(.system(size: 10, weight: .bold))
+              .foregroundColor(scheme == .dark ? .black : .white)
+            context.draw(label, at: CGPoint(x: a + 4, y: rect.midY), anchor: .leading)
+          }
         }
       }
       if let loop {
@@ -230,25 +244,5 @@ private struct NoteBlocks: View {
         line(loop.upperBound, gold, 2)
       }
     }
-  }
-}
-
-/// Build the optional energy layer once per source. Panning and pitch changes only crop it.
-private struct RollSpectrum: View {
-  let s: Session
-  let keys: KeyRange
-  let page: TimeWindow
-
-  var body: some View {
-    let spectrum = s.rollCache.entries[s.rollInput]?.spectrum
-    Canvas { context, size in
-      guard let spectrum else { return }
-      let h = size.height / CGFloat(keys.count)
-      let w = page.x(page.start + spectrum.hop, size.width)
-      let rect = CGRect(
-        x: page.x(0, size.width) - w / 2, y: CGFloat(keys.high - 108) * h,
-        width: w * CGFloat(spectrum.image.width), height: 88 * h)
-      context.draw(Image(decorative: spectrum.image, scale: 1), in: rect)
-    }.opacity(0.25)
   }
 }

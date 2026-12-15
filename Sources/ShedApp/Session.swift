@@ -204,11 +204,11 @@ extension Player: Transport {
   var chartVisible = false { didSet { if chartVisible { rollVisible = false } } }
   var rollVisible = false { didSet { if rollVisible { chartVisible = false } } }
   let rollCache = RollCache()
-  var rollSpectrum = false
   /// The pitch range chosen by hand. Nil fits the visible notes.
   var rollKeys: KeyRange?
   var rollSources = [RollInput]()
-  var rollStem: StemKind? { didSet { rollCache.prioritize(rollInput) } }
+  /// Which parts the piano roll shows: nil is the original recording.
+  var rollShown: Set<StemKind?> = [nil] { didSet { rollCache.want(rollLayers) } }
   @ObservationIgnored var pitchCheck: Task<Void, Never>?
   var editingChord: ChordDraft?
   var loopName = ""
