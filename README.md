@@ -30,14 +30,18 @@ Each row shows the song's waveform with the loop you were practicing, its key,
 tempo and length, and where you left off. Click a row to open the song as you
 left it, or its play button to open it and start playing. Reopening a known
 recording restores everything without analyzing it again. If its import was cut
-short, the import runs again. A song whose file has moved out of reach is
+short, the rest of it runs again; a tempo or bar one you set by hand is kept. A song whose file has moved out of reach is
 listed as not found. Remove a row with its × button or the context menu; this
 forgets the library's copy of the song's state and never touches your files.
 
 The library lives in `~/Library/Application Support/Shedcraft/Library`. Debug
 and `swift run` builds use `Library (development)` next to it, tests use a
 temporary folder, and `SHED_LIBRARY=/absolute/path` picks another location.
-Entries from an older format, or ones that cannot be read, are skipped.
+Entries from an older format, or ones that cannot be read, are skipped; a
+song's stored state that cannot be read is moved to `Set aside` there, not
+deleted. If the library cannot be written, for example on a full disk, the song
+counts as unsaved until a later write succeeds: Shedcraft says so, keeps a
+recovery copy, and asks to save it as a project before closing or quitting.
 
 ## Practice
 

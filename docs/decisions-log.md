@@ -173,8 +173,14 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
   its SHA-256 wherever it now lives. Saved projects keep their state in the
   project and only get a summary. Saving a recording as a project moves its row
   to the project and drops the library's copy.
-- Claude chose to rerun the import when a remembered recording never got its
-  chart (the import was cut short), and to keep recovery copies for projects
-  only, since the library already holds unsaved recordings a second after each
-  change. The library has no size limit; stems make each analyzed song a few
+- Claude chose to finish the import when a remembered recording never got its
+  chart (the import was cut short). Beats are detected again only while the
+  timing is the default or equals the deterministic tempo estimate; otherwise the
+  timing counts as set by hand and is kept (a hand-set 120 BPM with bar one at
+  the start is indistinguishable from the default). Recovery copies are kept for
+  projects, and for a recording only while a library write is failing.
+- After review: closing, quitting or switching songs first writes the song to
+  the library and waits, so a reopen never reads older state and a failed final
+  write turns into the usual save prompt. Unreadable stored state is moved to
+  `Library/Set aside` instead of deleted. The library has no size limit; stems make each analyzed song a few
   hundred megabytes until its row is removed.

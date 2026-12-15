@@ -155,7 +155,26 @@ extension Session {
     return (manager.model, try await archive(manager))
   }
 
-  func autoAnalyze(after tempo: Task<Void, Never>) {
+  /// Finishes a remembered import that was cut short. Beats are detected again
+  /// only while the timing is still the default or the estimate, never over a
+  /// tempo or bar one set by hand.
+  @discardableResult func resumeImport() -> Task<Void, Never> {
+    let pcm = track.pcm
+    let start = p
+    return Task { [weak self] in
+      let found = await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value
+      guard let self, !suspended else { return }
+      let estimated = found.map { $0.bpm == start.bpm && $0.barOne == start.grid } ?? false
+      let fresh = start.bpm == Project.defaultBPM && start.grid == 0
+      if start.beatGrid == nil && p == start && (fresh || estimated) {
+        autoAnalyze(after: estimateTempo())
+      } else {
+        autoAnalyze(after: Task {}, keepTiming: true)
+      }
+    }
+  }
+
+  func autoAnalyze(after tempo: Task<Void, Never>, keepTiming: Bool = false) {
     guard job == nil, !suspended else { return }
     importProgress = ImportProgress()
     // The chart takes its place at once, so nothing moves when the chords arrive.
@@ -167,7 +186,7 @@ extension Session {
       let before = session.p
       let pitch = try await session.importModel(.pitch, index: 0)
       if let pitch { session.rollCache.use(pitch.model, pitch.archive) }
-      let beats = try await session.importModel(.beats, index: 1)
+      let beats = keepTiming ? nil : try await session.importModel(.beats, index: 1)
       let demucs = try await session.importModel(.demucs, index: 2)
 
       if let beats {

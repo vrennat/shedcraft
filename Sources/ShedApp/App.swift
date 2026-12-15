@@ -113,11 +113,14 @@ import UniformTypeIdentifiers
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     youtube.cancel()
     let session = document.session
-    guard session?.confirmClose() ?? true else { return .terminateCancel }
-    let pending = session?.job
-    session?.close()
-    // Lets the last library writes finish.
     Task {
+      // Quit waits for the library, and stays if it failed and saving was cancelled.
+      guard await session?.settle() ?? true else {
+        sender.reply(toApplicationShouldTerminate: false)
+        return
+      }
+      let pending = session?.job
+      session?.close()
       await pending?.value
       await document.shelf.settled()
       sender.reply(toApplicationShouldTerminate: true)
@@ -241,24 +244,26 @@ final class PracticeWindow: NSWindow {
     set {}
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    guard !loading, session?.confirmClose() ?? true else { return false }
-    let pending = session?.job
-    session?.close()
-    if let pending {
-      loading = true
-      Task {
-        await pending.value
-        session = nil
-        window.close()
+    guard !loading else { return false }
+    guard let current = session else { return true }
+    loading = true
+    Task {
+      guard await current.settle() else {
+        loading = false
+        return
       }
-      return false
+      let pending = current.job
+      current.close()
+      await pending?.value
+      session = nil
+      // The app can outlive this window, so drop the views that retain the session.
+      window.contentViewController = nil
+      window.title = "Shedcraft"
+      welcome()
+      loading = false
+      window.close()
     }
-    session = nil
-    // The app can outlive this window, so drop the views that retain the session.
-    window.contentViewController = nil
-    window.title = "Shedcraft"
-    welcome()
-    return true
+    return false
   }
   func choose() {
     let panel = NSOpenPanel()
@@ -296,9 +301,21 @@ final class PracticeWindow: NSWindow {
     _ url: URL, recovery: RecoverySnapshot = RecoverySnapshot(),
     then opened: @escaping (Session) -> Void = { _ in }
   ) {
+    guard !loading else { return }
+    guard let current = session else { return open(url, recovery: recovery, then: opened) }
+    loading = true
+    Task {
+      // The library has the current song before anything reads it.
+      let ready = await current.settle()
+      loading = false
+      if ready { open(url, recovery: recovery, then: opened) }
+    }
+  }
+  private func open(
+    _ url: URL, recovery: RecoverySnapshot, then opened: @escaping (Session) -> Void
+  ) {
     // A recovered copy is temporary, so it is not worth remembering.
     let shelf = recovery.state == nil ? shelf : nil
-    guard !loading, session?.confirmClose() ?? true else { return }
     window.makeKeyAndOrderFront(nil)
     loading = true
     session?.job?.cancel()
@@ -320,6 +337,7 @@ final class PracticeWindow: NSWindow {
         if recoveryDeferred { offerRecovery() }
       }
       await session?.job?.value
+      await self.shelf.settled()
       do {
         let track: Track
         do {
@@ -346,10 +364,10 @@ final class PracticeWindow: NSWindow {
         window.title = track.project.primarySource.name + " — Shedcraft"
         // A recovered copy is temporary, so it is not worth returning to.
         if recovery.state == nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
-        // A remembered recording whose import was cut short runs it again.
-        let unfinished = shelf != nil && editor.location == nil && track.project.chartOrigin == nil
-        if recovery.state == nil && (track.diskState == nil || unfinished) {
+        if recovery.state == nil && track.diskState == nil {
           editor.autoAnalyze(after: editor.estimateTempo())
+        } else if shelf != nil && editor.location == nil && track.project.chartOrigin == nil {
+          editor.resumeImport()
         }
         opened(editor)
       } catch {

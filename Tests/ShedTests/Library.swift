@@ -156,6 +156,13 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   }
   await shelf.reload()
   #expect(shelf.entries.count == 1 && shelf.entries.first?.summary.leftOff == "Bar 1")
+  // The unreadable state is kept, not deleted.
+  let aside = try FileManager.default.contentsOfDirectory(
+    at: library.setAsideFolder, includingPropertiesForKeys: nil)
+  #expect(aside.count == 1)
+  #expect(aside.allSatisfy {
+    FileManager.default.fileExists(atPath: $0.appending(path: "project.json").path)
+  })
   #expect(try await Track.open(file, library: library).project.a == 12000)
 }
 
@@ -212,4 +219,124 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   p.sections = [SongSection(startFrame: p.a, endFrame: p.b, label: "Chorus")]
   p.speedRatio = 1
   #expect(text() == "Chorus")
+}
+
+@Test func entriesWithNumbersOutOfRangeAreSkipped() throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let library = Library(folder: dir.appending(path: "Library"))
+  let entries = library.folder.appending(path: "Entries")
+  try FileManager.default.createDirectory(at: entries, withIntermediateDirectories: true)
+  let file = dir.appending(path: "Song.wav")
+  try Data().write(to: file)
+  func entry(_ i: Int, _ change: (inout LibrarySummary) -> Void) throws {
+    var summary = LibrarySummary(
+      title: "Song \(i)", origin: .file, opened: Date(), waveform: [1, 2], loop: 0.1...0.2,
+      musicalKey: nil, bpm: 90, seconds: 60, leftOff: "")
+    summary.key = String(format: "%064x", i)
+    summary.bookmark = try file.bookmarkData(options: .withoutImplicitSecurityScope)
+    change(&summary)
+    try library.write(summary)
+  }
+  try entry(1) { _ in }
+  try entry(2) { $0.seconds = 1e300 }
+  try entry(3) { $0.bpm = 1e300 }
+  try entry(4) { $0.seconds = -5 }
+  try entry(5) { $0.loop = -3...7 }
+  try entry(6) { $0.opened = Date(timeIntervalSinceReferenceDate: 1e300) }
+  #expect(library.entries().map(\.summary.title) == ["Song 1"])
+}
+
+@Test @MainActor func aFailedLibraryWriteCountsAsUnsavedUntilOneSucceeds() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  // A file where the library's folder should be, as on a full or read-only disk.
+  let blocked = dir.appending(path: "Library")
+  try Data().write(to: blocked)
+  let shelf = Shelf(Library(folder: blocked))
+  let file = dir.appending(path: "Song.wav")
+  try fixture(2).write(file)
+  let recovery = dir.appending(path: "Recovery")
+  let session = Session(
+    try await Track.open(file, library: shelf.library), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: recovery), shelf: shelf)
+  session.select(12000, 36000)
+  await session.rememberNow()
+  #expect(session.libraryFailure != nil && session.dirty)
+  #expect(session.message.contains("Save it as a project"))
+  let copies = try FileManager.default.contentsOfDirectory(at: recovery, includingPropertiesForKeys: nil)
+  #expect(copies.count == 1)
+
+  try FileManager.default.removeItem(at: blocked)
+  session.edit { $0.speedRatio = 0.8 }
+  await session.rememberNow()
+  #expect(session.libraryFailure == nil && !session.dirty)
+  #expect(copies.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+  #expect(try await Track.open(file, library: shelf.library).project.speedRatio == 0.8)
+  session.close()
+}
+
+@Test @MainActor func reopeningReadsTheLatestStateOnceSettled() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let shelf = Shelf(Library(folder: dir.appending(path: "Library")))
+  let file = dir.appending(path: "Song.wav")
+  try fixture(2).write(file)
+  let session = Session(
+    try await Track.open(file, library: shelf.library), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: shelf)
+  await session.rememberNow()
+  session.edit { $0.speedRatio = 0.7 }
+  await session.rememberNow()
+  #expect(try await Track.open(file, library: shelf.library).project.speedRatio == 0.7)
+  // Closing afterwards writes nothing older over it.
+  session.close()
+  await shelf.settled()
+  #expect(try await Track.open(file, library: shelf.library).project.speedRatio == 0.7)
+}
+
+private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
+  let rate = 44100.0
+  var samples = [Float](repeating: 0, count: Int(rate * seconds))
+  var beat = 0
+  var time = 0.5
+  while time < seconds - 1 {
+    let first = Int(time * rate)
+    let gain: Float = beat % 4 == 0 ? 0.9 : 0.4
+    for k in 0..<2000 {
+      samples[first + k] = gain * exp(-Float(k) / 300) * sin(Float(k) * 2 * .pi * 90 / Float(rate))
+    }
+    beat += 1
+    time = 0.5 + Double(beat) * 60 / bpm
+  }
+  return PCM(rate: rate, left: samples, right: samples)
+}
+
+@Test @MainActor func finishingACutShortImportKeepsATempoSetByHand() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let shelf = Shelf(Library(folder: dir.appending(path: "Library")))
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  func reopen() async throws -> Session {
+    Session(
+      try await Track.open(file, library: shelf.library), url: file, player: QuietPlayer(),
+      recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: shelf)
+  }
+  // Untouched timing gets the estimate, as a new import would.
+  let first = try await reopen()
+  await first.resumeImport().value
+  await first.job?.value
+  #expect(abs(first.p.bpm - 97) < 0.5)
+  first.edit { $0.chartOrigin = nil }
+  first.setTempo(130, barOne: 4410)
+  first.close()
+  await shelf.settled()
+
+  let again = try await reopen()
+  #expect(again.p.chartOrigin == nil && again.p.bpm == 130)
+  await again.resumeImport().value
+  await again.job?.value
+  #expect(again.p.bpm == 130 && again.p.grid == 4410)
+  again.close()
 }

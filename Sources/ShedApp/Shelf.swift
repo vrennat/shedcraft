@@ -14,16 +14,22 @@ import ShedCore
 
   init(_ library: Library) { self.library = library }
 
-  func enqueue(_ work: @escaping @Sendable (Library) throws -> Void) {
+  /// `done` hears of each failure, or nil once the work succeeds.
+  func enqueue(
+    _ work: @escaping @Sendable (Library) throws -> Void,
+    done: @escaping @MainActor (String?) -> Void = { _ in }
+  ) {
     let previous = queue
     let library = library
     queue = Task.detached(priority: .utility) {
       await previous?.value
+      var failure: String?
       do { try work(library) } catch {
-        // The song still plays; it is remembered at the next change or close.
+        failure = error.localizedDescription
         Logger(subsystem: "org.shedcraft.macos", category: "library")
           .error("Library write failed: \(error.localizedDescription, privacy: .public)")
       }
+      await MainActor.run { [failure] in done(failure) }
     }
   }
 
@@ -57,6 +63,11 @@ import ShedCore
   private var project: URL?
   private var pending: (state: Project, timing: BeatGrid, assets: [UUID: StemAsset])?
   private var scheduled: Task<Void, Never>?
+  /// What the library last accepted, so an unchanged song is not written again.
+  private var written: (state: Project, project: URL?)?
+  /// Why the last write failed, or nil when the library holds the latest state.
+  private(set) var failure: String?
+  var reported: (String?) -> Void = { _ in }
 
   init(shelf: Shelf, track: Track, project: URL?) {
     self.shelf = shelf
@@ -77,6 +88,12 @@ import ShedCore
       flush()
       return
     }
+    if failure == nil, let written, written.state == state, written.project == project {
+      pending = nil
+      scheduled?.cancel()
+      scheduled = nil
+      return
+    }
     pending = (state, timing, assets)
     guard scheduled == nil else { return }
     scheduled = Task { [weak self] in
@@ -92,13 +109,27 @@ import ShedCore
     pending = nil
     let summary = Self.summary(
       state, timing: timing, waveform: waveform, opened: opened, project: project)
+    let done: @MainActor (String?) -> Void = { [weak self, project] error in
+      self?.record(error, written: (state, project))
+    }
     if let project {
       let id = state.id
-      shelf.enqueue { try $0.remember(project: project, id: id, summary: summary) }
+      shelf.enqueue({ try $0.remember(project: project, id: id, summary: summary) }, done: done)
     } else {
       let track = track
-      shelf.enqueue { try $0.remember(state, track: track, assets: assets, summary: summary) }
+      shelf.enqueue(
+        { try $0.remember(state, track: track, assets: assets, summary: summary) }, done: done)
     }
+  }
+
+  /// Returns once every write queued so far has finished.
+  func settled() async { await shelf.settled() }
+
+  private func record(_ error: String?, written attempt: (state: Project, project: URL?)) {
+    if error == nil { written = attempt }
+    guard failure != error else { return }
+    failure = error
+    reported(error)
   }
 
   nonisolated static func summary(

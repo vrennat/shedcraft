@@ -78,6 +78,8 @@ extension Player: Transport {
   @ObservationIgnored private var snapshot: RecoverySnapshot
   /// Keeps an unsaved recording's state in the library, so closing it never asks to save.
   @ObservationIgnored private let memory: Memory?
+  /// Why the library could not keep this song's latest state, if it could not.
+  private(set) var libraryFailure: String?
   private var recovered = false
   let undo = UndoManager()
   var assets: [UUID: StemAsset]
@@ -192,7 +194,10 @@ extension Player: Transport {
   var length: Int64 { track.project.primarySource.frameCount }
   private(set) var timing: BeatGrid { didSet { refreshReadout() } }
   private func refreshReadout() { readout.update(p, timing: timing, frame: frame) }
-  var dirty: Bool { recovered || (p != saved && (memory == nil || location != nil)) }
+  var dirty: Bool {
+    if location == nil && libraryFailure != nil { return true }
+    return recovered || (p != saved && (memory == nil || location != nil))
+  }
 
   init(
     _ track: Track, url: URL, player: any Transport, recovery: RecoverySnapshot = RecoverySnapshot(),
@@ -228,6 +233,7 @@ extension Player: Transport {
     let file = recovery.state == nil && url.pathExtension.lowercased() == "shed" ? url : nil
     location = file
     memory = shelf.map { Memory(shelf: $0, track: track, project: file) }
+    memory?.reported = { [weak self] in self?.libraryFailed($0) }
     if dirty && p != snapshot.state { checkpoint() }
     remember()
     send(frame: frame)
@@ -302,6 +308,29 @@ extension Player: Transport {
     undo.removeAllActions()
     // Called only after a confirmed close or successful document switch.
     clearSnapshot()
+  }
+  /// Until the library holds the song again, it counts as unsaved: closing asks
+  /// first, and edits make a recovery copy.
+  private func libraryFailed(_ error: String?) {
+    guard !suspended else { return }
+    libraryFailure = error
+    if let error, location == nil {
+      message = "Shedcraft could not keep this song in its library. Save it as a project. \(error)"
+    }
+    checkpointDue = true
+    flushCheckpoint()
+  }
+  /// Writes the song to the library and waits. Asks to save if that failed.
+  /// False means stay open.
+  func settle() async -> Bool {
+    await rememberNow()
+    return confirmClose()
+  }
+  func rememberNow() async {
+    guard let memory else { return }
+    remember()
+    memory.flush()
+    await memory.settled()
   }
   /// A saved project is listed as it is on disk.
   private func remember() {
@@ -435,7 +464,11 @@ extension Player: Transport {
     let alert = NSAlert()
     alert.messageText = "Save this practice project?"
     alert.informativeText = "Keep your loops, markers and playback settings in a .shed file."
-    if location != nil {
+    if let libraryFailure, location == nil {
+      alert.informativeText =
+        "Shedcraft could not keep this song in its library (\(libraryFailure)). "
+        + "Save it as a project to keep your loops and settings."
+    } else if location != nil {
       alert.informativeText =
         "The original could not be updated. Keep your edits in a new project or discard them."
     }

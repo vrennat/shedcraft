@@ -96,7 +96,8 @@ public struct Project: Codable, Equatable, Sendable {
   public var schemaVersion = 1
   public var id = UUID()
   public var primarySource: AudioSourceRef
-  public var speedRatio = 1.0, cents = 0.0, bpm = 120.0
+  public static let defaultBPM = 120.0
+  public var speedRatio = 1.0, cents = 0.0, bpm = defaultBPM
   public var semitones = 0, countIn = 0
   public var snap = false, metronome = false, loop = false, trainer = false
   public var anchor: SourceFrame = 0, grid: SourceFrame = 0, a: SourceFrame = 0, b: SourceFrame

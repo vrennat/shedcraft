@@ -41,6 +41,23 @@ public struct LibrarySummary: Codable, Equatable, Sendable {
   }
 }
 
+extension LibrarySummary {
+  /// Everything the opening screen shows is in a range it can draw. Entries come
+  /// from disk, so anything else is skipped rather than trusted.
+  var isValid: Bool {
+    let year = 365.25 * 86400
+    return (0...(24 * 3600)).contains(seconds) && seconds.isFinite
+      && bpm.map { $0.isFinite && (20...400).contains($0) } ?? true
+      && loop.map {
+        $0.lowerBound.isFinite && $0.upperBound.isFinite && $0.lowerBound >= 0
+          && $0.upperBound <= 1
+      } ?? true
+      && opened.timeIntervalSinceReferenceDate.isFinite
+      && (-year...(500 * year)).contains(opened.timeIntervalSinceReferenceDate)
+      && waveform.count <= 4096 && title.count <= 1000 && leftOff.count <= 1000
+  }
+}
+
 public struct LibraryEntry: Sendable, Identifiable {
   public let summary: LibrarySummary
   /// The file to open, or nil when it can no longer be found.
@@ -107,9 +124,10 @@ public struct Library: Sendable {
     var previous: Project?
     if FileManager.default.fileExists(atPath: root.path) {
       previous = try? PackageStore.read(root)
-      // Unreadable, from an older format, or another song's state: the library's own copy.
+      // Unreadable, from an older format, or another session's state. Its stems and
+      // state are kept aside rather than overwritten.
       if previous?.id != state.id {
-        try FileManager.default.removeItem(at: root)
+        try setAside(root)
         previous = nil
       }
     }
@@ -153,7 +171,7 @@ public struct Library: Sendable {
         let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 20,
         let data = try? Data(contentsOf: url),
         let summary = try? JSONDecoder().decode(LibrarySummary.self, from: data),
-        summary.format == LibrarySummary.currentFormat,
+        summary.format == LibrarySummary.currentFormat, summary.isValid,
         summary.key == url.deletingPathExtension().lastPathComponent
       else { return nil }
       return LibraryEntry(summary: summary, location: Self.resolve(summary))
@@ -164,6 +182,19 @@ public struct Library: Sendable {
     guard Self.valid(summary.key) else { throw CocoaError(.fileWriteInvalidFileName) }
     let data = try JSONEncoder().encode(summary)
     try data.write(to: summaries.appending(path: summary.key + ".json"), options: .atomic)
+  }
+
+  var setAsideFolder: URL { folder.appending(path: "Set aside", directoryHint: .isDirectory) }
+
+  private func setAside(_ package: URL) throws {
+    let fm = FileManager.default
+    if !fm.fileExists(atPath: setAsideFolder.path) {
+      try fm.createDirectory(
+        at: setAsideFolder, withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700])
+    }
+    let name = package.deletingPathExtension().lastPathComponent + " " + UUID().uuidString
+    try fm.moveItem(at: package, to: setAsideFolder.appending(path: name + ".shed"))
   }
 
   private func prepare() throws {
