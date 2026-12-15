@@ -178,12 +178,16 @@ private struct SongName: View {
     }
   }
 
+  private static let relativeFormat: RelativeDateTimeFormatter = {
+    let format = RelativeDateTimeFormatter()
+    format.dateTimeStyle = .named
+    return format
+  }()
+
   static func relative(_ date: Date) -> String {
     let now = Date()
     if now.timeIntervalSince(date) < 60 { return "just now" }
-    let format = RelativeDateTimeFormatter()
-    format.dateTimeStyle = .named
-    return format.localizedString(for: date, relativeTo: now)
+    return relativeFormat.localizedString(for: date, relativeTo: now)
   }
 }
 
