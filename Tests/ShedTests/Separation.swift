@@ -197,7 +197,6 @@ extension StemTests {
     try song.write(file)
     let input = try await Track.open(file)
     var p = input.project
-    p.engine = .bungee
     let updates = Mutex<[Double]>([])
     let assets = try fixtureSplit(song, p) { f in updates.withLock { $0.append(f) } }
     #expect(updates.withLock { $0.count >= 6 && $0.last == 1 })

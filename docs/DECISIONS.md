@@ -19,7 +19,7 @@ conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments
 2. **Ship no model weights at all.** Every model (Beat This!, Basic Pitch, HTDemucs, BTC, …) is a SHA-256-verified download, fetched automatically when a recording is imported, with no prompt (Tanner). The app must open, play, loop, stretch, pitch-shift, mark, export and run DSP chords/sections with zero models installed. A failed download leaves the rest of the app working.
 3. **Signing.** Builds are Developer ID signed and notarized from M1. The signing identity and notary credentials come from the owner's keychain / environment at build time and are never committed. Scripts must work unsigned (ad-hoc) when those are absent.
 4. **Dev-phase telemetry (on by default, opt-out).** This replaces "no telemetry" in SPEC.md for pre-1.0 builds only; telemetry is removed before 1.0, which ships privacy-first.
-   - Sent: crashes and hangs, audio overload counts, timings (open, separation, analysis), chosen stretch engine and installed models, feature-use counts, app version, OS and hardware model.
+   - Sent: crashes and hangs, audio overload counts, timings (open, separation, analysis), installed models, feature-use counts, app version, OS and hardware model.
    - Never sent: audio, file names, paths or titles, YouTube URLs or IDs, mic data, chord/marker content, or anything that identifies a song or a person. A random install ID only, rotatable from Settings.
    - First-launch notice, a Settings toggle that stops all sending immediately, and a "View pending telemetry" panel showing exact payloads. Batched, sent at most every few minutes, dropped (not queued forever) when offline.
    - Endpoint: a Cloudflare Worker + D1 in `telemetry/` in this repo (TypeScript strict, parameterized SQL, schema-validated payloads, size and rate limits, no IP storage).
@@ -32,3 +32,13 @@ conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments
 8. **No backwards compatibility before 1.0** (Tanner). There are no saved projects to protect: change the project format and internal interfaces outright, with no fallbacks, migrations or legacy readers.
 9. **Live displays never pause for input** (Tanner). Anything that redraws on a clock uses `liveTimer`, or `DisplayRefresh` for what follows the screen's refresh rate, so it keeps moving during drags, sliders and menus.
 10. **The app may ship weights** (Tanner, 2026-12-14). Bundling or downloading them is fine wherever it makes sense, especially for anything custom-trained. This replaces "ship no model weights" in amendment 2; the rest of that amendment stands.
+
+## Amendment (2026-12-15)
+
+11. **Use Apple AUTimePitch alone for time stretching and pitch shifting** (Tanner).
+    In the [blind comparison](https://github.com/vrennat/shedcraft/pull/14), one model
+    listener rated 27 renders of three excerpts at three speeds. Apple won 5 of 9
+    comparisons, Signalsmith 2 and Bungee 2. The margin is small and the same
+    excerpts recur. Tanner chose to cut the two vendored dependencies. Remove
+    engine selection from the app, projects and the telemetry in amendment 4.
+    Other engines can return if a human listening test disagrees.

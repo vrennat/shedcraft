@@ -10,11 +10,8 @@ if [[ ${1:-} == --rtsan ]]; then
     fi
     flags=(-fsanitize=realtime -DRTSAN)
 fi
-bungee=Sources/ShedDSP/vendor/bungee
-clang -O3 -c "$bungee/pffft/pffft.c" -o .build/pffft.o
-"$compiler" -DEIGEN_MPL2_ONLY '-DBUNGEE_VERSION="f52feaf"' -I"$bungee" -I"$bungee/eigen" -I"$bungee/pffft" \
-    "$bungee"/src/*.cpp .build/pffft.o -std=c++20 -O3 -isysroot "$(xcrun --show-sdk-path)" \
-    -ISources/ShedDSP/include -ISources/ShedDSP/vendor \
+"$compiler" -std=c++20 -O3 -isysroot "$(xcrun --show-sdk-path)" \
+    -ISources/ShedDSP/include \
     ${flags[@]+"${flags[@]}"} Sources/ShedDSP/*.cpp Tests/ShedDSPTests/main.cpp \
     -framework Accelerate -framework AudioToolbox -o .build/ShedDSPTests
 .build/ShedDSPTests

@@ -1,7 +1,21 @@
 # Blind stretch comparison
 
-Run on a Mac with the system Audio Units available. Supply three local excerpts
-(drum groove, acoustic guitar, exposed vocal) outside Git. Use a new output directory.
+## Decision · 2026-12-15
+
+Tanner chose Apple AUTimePitch as the only stretch and pitch processor to
+remove two dependencies. One model listener rated 27 blind renders of three
+12-second excerpts (drums, electric guitar and vocals) at 25%, 50% and 70%.
+Apple won 5 of the 9 comparisons, Signalsmith 2 and Bungee Basic 2. Both
+Bungee wins were on drums. The margin was small, the excerpts repeat and
+the listener heard mono copies. A human listening test could change the
+decision. See [the ratings and method](https://github.com/vrennat/shedcraft/pull/14)
+and [amendment 11](DECISIONS.md).
+
+## Historical protocol
+
+The comparison tool and vendored processors were removed together. To repeat
+the original protocol, use the tool at commit `86fba73` on a Mac with system
+Audio Units. Supply three local excerpts outside Git and a new output directory.
 
 ```sh
 swift run -c release Bakeoff /tmp/listen drums.wav guitar.aiff voice.m4a
@@ -11,8 +25,7 @@ Each clip number and speed (25, 50, 70 percent) gets randomized A/B/C WAVs.
 One file comes from each of Signalsmith, Bungee Basic and Apple AUTimePitch.
 Listen before opening reveal.txt. Rate attack, pitch, vocal clarity and
 fatigue independently. Record a preference per speed, then compare the key.
-Keep recordings and keys local. Tanner picked Signalsmith as the shipping
-default. Human listening results are still pending.
+Keep recordings and keys local.
 
 When the system Audio Unit is unavailable, the normal command fails.
 Use `--without-au` for a labeled two-engine diagnostic, or

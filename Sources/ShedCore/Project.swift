@@ -102,7 +102,6 @@ public struct Project: Codable, Equatable, Sendable {
   public var snap = false, metronome = false, loop = false, trainer = false
   public var anchor: SourceFrame = 0, grid: SourceFrame = 0, a: SourceFrame = 0, b: SourceFrame
   public var step = 5, passes = 3, target = 100
-  public var engine = StretchEngine.signalsmith
   public var practice: PracticeConfig?
   public var resolvedPractice: PracticeConfig {
     if let practice { return practice }
