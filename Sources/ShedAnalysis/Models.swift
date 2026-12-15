@@ -38,7 +38,9 @@ public struct Model: Decodable, Sendable {
   private var hasExpectedOrigin: Bool {
     switch ModelID(rawValue: id) {
     case .demucs6:
-      url.host == "github.com" && url.path.hasPrefix("/vrennat/shedcraft/releases/download/")
+      url.host == "github.com" && url.path(percentEncoded: true).wholeMatch(
+        of: #//vrennat/shedcraft/releases/download/[A-Za-z0-9_-][A-Za-z0-9._-]*/HTDemucs6\.mlpackage\.zip/#
+      ) != nil
     case .pitch: url.host == "files.pythonhosted.org"
     case .beats, .demucs: url.host == "huggingface.co"
     case nil: false

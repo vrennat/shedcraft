@@ -57,6 +57,10 @@ private func stage(
   _ graph: OpaquePointer, _ project: Project, _ audio: StemAudio,
   _ loaded: inout [StemKind: UUID]
 ) -> Bool {
+  for kind in loaded.keys where !project.stems.contains(where: { $0.kind == kind }) {
+    shedUnstage(graph, Int32(kind.slot))
+    loaded[kind] = nil
+  }
   for stem in project.stems where loaded[stem.kind] != stem.id {
     guard let pcm = audio[stem.id], pcm.rate == project.primarySource.sampleRate,
       shedStage(graph, Int32(stem.kind.slot), pcm.left, pcm.right, Int64(pcm.left.count))

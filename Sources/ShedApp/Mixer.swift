@@ -313,7 +313,12 @@ extension Session {
       guard additions.count == 1, let part = additions.first?.track, part.external != nil else {
         throw CocoaError(.fileReadCorruptFile)
       }
-      if !next.separationModel.sources.contains(part.kind) { next.separationModel = .six }
+      if !next.separationModel.sources.contains(part.kind) {
+        guard next.stems.allSatisfy({ $0.external != nil }) else {
+          throw CocoaError(.featureUnsupported)
+        }
+        next.separationModel = .six
+      }
       next.stems.removeAll { $0.kind == part.kind }
     }
     for asset in additions {
@@ -325,7 +330,7 @@ extension Session {
         part.followsGlobalPitch = old.followsGlobalPitch
         part.octaveUpMonitor = old.octaveUpMonitor
         part.equalizer = old.equalizer
-        if old.external?.sha256 == part.external?.sha256 {
+        if let hash = part.external?.sha256, old.external?.sha256 == hash {
           part.alignmentOffsetFrames = old.alignmentOffsetFrames
         }
       }

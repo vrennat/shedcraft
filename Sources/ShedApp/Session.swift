@@ -442,7 +442,12 @@ extension Player: Transport {
     var next = p
     change(&next)
     guard old != next, (try? next.validate()) != nil else { return }
-    let reconfigure = old.engine != next.engine || old.stems.map(\.id) != next.stems.map(\.id)
+    // Preflight a new voice bank before committing an edit. UndoManager has already
+    // consumed its entry during replay, so restore the document and register the
+    // inverse even if the normal playback send below fails.
+    let replay = undo.isUndoing || undo.isRedoing
+    let reconfigure = !replay && (old.engine != next.engine || old.originalMix != next.originalMix
+      || old.stems.map(\.id) != next.stems.map(\.id))
     if reconfigure {
       var candidate = next
       if candidate.stems.contains(where: { assets[$0.id] == nil }) {
@@ -477,9 +482,9 @@ extension Player: Transport {
       timing = next.resolvedGrid
     }
     p = next
-    let restore = (undo.isUndoing || undo.isRedoing) && old.anchor != p.anchor
+    let restore = replay && old.anchor != p.anchor
     if restore { frame = p.anchor }
-    if !reconfigure || restore { send(frame: restore ? p.anchor : -1) }
+    if !reconfigure { send(frame: restore ? p.anchor : -1) }
     checkpointDue = true
     flushCheckpoint()
     autosave?.cancel()

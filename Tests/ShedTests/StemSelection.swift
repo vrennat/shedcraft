@@ -26,6 +26,13 @@ private final class MixerTransport: Transport {
   }
   let six = try Model.read(registry, id: .demucs6)
   #expect(six.sizeBytes == 66_097_287 && six.url.lastPathComponent == "HTDemucs6.mlpackage.zip")
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let bad = dir.appending(path: "registry.json")
+  let json = try String(contentsOf: registry, encoding: .utf8)
+  try json.replacingOccurrences(of: "/download/", with: "/download/../../wrong/")
+    .write(to: bad, atomically: true, encoding: .utf8)
+  #expect(throws: Error.self) { try Model.read(bad, id: .demucs6) }
   if six.url.pathComponents.contains("PLACEHOLDER") {
     await #expect(throws: DownloadError.self) { try await HTTPS.fetch(six, 0..<1) }
   }
@@ -60,7 +67,10 @@ private final class MixerTransport: Transport {
   try step { try s.install(generated(.four), replacingWith: .four) }
   #expect(s.hasStems && !s.p.originalMix && s.audio.count == 4)
   step {
-    s.change(.bass) { $0.gainDB = -4 }
+    s.change(.bass) {
+      $0.gainDB = -4
+      $0.alignmentOffsetFrames = 50
+    }
     s.edit { $0.changeBand(2, stem: .bass) { $0.gain = 5 } }
   }
   let original = s.p
@@ -73,6 +83,13 @@ private final class MixerTransport: Transport {
   try step { try s.install(six, replacingWith: .six) }
   #expect(s.p.stems.map(\.kind) == SeparationModel.six.slots && s.audio.count == 6)
   #expect(s.p.stems[1].gainDB == -4 && s.p[equalizer: .bass].bands[2].gain == 5)
+  #expect(s.p.stems[1].alignmentOffsetFrames == 0)
+  step { s.edit { $0.originalMix = true } }
+  transport.accept = false
+  step { s.perform(.soloGuitar) }
+  #expect(s.p.originalMix && !s.p.stems[4].isSoloed)
+  transport.accept = true
+  step { s.edit { $0.originalMix = false } }
   #expect(s.p.stems.filter(\.experimentalPiano).map(\.kind) == [.piano])
   let piano = StemTrack(
     kind: .piano, generator: "external", source: source.sha256, hash: source.sha256, external: source)
@@ -120,4 +137,11 @@ private final class MixerTransport: Transport {
   #expect(s.p.separationModel == .four)
   #expect(s.p.practice?.target == nil)
   #expect(s.hasStems)
+  transport.accept = false
+  s.undo.undo()
+  #expect(s.undo.canRedo)
+  #expect(!s.engineFailure.isEmpty)
+  transport.accept = true
+  s.undo.redo()
+  #expect(s.hasStems && s.p.separationModel == .four)
 }

@@ -57,6 +57,11 @@ private func render(_ graph: OpaquePointer, frames: Int) {
   // Taking the peaks clears them.
   shedMeters(graph, &stems, &output)
   #expect(stems[0] == 0 && output[0] == 0)
+  shedUnstage(graph, 5)
+  #expect(!shedSend(graph, settings, 0, 1))
+  settings.mask = 3
+  settings.targetStem = 0
+  #expect(shedSend(graph, settings, 0, 1))
 }
 
 @Test func equalizerCurveMatchesItsBands() {

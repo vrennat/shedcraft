@@ -22,8 +22,8 @@ enum {
   ShedBandHighCut,
   ShedBandNotch
 };
-// A cut can stack up to four second-order sections.
 enum { ShedStemCount = 6 };
+// A cut can stack up to four second-order sections.
 enum { ShedBandCount = 16, ShedStageCount = 4 };
 typedef struct {
   int kind;
@@ -76,6 +76,8 @@ AVAudioSourceNode *shedSourceNode(AudioTransportGraph *, AVAudioFormat *)
 #endif
 // Stage a copy on the producer thread. The next send publishes all changes.
 bool shedStage(AudioTransportGraph *, int slot, const float *l, const float *r, int64_t n);
+// Drop a producer-side slot. Banks already playing retain their own references.
+void shedUnstage(AudioTransportGraph *, int slot);
 // On the producer, stage strictly increasing source positions for the next
 // successful send. An empty table restores the constant tempo fallback.
 bool shedStageBeats(AudioTransportGraph *, const int64_t *frames, int64_t count);

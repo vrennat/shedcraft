@@ -710,6 +710,13 @@ bool shedStage(AudioTransportGraph *g, int slot, const float *l, const float *r,
   g->modified = true;
   return true;
 }
+void shedUnstage(AudioTransportGraph *g, int slot) {
+  if (slot < 0 || slot >= ShedStemCount)
+    return;
+  g->stems[slot].reset();
+  g->activity[slot].reset();
+  g->modified = true;
+}
 bool shedStageBeats(AudioTransportGraph *g, const int64_t *frames, int64_t count) {
   if (count < 0 || count > g->length || (count && !frames))
     return false;
