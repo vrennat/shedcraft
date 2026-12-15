@@ -7,7 +7,7 @@ import Testing
 
 private final class SpyPlayer: Transport {
   var renderFailed = false
-  func poll() -> Position? { nil }
+  func poll(at time: Double) -> Position? { nil }
   var frame: Int64 = -1
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     if frame >= 0 { self.frame = frame }

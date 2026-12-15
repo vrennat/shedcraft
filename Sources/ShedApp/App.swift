@@ -370,7 +370,7 @@ final class PracticeWindow: NSWindow {
 }
 
 @MainActor func practiceWorkspace(_ session: Session) -> NSViewController {
-  NSHostingController(rootView: Deck(s: session))
+  NSHostingController(rootView: Deck(s: session).background(DisplayRefresh(s: session)))
 }
 
 extension Application: NSMenuItemValidation {

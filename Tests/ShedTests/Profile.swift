@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import ShedAudio
+@testable import ShedAudio
 import ShedCore
 import Testing
 
@@ -14,7 +14,19 @@ func mainThreadCosts() async throws {
   defer { try? FileManager.default.removeItem(at: dir) }
   let file = dir.appending(path: "long.wav")
   try fixture(184).write(file)
-  let track = try await Track.open(file)
+  let opened = try await Track.open(file)
+  var stemmed = opened.project
+  var assets = [UUID: StemAsset]()
+  for kind in StemKind.allCases {
+    let asset = try StemAsset(
+      opened.pcm, kind: kind, generator: "profile", source: stemmed.primarySource)
+    assets[asset.track.id] = asset
+    stemmed.stems.append(asset.track)
+  }
+  stemmed.originalMix = false
+  let track = Track(
+    pcm: opened.pcm, project: stemmed, diskState: stemmed, peaks: opened.peaks, assets: assets,
+    reusedPeaks: false)
   let player = try Player(track)
   let session = Session(
     track, url: file, player: player, recovery: RecoverySnapshot(in: dir.appending(path: "R")))
@@ -61,16 +73,25 @@ func mainThreadCosts() async throws {
     func views(_ view: NSView) -> Int { view.subviews.reduce(1) { $0 + views($1) } }
     print("VIEW \(name), AppKit views: \(views(root))")
     let clock = ContinuousClock()
+    // Five rounds of 60 steps, reporting the spread of the round means.
     func measure(_ what: String, _ change: () -> Void) {
-      var total = Duration.zero
-      for _ in 0..<60 {
-        total += clock.measure {
-          change()
-          refresh()
+      let rounds = (0..<5).map { _ in
+        var total = Duration.zero
+        for _ in 0..<60 {
+          total += clock.measure {
+            change()
+            refresh()
+          }
         }
+        let ms = Double(total.components.attoseconds) / 1e15 + Double(total.components.seconds) * 1000
+        return ms / 60
       }
-      let ms = Double(total.components.attoseconds) / 1e15 + Double(total.components.seconds) * 1000
-      print(String(format: "VIEW %@, %@: %.2f ms", name, what, ms / 60))
+      let mean = rounds.reduce(0, +) / 5
+      let sd = (rounds.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / 4).squareRoot()
+      print(
+        String(
+          format: "VIEW %@, %@: mean %.2f sd %.2f min %.2f max %.2f ms", name, what, mean, sd,
+          rounds.min()!, rounds.max()!))
     }
     measure("nothing") {}
     measure("unchanged speed, count and playing") {
@@ -97,6 +118,16 @@ func mainThreadCosts() async throws {
         Levels(stems: [Float(tick % 7) / 10, 0.2, 0.3, 0.4], output: [0.5, 0.4], scope: []),
         rate: 48000, elapsed: 1 / 30)
     }
+    session.holding = { true }
+    measure("fader drag step") {
+      tick += 1
+      session.change(.drums) { $0.gainDB = -Double(tick % 60) / 10 }
+    }
+    measure("EQ drag step") {
+      tick += 1
+      session.edit { $0.bands[2].gain = Float(tick % 24) / 2 }
+    }
+    session.holding = { false }
   }
   window.contentViewController = nil
 

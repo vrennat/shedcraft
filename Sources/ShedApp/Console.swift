@@ -130,14 +130,24 @@ struct ConsoleView: View {
       )
       .font(.callout).foregroundStyle(Color.ink).lineLimit(1).frame(maxWidth: .infinity)
     } else {
-      HStack(spacing: 10) {
-        ForEach(s.p.stems) { stem in
-          Strip(s: s, stem: stem)
-            .modifier(
-              ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
-            )
-            .frame(maxWidth: .infinity)
-        }
+      Strips(s: s)
+    }
+  }
+}
+
+/// Reads the mix itself, so a dragged fader reruns the strips and not the console.
+private struct Strips: View {
+  let s: Session
+
+  var body: some View {
+    HStack(spacing: 10) {
+      ForEach(s.mix.stems) { stem in
+        Strip(s: s, stem: stem)
+          .equatable()
+          .modifier(
+            ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
+          )
+          .frame(maxWidth: .infinity)
       }
     }
   }
@@ -145,7 +155,8 @@ struct ConsoleView: View {
 
 /// One stem: a bar that is its name, level meter and fader, then mute and solo.
 /// Clicking the name opens the options that rarely change.
-private struct Strip: View {
+/// Equal while its stem is unchanged, so dragging one fader leaves the other strips be.
+private struct Strip: View, @MainActor Equatable {
   let s: Session
   let stem: StemTrack
   private func binding<T>(_ key: WritableKeyPath<StemTrack, T>) -> Binding<T> {
@@ -162,6 +173,7 @@ private struct Strip: View {
     }
   }
   @State private var open = false
+  static func == (a: Strip, b: Strip) -> Bool { a.stem == b.stem }
   private var title: String { stem.kind.rawValue.capitalized }
   private var slot: Int { stem.kind.slot }
   private var level: String { stem.gainDB <= -96 ? "Off" : String(format: "%+.1f", stem.gainDB) }

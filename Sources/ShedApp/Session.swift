@@ -1,6 +1,7 @@
 import ShedAnalysis
 import AppKit
 import Observation
+import QuartzCore
 import ShedAudio
 import ShedCore
 import SwiftUI
@@ -47,7 +48,7 @@ enum Action: String, CaseIterable {
 
 protocol Transport {
   var renderFailed: Bool { get }
-  func poll() -> Position?
+  func poll(at time: Double) -> Position?
   func levels() -> Levels?
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool
 }
@@ -64,8 +65,11 @@ extension Player: Transport {
   let player: any Transport
   let mic = MicControl()
   let meters = Meters()
-  @ObservationIgnored private var ticks = 0
-  /// True while a control is being dragged. The level preview and the recovery write wait for it,
+  @ObservationIgnored let playheads = Playheads()
+  /// Host times of the latest display refresh and meter update.
+  @ObservationIgnored private var displayedAt = 0.0
+  @ObservationIgnored private var meteredAt = 0.0
+  /// True while a control is being dragged. The recovery write waits for it,
   /// and the whole drag is one undo step.
   @ObservationIgnored var holding: () -> Bool = { false }
   @ObservationIgnored private var checkpointDue = false
@@ -84,18 +88,49 @@ extension Player: Transport {
   var phase = ""
   var stemMessage = ""
   var fraction = 0.0
-  // Publish the timeline fields separately. A mixer edit replaces p too.
+  // Dragging a fader or an EQ point replaces p at the display rate, and only the mixer
+  // shows those values. Views of p hear of every other change; `mix` hears of all.
+  @ObservationIgnored private var project: Project
+  private var revision = 0
+  private var mixRevision = 0
   var p: Project {
-    didSet {
-      chart.update(p, frame: frame)
-      if oldValue.anchor != p.anchor { timelineAnchor = p.anchor }
-      if oldValue.sections != p.sections { timelineSections = p.sections }
-      if oldValue.markers != p.markers { timelineMarkers = p.markers }
-      if oldValue.a != p.a || oldValue.b != p.b || oldValue.loop != p.loop {
-        timelineLoop = p.loop ? p.a...p.b : nil
-      }
-      if !rollSources.isEmpty && oldValue.stems != p.stems { refreshRollSources() }
+    get {
+      _ = revision
+      return project
     }
+    set {
+      let old = project
+      project = newValue
+      mixRevision &+= 1
+      // Views also show whether there is anything to save.
+      if !Self.sameSong(old, newValue) || (old != saved) != (newValue != saved) { revision &+= 1 }
+      publish(since: old)
+    }
+  }
+  /// `p`, for views that show gains and EQ bands.
+  var mix: Project {
+    _ = mixRevision
+    return project
+  }
+  private static func sameSong(_ old: Project, _ new: Project) -> Bool {
+    var old = old
+    old.bands = new.bands
+    if old.stems.map(\.id) == new.stems.map(\.id) {
+      for i in old.stems.indices { old.stems[i].gainDB = new.stems[i].gainDB }
+    }
+    return old == new
+  }
+  // Publish the timeline fields separately too, so the timeline skips unrelated edits.
+  private func publish(since oldValue: Project) {
+    chart.update(p, frame: frame)
+    refreshReadout()
+    if oldValue.anchor != p.anchor { timelineAnchor = p.anchor }
+    if oldValue.sections != p.sections { timelineSections = p.sections }
+    if oldValue.markers != p.markers { timelineMarkers = p.markers }
+    if oldValue.a != p.a || oldValue.b != p.b || oldValue.loop != p.loop {
+      timelineLoop = p.loop ? p.a...p.b : nil
+    }
+    if !rollSources.isEmpty && oldValue.stems != p.stems { refreshRollSources() }
   }
   private(set) var timelineAnchor: Int64
   private(set) var timelineSections: [SongSection]
@@ -105,7 +140,16 @@ extension Player: Transport {
   private var diskState: Project?
   var saved: Project
   var location: URL?
-  var frame: Int64 { didSet { chart.follow(frame) } }
+  /// Moves on every display refresh, so views follow `playheads` or `readout` instead.
+  @ObservationIgnored var frame: Int64 {
+    didSet {
+      guard frame != oldValue else { return }
+      chart.follow(frame)
+      refreshReadout()
+      playheads.move(to: frame)
+    }
+  }
+  let readout: Readout
   var playing = false
   var tone = false
   var speed: Double
@@ -138,7 +182,8 @@ extension Player: Transport {
   @ObservationIgnored private var timer: Timer?
   var rate: Double { track.project.primarySource.sampleRate }
   var length: Int64 { track.project.primarySource.frameCount }
-  private(set) var timing: BeatGrid
+  private(set) var timing: BeatGrid { didSet { refreshReadout() } }
+  private func refreshReadout() { readout.update(p, timing: timing, frame: frame) }
   var dirty: Bool { recovered || p != saved }
 
   init(
@@ -159,10 +204,11 @@ extension Player: Transport {
     timelineSections = project.sections
     timelineMarkers = project.markers
     timelineLoop = project.loop ? project.a...project.b : nil
-    p = project
+    self.project = project
     chart = ChartState(project, frame: project.anchor)
     chartVisible = !project.chords.isEmpty
     timing = project.resolvedGrid
+    readout = Readout(project, timing: project.resolvedGrid, frame: project.anchor)
     // Keep the exact JSON state for conflict checks.
     diskState = track.diskState
     saved = track.diskState ?? project
@@ -181,29 +227,42 @@ extension Player: Transport {
     do {
       pedals = try Pedals { [weak self] pedal in Task { @MainActor in self?.receive(pedal) } }
     } catch { message = "MIDI unavailable" }
-    timer = liveTimer(every: 1 / 60) { [weak self] in
+    // The display drives the transport. This covers the window being off screen,
+    // where pedals still work, and the chores that need no particular rate.
+    timer = liveTimer(every: 0.1) { [weak self] in
       guard let self else { return }
       self.mic.checkInput()
-      // Meters redraw at half the transport rate.
-      self.ticks += 1
       self.flushCheckpoint()
-      if self.ticks % 2 == 0, !self.holding(), let levels = self.player.levels() {
-        self.meters.update(levels, rate: self.rate, elapsed: 1 / 30)
-      }
-      guard let pos = self.player.poll() else { return }
-      self.mic.armed = pos.armed
-      self.mic.signalPresent = pos.signalPresent
-      if self.player.renderFailed { self.engineFailure = "Render failed. Try another engine." }
-      self.frame = pos.frame
-      if pos.playing && !self.playing { self.timeline.resume(pos.frame) }
-      self.playing = pos.playing
-      let page = self.timeline.visible
-      if pos.playing && self.timeline.follows && !self.timeline.paused && !self.trackingTime && (pos.frame < page.start || pos.frame >= page.end) {
-        self.timeline.follow(pos.frame)
-      }
-      self.speed = pos.speed
-      self.count = pos.count
+      let now = CACurrentMediaTime()
+      if now - self.displayedAt > 0.2 { self.refresh(at: now) }
     }
+  }
+  /// A display refresh whose picture will appear at `time`.
+  func display(at time: Double) {
+    displayedAt = CACurrentMediaTime()
+    refresh(at: time)
+  }
+  /// Brings the interface up to what is heard at `time`. Properties are assigned
+  /// only when they change, since every assignment redraws their readers.
+  private func refresh(at time: Double) {
+    let since = time - meteredAt
+    if since > Meters.interval - 0.002, let levels = player.levels() {
+      meters.update(levels, rate: rate, elapsed: min(since, 0.1))
+      meteredAt = time
+    }
+    if player.renderFailed { engineFailure = "Render failed. Try another engine." }
+    guard let pos = player.poll(at: time) else { return }
+    if mic.armed != pos.armed { mic.armed = pos.armed }
+    if mic.signalPresent != pos.signalPresent { mic.signalPresent = pos.signalPresent }
+    frame = pos.frame
+    if pos.playing && !playing { timeline.resume(pos.frame) }
+    if playing != pos.playing { playing = pos.playing }
+    let page = timeline.visible
+    if pos.playing && timeline.follows && !timeline.paused && !trackingTime && (pos.frame < page.start || pos.frame >= page.end) {
+      timeline.follow(pos.frame)
+    }
+    if speed != pos.speed { speed = pos.speed }
+    if count != pos.count { count = pos.count }
   }
   func close() {
     mic.stop()
@@ -553,11 +612,14 @@ extension Player: Transport {
 }
 
 extension BeatGrid {
-  /// Median beat spacing, so stray detections do not skew the readout.
+  /// The mean of the beat gaps near the median. The median alone snaps to the
+  /// beat model's 20 ms steps, and the plain mean follows missed or extra beats.
   func typicalBPM(rate: Double) -> Double? {
     guard beats.count > 1 else { return nil }
     let gaps = zip(beats, beats.dropFirst()).map { $1.sourceFrame - $0.sourceFrame }.sorted()
-    let median = gaps[gaps.count / 2]
-    return median > 0 ? 60 * rate / Double(median) : nil
+    let median = Double(gaps[gaps.count / 2])
+    let steady = gaps.filter { abs(Double($0) - median) <= 0.15 * median }
+    let mean = Double(steady.reduce(0, +)) / Double(max(1, steady.count))
+    return mean > 0 ? 60 * rate / mean : nil
   }
 }

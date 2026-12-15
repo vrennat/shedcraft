@@ -53,6 +53,14 @@ typedef struct {
   bool playing;
   uint64_t wraps, restarts;
   bool armed, signalPresent;
+  // The block this status closes, so a reader can place the playhead between
+  // blocks: it starts at source position `from` at host time `time` (seconds,
+  // 0 when unknown) and lasts `duration` seconds, moving `advance` source
+  // frames per second. Past `end` it continues at `back`, or stops if -1.
+  double time, duration, from, advance;
+  int64_t end, back;
+  // How many seeks, plays and pauses the block includes, see shedSerial.
+  uint64_t serial;
 } ShedStatus;
 AudioTransportGraph *shedCreate(double rate, const float *l, const float *r,
                                 int64_t frames);
@@ -76,6 +84,9 @@ void shedDestroy(AudioTransportGraph *);
 // -1 leaves frame or playing unchanged. Settings are copied.
 bool shedSend(AudioTransportGraph *, ShedSettings, int64_t frame, int playing);
 bool shedPoll(AudioTransportGraph *, ShedStatus *);
+// On the producer, the sends that carried a seek, play or pause. A status with
+// an older serial describes audio from before the latest one.
+uint64_t shedSerial(const AudioTransportGraph *);
 // Linear peaks since the previous call. Stems are after their faders, the
 // output is what reaches the device.
 void shedMeters(AudioTransportGraph *, float stems[4], float output[2]);
@@ -87,6 +98,8 @@ void shedScope(const AudioTransportGraph *, float *samples, int count);
 void shedEqResponse(double rate, const ShedBand *bands, int bandCount,
                     const double *hz, float *db, int count);
 void shedRender(AudioTransportGraph *, float *, float *, int frames);
+// The same, for a block whose first sample plays at host time `time`.
+void shedRenderAt(AudioTransportGraph *, float *, float *, int frames, double time);
 // Offline only. The caller supplies a beat of stereo audio and two 12-bin
 // outputs, ordered C through B. The bank is reused for the whole recording.
 typedef struct ShedChroma ShedChroma;

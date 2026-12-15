@@ -67,7 +67,7 @@ import Testing
 
 private struct TestTransport: Transport {
   var renderFailed: Bool { false }
-  func poll() -> Position? { nil }
+  func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     true
   }

@@ -12,6 +12,7 @@
 		08E029241D7BF12817FA61CA /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C72A14F22A86D271685E47 /* App.swift */; };
 		09EAD01AA1EB7AE9CD335816 /* Tuning.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */; };
 		0E21BEBCE7CAD0364A23CD57 /* registry.json in Resources */ = {isa = PBXBuildFile; fileRef = F06AED759DAE0F952EA503EB /* registry.json */; };
+		1024FB48B5CD25928FC9D511 /* PlaybackClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0C386806E5E126E2271DDE /* PlaybackClock.swift */; };
 		11D6518BA9FD7263C808EF24 /* BeatGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7C668E97D7FD5BB48BA4528 /* BeatGrid.swift */; };
 		1207D0A26537CB7B1E231C69 /* Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97F58191BD1EE145DE255FC8 /* Sections.swift */; };
 		12AD560D6D99A3BA216670AC /* Mixer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 961FA628F67CB2331E3C593E /* Mixer.swift */; };
@@ -36,6 +37,7 @@
 		55FE69B107E675564F2E2990 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 503E40FA23261A06F722F4EF /* Models.swift */; };
 		5752E3BB7D12D2B1615A8E70 /* libShedAudio.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FC66E382C5EE82F0BAD71962 /* libShedAudio.a */; };
 		57C7B230F6B86D046D14999E /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F241E3D4422BF6FCB3BAC6B /* Player.swift */; };
+		584620E736FC20CA587C28A4 /* Playhead.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DA1F1389C0845AEDCFF8871 /* Playhead.swift */; };
 		59077E16F226D1348A06F586 /* ChordSymbols.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D8E4F40CEB7870E24270BC /* ChordSymbols.swift */; };
 		5D9B76C556EA6FF6DD2C0918 /* YouTubeImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 149CD8FF70EF53114CA5B507 /* YouTubeImport.swift */; };
 		5EBF58D1B654A307A3145B9F /* Spectrum.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BA8369FD77F52999209B2AD /* Spectrum.swift */; };
@@ -180,6 +182,8 @@
 /* Begin PBXFileReference section */
 		04CF17C2F43423D03DC5F7E9 /* Tempo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tempo.swift; sourceTree = "<group>"; };
 		07747E1818F1E91DD1BB17D9 /* Input.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Input.cpp; sourceTree = "<group>"; };
+		0A0C386806E5E126E2271DDE /* PlaybackClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackClock.swift; sourceTree = "<group>"; };
+		0DA1F1389C0845AEDCFF8871 /* Playhead.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Playhead.swift; sourceTree = "<group>"; };
 		0FE60E7725343D7CA1FEF881 /* Project.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Project.swift; sourceTree = "<group>"; };
 		149CD8FF70EF53114CA5B507 /* YouTubeImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeImport.swift; sourceTree = "<group>"; };
 		14ABCFC9BC0FAB85D8265F80 /* Timeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Timeline.swift; sourceTree = "<group>"; };
@@ -296,6 +300,7 @@
 				6EF0320625F00427E633A9C1 /* Microphone.swift */,
 				3F879FD66053F60CB5D0A169 /* PCM.swift */,
 				445F8F2415318F0517DD2ADE /* Pedals.swift */,
+				0A0C386806E5E126E2271DDE /* PlaybackClock.swift */,
 				5F241E3D4422BF6FCB3BAC6B /* Player.swift */,
 				1D1731090753E6776C283DD7 /* Recovery.swift */,
 				04CF17C2F43423D03DC5F7E9 /* Tempo.swift */,
@@ -419,6 +424,7 @@
 				EA28F5E7D966D447C2939B18 /* Meters.swift */,
 				961FA628F67CB2331E3C593E /* Mixer.swift */,
 				79027723D7F4BDF7473026A1 /* PianoRoll.swift */,
+				0DA1F1389C0845AEDCFF8871 /* Playhead.swift */,
 				FA96B5832DF9467EBACFDB8C /* PracticeControls.swift */,
 				6546FA8BEABD3F28498CA0A9 /* RollCache.swift */,
 				AA095A2ABA42CCC12D6BFC55 /* RollGrid.swift */,
@@ -713,6 +719,7 @@
 				2C77B5E9F17AA423C56A8261 /* Meters.swift in Sources */,
 				12AD560D6D99A3BA216670AC /* Mixer.swift in Sources */,
 				E46FEFDC0FFDDCDD2D50078D /* PianoRoll.swift in Sources */,
+				584620E736FC20CA587C28A4 /* Playhead.swift in Sources */,
 				785B1687893C023BEAAB5F2C /* PracticeControls.swift in Sources */,
 				E78696BBCB1C7889B6752571 /* RollCache.swift in Sources */,
 				4FA20B2A1AF5950B1D1C6A00 /* RollGrid.swift in Sources */,
@@ -783,6 +790,7 @@
 				CE3763E7C2C1DFBEF1B4ABCD /* Microphone.swift in Sources */,
 				407B7D38887284980E7ABDD0 /* PCM.swift in Sources */,
 				039A627FD35A2DF138E08C68 /* Pedals.swift in Sources */,
+				1024FB48B5CD25928FC9D511 /* PlaybackClock.swift in Sources */,
 				57C7B230F6B86D046D14999E /* Player.swift in Sources */,
 				FF8E07035700F17E64F79C3F /* Recovery.swift in Sources */,
 				C28BD9CFDFAC7B5CEF6CB668 /* Tempo.swift in Sources */,

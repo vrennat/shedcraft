@@ -1,11 +1,15 @@
 #import <AVFoundation/AVFoundation.h>
+#include <mach/mach_time.h>
 #include "ShedDSP.h"
 
 // Player stops and detaches the node before destroying the graph. Only the
 // raw pointer crosses into the render block, never a Swift closure context.
 AVAudioSourceNode *shedSourceNode(AudioTransportGraph *graph, AVAudioFormat *format) {
+  mach_timebase_info_data_t base;
+  mach_timebase_info(&base);
+  const double seconds = 1e-9 * base.numer / base.denom;
   return [[AVAudioSourceNode alloc] initWithFormat:format renderBlock:
-      ^OSStatus(BOOL *, const AudioTimeStamp *, AVAudioFrameCount n, AudioBufferList *list) {
+      ^OSStatus(BOOL *, const AudioTimeStamp *stamp, AVAudioFrameCount n, AudioBufferList *list) {
         if (!list || list->mNumberBuffers != 2 || n > INT32_MAX)
           return kAudio_ParamError;
         auto &left = list->mBuffers[0];
@@ -13,8 +17,10 @@ AVAudioSourceNode *shedSourceNode(AudioTransportGraph *graph, AVAudioFormat *for
         if (!left.mData || !right.mData || left.mDataByteSize < n * sizeof(float) ||
             right.mDataByteSize < n * sizeof(float))
           return kAudio_ParamError;
-        shedRender(graph, static_cast<float *>(left.mData),
-                   static_cast<float *>(right.mData), int(n));
+        const double time = stamp && (stamp->mFlags & kAudioTimeStampHostTimeValid)
+                                ? stamp->mHostTime * seconds : 0;
+        shedRenderAt(graph, static_cast<float *>(left.mData),
+                     static_cast<float *>(right.mData), int(n), time);
         return noErr;
       }];
 }
