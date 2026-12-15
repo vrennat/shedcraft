@@ -6,7 +6,7 @@ settings:
   SWIFT_STRICT_CONCURRENCY: complete
   CODE_SIGNING_ALLOWED: NO
   SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Sources/ShedDSP/include"
-  HEADER_SEARCH_PATHS: "$(SRCROOT)/Sources/ShedDSP/include $(SRCROOT)/Sources/ShedDSP/vendor $(SRCROOT)/Sources/ShedDSP/vendor/bungee $(SRCROOT)/Sources/ShedDSP/vendor/bungee/eigen $(SRCROOT)/Sources/ShedDSP/vendor/bungee/pffft"
+  HEADER_SEARCH_PATHS: "$(SRCROOT)/Sources/ShedDSP/include"
   CLANG_CXX_LANGUAGE_STANDARD: c++20
 targets:
   ShedCore:
@@ -18,12 +18,7 @@ targets:
     platform: macOS
     sources:
       - path: Sources/ShedDSP
-        excludes: [vendor, include]
-      - path: Sources/ShedDSP/vendor/bungee/src
-        includes: ["*.cpp"]
-      - path: Sources/ShedDSP/vendor/bungee/pffft/pffft.c
-    settings:
-      GCC_PREPROCESSOR_DEFINITIONS: '$(inherited) EIGEN_MPL2_ONLY BUNGEE_VERSION=\"f52feaf\"'
+        excludes: [include]
   ShedAudio:
     type: library.static
     platform: macOS

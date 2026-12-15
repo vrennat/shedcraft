@@ -293,8 +293,6 @@ SongName.shed/
 | Component | Role | Code License | Weights / Training-Data License | Distribution & Notes |
 |---|---|---|---|---|
 | Apple SDKs (`CoreAudio`, `AVFoundation`, `Accelerate`, `CoreML`, `Metal`, `CoreMIDI`) | Audio I/O, `AUTimePitch`, `vDSP`, ANE/GPU inference, MIDI | macOS SDK | System-provided | **System** (`0 MB` bundle cost). |
-| `Signalsmith Stretch` | Candidate real-time time-stretch & pitch-shift (formants/tonality) | `MIT` | N/A (DSP) | **Bundled** header-only C++11; best `0.75–1.5x` per upstream; M1 bake-off. |
-| `Bungee` | Candidate granular time/pitch stretcher (`0x`/reverse scrub) | `MPL-2.0` | N/A (DSP) | **Bundled** for M1 bake-off; modified Bungee files stay `MPL-2.0`. |
 | `mlx-swift` + `demucs-mlx-swift` | Metal tensor runtime & Swift HTDemucs port (`kylehowells/demucs-mlx-swift`) | `MIT` | N/A (reads downloaded weights) | **Bundled** (vendor & pin commit; package `mlx.metallib`); M2 benchmark vs Core ML. |
 | First-Party DSP MIR | A440, `ChordViterbiDSP`, Krumhansl key, chroma SSM + Foote sections | `Apache-2.0` | Calibrated on `CC0` McGill Billboard + synthetic audio | **Bundled** offline chords, key, and `A/B/C` sections (`0` downloads). |
 | `Beat This!` (`small0`) | Variable-tempo beat & downbeat tracking (no DBN) | `MIT` | **Explicit `MIT` grant** (CPJKU copyrighted-audio disclaimer) | **Bundled** (`~8.1 MB` FP32 to Core ML via `Scripts/convert-beat-this.py`); include notice. |

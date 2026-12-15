@@ -159,6 +159,17 @@ private struct SilentTransport: Transport {
     let style = light ? "light" : "dark"
     try await render(six, 1000, 660, light: light, to: folder.appending(path: "six-\(style).png"))
   }
+  six.notationVisible = true
+  six.rollShown = [.guitar, .piano]
+  six.p.noteParts[.guitar] = six.rollCache.entries[RollInput()]?.notes
+  six.p.noteParts[.piano] = six.p.noteParts[.guitar]?.map {
+    PitchNote(key: $0.key - 12, start: $0.start, end: $0.end)
+  }
+  for light in [false, true] {
+    let style = light ? "light" : "dark"
+    try await render(six, 1000, 660, light: light, to: folder.appending(path: "six-notation-\(style).png"))
+  }
+  six.rollVisible = true
   six.eqOpen = false
   six.p.mode = .stereo
   try await render(six, 1440, 900, light: false, to: folder.appending(path: "six-wide.png"))
@@ -208,6 +219,40 @@ private struct SilentTransport: Transport {
   session.meters.update(
     Levels(stems: [0.64, 0.42, 0.09, 0.25, 0.51, 0.19], output: [0.74, 0.68], scope: bassScope),
     rate: 16000, elapsed: 1)
+
+  session.eqOpen = false
+  let melody = session.rollCache.entries[RollInput()]?.notes
+  let phrase = [(65,0,2), (67,2,2), (68,4,4), (70,8,3), (72,12,6), (70,18,2),
+                (69,20,2), (68,22,2), (65,24,8)]
+  var passage = [PitchNote]()
+  for bar in stride(from: 16, to: 24, by: 2) {
+    for (pitch, offset, length) in phrase {
+      let start = Int64(bar * 32000 + offset * 2000)
+      passage.append(PitchNote(key: pitch, start: start, end: start + Int64(length * 2000)))
+    }
+  }
+  session.rollCache.entries[RollInput()]?.notes = passage
+  session.notationVisible = true
+  session.p.semitones = 0
+  session.p.chordDisplayMode = .concert
+  session.frame = 17 * 32000 + 21100
+  for light in [false, true] {
+    let suffix = light ? "-light" : ""
+    for mode in [NotationMode.staff, .bass, .guitar] {
+      session.rollShown = mode == .bass ? [.bass] : [nil]
+      session.notationMode = mode
+      try await render(session, 1240, 860, light: light,
+        to: folder.appendingPathComponent("notation-\(mode)\(suffix).png"))
+    }
+    session.rollShown = [nil, .bass]
+    session.notationMode = .staff
+    session.eqOpen = true
+    try await render(session, 1000, 660, light: light,
+      to: folder.appendingPathComponent("notation-small\(suffix).png"))
+    session.eqOpen = false
+  }
+
+  session.rollCache.entries[RollInput()]?.notes = melody
 
   // The states a new recording passes through.
   let ready = session.p

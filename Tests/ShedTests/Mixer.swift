@@ -30,26 +30,45 @@ import Testing
         rate: 48000, left: kind == .drums ? clicks : silence,
         right: kind == .other ? song.right : silence)
     }
-    for engine in [StretchEngine.signalsmith, .bungee, .apple] {
-      p.engine = engine
-      for speed in [0.5, 1] {
-        p.speedRatio = speed
-        p.semitones = 0
-        let reference = try Bounce.render(song, p, loop: false, audio: audio)
-        p.semitones = -3
-        let shifted = try Bounce.render(song, p, loop: false, audio: audio)
-        let cents = 1200 * log2(frequency(shifted.right) / 440)
-        print(engine, speed, cents)
-        #expect(abs(cents + 300) <= 2)
-        #expect(shifted.left == reference.left)
-        for i in stride(from: 24000, through: 120000, by: 24000) {
-          let at = Int(Double(i) / speed)
-          let window = at - 4800..<at + 4800
-          let a = try #require(reference.left[window].firstIndex { abs($0) > 0.08 })
-          let b = try #require(shifted.left[window].firstIndex { abs($0) > 0.08 })
-          #expect(abs(a - b) <= 48)
-        }
+    for speed in [0.5, 1] {
+      p.speedRatio = speed
+      p.semitones = 0
+      let reference = try Bounce.render(song, p, loop: false, audio: audio)
+      p.semitones = -3
+      let shifted = try Bounce.render(song, p, loop: false, audio: audio)
+      let cents = 1200 * log2(frequency(shifted.right) / 440)
+      #expect(abs(cents + 300) <= 2)
+      #expect(shifted.left.elementsEqual(reference.left) { $0.bitPattern == $1.bitPattern })
+      for i in stride(from: 24000, through: 120000, by: 24000) {
+        let at = Int(Double(i) / speed)
+        let window = at - 4800..<at + 4800
+        let a = try #require(reference.left[window].firstIndex { abs($0) > 0.08 })
+        let b = try #require(shifted.left[window].firstIndex { abs($0) > 0.08 })
+        #expect(abs(a - b) <= 48)
       }
+
+      // Change key during the second click, at a 512-frame block boundary.
+      let n = Int64(song.left.count)
+      let graph = try #require(shedCreate(song.rate, song.left, song.right, n))
+      defer { shedDestroy(graph) }
+      for stem in p.stems {
+        let pcm = try #require(audio[stem.id])
+        #expect(shedStage(graph, Int32(stem.kind.slot), pcm.left, pcm.right, n))
+      }
+      let split = Int(48_128 / speed)
+      let count = reference.left.count - split
+      try #require(count >= split)
+      var left = [Float](repeating: 0, count: count)
+      var right = left
+      p.semitones = 0
+      #expect(shedSend(graph, p.settings(), 0, 1))
+      shedRender(graph, &left, &right, Int32(split))
+      p.semitones = -3
+      #expect(shedSend(graph, p.settings(), -1, -1))
+      shedRender(graph, &left, &right, Int32(count))
+      #expect(!shedFailed(graph))
+      #expect(left.elementsEqual(reference.left[split...]) { $0.bitPattern == $1.bitPattern })
+      #expect(abs(1200 * log2(frequency(right) / 440) + 300) <= 2)
     }
   }
 
@@ -104,7 +123,7 @@ import Testing
     var last: Float = 0
     for i in 0..<120 {
       if i == 35 || i == 70 {
-        s.engine = i == 35 ? Int32(ShedBungee) : Int32(ShedSignalsmith)
+        s.pitch = i == 35 ? 2 : -3
         #expect(shedSend(graph, s, -1, -1))
       }
       if i == 80 {

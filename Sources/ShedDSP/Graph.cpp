@@ -144,7 +144,7 @@ struct Voice {
   }
 
   void configure(double speed, ShedVoice v, int ramp) {
-    if (v.pitch != pitch || v.offset != offset)
+    if (v.offset != offset)
       engine->reset();
     pitch = v.pitch;
     offset = v.offset;
@@ -166,7 +166,7 @@ struct Bank {
   std::atomic<bool> retired{false};
   Voice voices[ShedStemCount];
   std::shared_ptr<const shed::Activity> activity[ShedStemCount];
-  int mask = 0, kind = 0;
+  int mask = 0;
   void reset() {
     for (auto &v : voices)
       if (v.engine)
@@ -322,18 +322,17 @@ struct AudioTransportGraph {
   bool enqueue(Command cmd) {
     const auto &s = cmd.settings;
     std::erase_if(banks, [](auto &p) { return p->retired.load(std::memory_order_acquire); });
-    if (!submitted || modified || submitted->mask != s.mask || submitted->kind != s.engine) {
+    if (!submitted || modified || submitted->mask != s.mask) {
       auto next = std::make_unique<Bank>();
       next->mask = s.mask;
-      next->kind = s.engine;
       for (int i = 0; i < ShedStemCount; ++i) {
         next->activity[i] = activity[i];
         if (!((s.mask ? s.mask : 1) & (1 << i)))
           continue;
         auto &v = next->voices[i];
         v.audio = s.mask ? stems[i] : master;
-        v.engine = shed::makeEngine(s.engine);
-        if (!v.audio || !v.engine || !v.engine->prepare(rate, 2, 512))
+        v.engine = shed::makeTimePitch();
+        if (!v.audio || !v.engine->prepare(rate, 2, 512))
           return false;
       }
       cmd.bank = next.get();
@@ -417,7 +416,10 @@ struct AudioTransportGraph {
       resetListener();
       fading = 0;
     }
-    if (jump || cmd.playing >= 0 || changed || s.pitch != old.pitch || boundary)
+    // Stem Audio Units can change pitch in place. Resetting the whole bank
+    // would also splice and re-prime locked drums. The original mix can
+    // enter or leave the raw PCM bypass, so keep its transition.
+    if (jump || cmd.playing >= 0 || changed || (!s.mask && s.pitch != old.pitch) || boundary)
       transition();
     if (changed || restart || jump || s.passes != old.passes)
       passes = 0;
@@ -456,8 +458,7 @@ struct AudioTransportGraph {
         releasePrevious();
     } else if (s.mask) {
       for (int i = 0; i < ShedStemCount; ++i)
-        if (s.voices[i].pitch != old.voices[i].pitch ||
-            s.voices[i].offset != old.voices[i].offset) {
+        if (s.voices[i].offset != old.voices[i].offset) {
           transition();
           break;
         }

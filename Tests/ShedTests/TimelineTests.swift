@@ -238,3 +238,204 @@ private struct TestTransport: Transport {
   s.rollShown = [nil]
   #expect(s.rollCache.entries[s.rollLayers[0]] === original)
 }
+
+@Test @MainActor func noteEditHistory() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  defer { s.close() }
+  s.refreshRollSources()
+  let input = RollInput()
+  let original = PitchNote(key: 49, start: 0, end: 12000)
+  s.rollCache.entries[input]?.notes = [original]
+  s.undo.groupsByEvent = false
+  func change(_ action: () -> Void) {
+    s.undo.beginUndoGrouping()
+    action()
+    s.undo.endUndoGrouping()
+  }
+  change { s.addNote(key: 60, at: 25100, to: input) }
+  let added = try #require(s.noteSelection)
+  #expect(added.note.start == 24000 && added.note.end == 36000)
+  #expect(s.undo.undoActionName == "Notes")
+  let grid = NoteGrid(s.p)
+  let move = NoteDrag(selection: added, grid: grid, resize: false)
+  change { s.replaceNote(added, with: move.preview(delta: 6400, semitones: 5)) }
+  let moved = try #require(s.noteSelection)
+  #expect(moved.note == PitchNote(key: 65, start: 30000, end: 42000))
+  let resize = NoteDrag(selection: moved, grid: grid, resize: true)
+  change { s.replaceNote(moved, with: resize.preview(delta: 12000, semitones: -2)) }
+  let resized = try #require(s.noteSelection)
+  #expect(resized.note.end == 54000 && resized.note.key == 65)
+  change { s.replaceNote(resized, with: nil) }
+  #expect(s.currentNotes == [original])
+  s.edit {
+    $0.speedRatio = 0.7
+    $0.loop = true
+  }
+  s.undo.undo()
+  #expect(s.currentNotes.last == resized.note && s.p.loop && s.p.speedRatio == 0.7)
+  let file = dir.appendingPathComponent("notes.shed")
+  try PackageStore.save(s.p, to: file)
+  #expect(try PackageStore.read(file) == s.p)
+  for _ in 0..<3 { s.undo.undo() }
+  #expect(s.p.noteParts.isEmpty && s.currentNotes == [original])
+  for _ in 0..<4 { s.undo.redo() }
+  #expect(s.currentNotes == [original])
+  change { s.replaceNote(NoteSelection(input: input, index: 0, note: original), with: nil) }
+  s.rollCache.entries[input]?.notes = [resized.note]
+  #expect(s.currentNotes.isEmpty)
+  s.undo.groupsByEvent = true
+  s.rollCache.use { _, _ in [original] }
+  s.retranscribe()
+  await s.rollCache.notesTask?.value
+  #expect(s.p.noteParts[nil] == [original])
+}
+
+@Test @MainActor func rollPointerAndDelete() async throws {
+  _ = NSApplication.shared
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  s.refreshRollSources()
+  s.rollCache.entries[RollInput()]?.notes = []
+  let window = PracticeWindow(
+    contentRect: CGRect(x: 0, y: 0, width: 800, height: 200),
+    styleMask: .titled, backing: .buffered, defer: false)
+  window.session = s
+  window.isReleasedWhenClosed = false
+  defer {
+    window.close()
+    s.close()
+  }
+  let view = TimelineInputView(s, .roll)
+  window.contentView = view
+  view.keys = KeyRange(low: 56, count: 10)
+  func key(_ text: String, _ code: UInt16) throws {
+    window.sendEvent(
+      try #require(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, characters: text,
+          charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)))
+  }
+  func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, clicks: Int = 1) throws
+    -> NSEvent
+  {
+    try #require(
+      NSEvent.mouseEvent(
+        with: type, location: CGPoint(x: x, y: y),
+        modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
+  }
+  try key("n", 45)
+  #expect(s.notationVisible && !s.chartVisible && !s.rollVisible)
+  try key("p", 35)
+  #expect(s.rollVisible && !s.notationVisible)
+  view.mouseDown(with: try event(.leftMouseDown, 201, 90, clicks: 2))
+  view.mouseUp(with: try event(.leftMouseUp, 201, 90, clicks: 2))
+  #expect(s.currentNotes == [PitchNote(key: 60, start: 6000, end: 18000)])
+  view.mouseDown(with: try event(.leftMouseDown, 260, 90))
+  view.mouseDragged(with: try event(.leftMouseDragged, 450, 130))
+  #expect(s.notePreview?.key == 62 && s.currentNotes.first?.key == 60)
+  view.mouseUp(with: try event(.leftMouseUp, 450, 130))
+  #expect(s.currentNotes == [PitchNote(key: 62, start: 12000, end: 24000)])
+  view.mouseDown(with: try event(.leftMouseDown, 798, 130))
+  view.mouseDragged(with: try event(.leftMouseDragged, 590, 130))
+  view.mouseUp(with: try event(.leftMouseUp, 590, 130))
+  #expect(s.currentNotes.first?.end == 18000 && s.notePreview == nil)
+  try key("\u{7f}", 51)
+  #expect(s.currentNotes.isEmpty && !s.trackingTime)
+
+  let bass = try StemAsset(
+    s.track.pcm, kind: .bass, generator: "fixture", source: s.p.primarySource)
+  s.assets[bass.track.id] = bass
+  s.p.stems = [bass.track]
+  s.rollShown = [nil, .bass]
+  s.rollCache.entries[RollInput(bass.track)]?.notes = []
+  s.addNote(key: 60, at: 0, to: RollInput())
+  for clicks in 1...2 {
+    view.mouseDown(with: try event(.leftMouseDown, 601, 130, clicks: clicks))
+    view.mouseUp(with: try event(.leftMouseUp, 601, 130, clicks: clicks))
+  }
+  #expect(s.p.noteParts[nil]?.map(\.key) == [60, 62])
+  #expect(s.p.noteParts[.bass] == nil)
+}
+
+@Test @MainActor func partEditsSurviveAnalysis() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  defer { s.close() }
+  s.refreshRollSources()
+  func install() throws {
+    let bass = try StemAsset(
+      s.track.pcm, kind: .bass, generator: "fixture", source: s.p.primarySource)
+    s.assets[bass.track.id] = bass
+    s.edit(arriving: true) { $0.stems = [bass.track] }
+  }
+  try install()
+  s.rollShown = [.bass]
+  let first = s.rollLayers[0]
+  s.rollCache.entries[first]?.notes = []
+  s.addNote(key: 41, at: 24000, to: first)
+  let before = s.currentNotes
+  try install()
+  #expect(first != s.rollLayers[0] && s.currentNotes == before)
+  let newGrid = try BeatGrid.detected(
+    [0, 22000, 46000, 69000, 91000], downbeats: [0, 91000],
+    generator: "fixture", source: s.p.primarySource)
+  s.edit(arriving: true) {
+    $0.beatGrid = newGrid
+    $0.setKey(tonic: 1, minor: true)
+  }
+  #expect(s.currentNotes == before)
+  s.rollCache.use { _, _ in throw CocoaError(.fileReadUnknown) }
+  s.retranscribe()
+  await s.rollCache.notesTask?.value
+  #expect(s.currentNotes == before)
+  s.rollCache.use { _, _ in [PitchNote(key: 38, start: 0, end: 11000)] }
+  s.retranscribe()
+  s.addNote(key: 43, at: 46000, to: s.rollLayers[0])
+  await s.rollCache.notesTask?.value
+  #expect(s.currentNotes.map(\.key) == [41, 43])
+  #expect(s.p.noteParts[nil] == nil)
+}
+
+@Test @MainActor func undoFreshTranscription() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  defer { s.close() }
+  s.refreshRollSources()
+  let first = PitchNote(key: 62, start: 0, end: 10000)
+  let second = PitchNote(key: 63, start: 0, end: 12000)
+  s.rollCache.entries[RollInput()]?.notes = [first]
+  s.rollCache.use { _, _ in [second] }
+  s.undo.groupsByEvent = false
+  s.undo.beginUndoGrouping()
+  s.retranscribe()
+  await s.rollCache.notesTask?.value
+  s.undo.endUndoGrouping()
+  #expect(s.currentNotes == [second])
+  s.undo.undo()
+  #expect(s.currentNotes == [first])
+  s.undo.redo()
+  #expect(s.currentNotes == [second])
+}
+
+@Test @MainActor func savedNotesWithoutCachedStemAudio() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  defer { s.close() }
+  let asset = try StemAsset(
+    s.track.pcm, kind: .bass, generator: "fixture", source: s.p.primarySource)
+  let note = PitchNote(key: 40, start: 0, end: 24000)
+  s.p.stems = [asset.track]
+  s.p.noteParts[.bass] = [note]
+  s.refreshRollSources()
+  s.rollShown = [.bass]
+  #expect(s.currentNotes == [note])
+  #expect(s.rollCache.entries[RollInput(asset.track)] == nil)
+}

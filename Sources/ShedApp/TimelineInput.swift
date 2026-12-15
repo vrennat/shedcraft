@@ -7,16 +7,19 @@ struct TimelineInput: NSViewRepresentable {
   enum Lane { case overview, ruler, waveform, roll }
   let s: Session
   let lane: Lane
+  var keys: KeyRange? = nil
 
   func makeNSView(context: Context) -> TimelineInputView {
     TimelineInputView(s, lane)
   }
-  func updateNSView(_ view: TimelineInputView, context: Context) {}
+  func updateNSView(_ view: TimelineInputView, context: Context) { view.keys = keys }
   static func dismantleNSView(_ view: TimelineInputView, coordinator: ()) { view.finish() }
 }
 
 final class TimelineInputView: NSView {
   private enum Drag {
+    case note(NoteDrag)
+    case added
     case ruler
     case bar(BeatAnchor)
     case scrub
@@ -26,7 +29,9 @@ final class TimelineInputView: NSView {
   }
   private weak var s: Session?
   let lane: TimelineInput.Lane
+  var keys: KeyRange?
   private var drag: Drag?
+  private var insertionPart: RollInput?
   private var origin = CGPoint.zero
   private var initial = TimeWindow(start: 0, span: 1)
   private var moved = false
@@ -91,6 +96,35 @@ final class TimelineInputView: NSView {
       drag = .scrub
       return
     }
+    if lane == .roll, let keys {
+      // The first click deselects the note. Keep its layer for the second.
+      if event.clickCount == 1 { insertionPart = s.noteSelection?.input }
+      let row = bounds.height / CGFloat(keys.count)
+      let key = keys.low + Int(origin.y / max(0.01, row))
+      let frame = initial.position(origin.x, width)
+      for input in s.rollLayers.reversed() {
+        guard let notes = s.notes(for: input),
+          let index = notes.lastIndex(where: {
+            $0.key == key && $0.start <= frame && frame < $0.end
+          })
+        else { continue }
+        let note = notes[index]
+        let selected = NoteSelection(input: input, index: index, note: note)
+        s.noteSelection = selected
+        let right = initial.x(note.end, width)
+        let handle = min(7, (right - initial.x(note.start, width)) / 3)
+        drag = .note(
+          NoteDrag(selection: selected, grid: NoteGrid(s.p), resize: right - origin.x <= handle))
+        return
+      }
+      let target = s.noteSelection?.input ?? insertionPart ?? s.rollLayers.last!
+      s.noteSelection = nil
+      if event.clickCount == 2 || event.modifierFlags.contains(.option) {
+        drag = .added
+        s.addNote(key: key, at: frame, to: target)
+        return
+      }
+    }
     let page = lane == .overview ? s.timeline.song : initial
     if lane == .overview {
       let left = page.x(initial.start, width)
@@ -129,6 +163,10 @@ final class TimelineInputView: NSView {
     let frame = page.position(p.x, width)
     let delta = Int64((dx / width * CGFloat(page.span)).rounded())
     switch drag {
+    case .added: break
+    case .note(let change):
+      let steps = dy * CGFloat(keys?.count ?? 1) / max(1, bounds.height)
+      s.notePreview = change.preview(delta: delta, semitones: Int(steps.rounded()))
     case .ruler:
       s.timeline.zoom(
         by: exp2(-dy / 100), at: origin.x / width, from: initial,
@@ -149,6 +187,11 @@ final class TimelineInputView: NSView {
     guard let s, let drag else { return }
     let page = lane == .overview ? s.timeline.song : initial
     let frame = page.position(point(event).x, width)
+    if case .added = drag { return }
+    if case .note(let change) = drag {
+      if let preview = s.notePreview { s.replaceNote(change.selection, with: preview) }
+      return
+    }
     if !moved {
       s.seek(frame)
       return
@@ -170,6 +213,7 @@ final class TimelineInputView: NSView {
   func finish() {
     guard drag != nil else { return }
     drag = nil
+    s?.notePreview = nil
     s?.trackingTime = false
     s?.loopPreview = nil
     s?.barPreview = nil

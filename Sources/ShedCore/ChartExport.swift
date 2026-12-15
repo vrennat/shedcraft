@@ -1,6 +1,6 @@
 import Foundation
 
-private func escaped(_ text: String) -> String {
+func escaped(_ text: String) -> String {
   let valid = text.unicodeScalars.filter {
     [9, 10, 13].contains($0.value) || ($0.value >= 32 && $0.value != 0xfffe && $0.value != 0xffff)
   }
@@ -9,9 +9,9 @@ private func escaped(_ text: String) -> String {
 }
 
 extension ChartScore {
-  private func harmony(_ chord: ChordEvent) throws -> String {
+  func harmony(_ chord: ChordEvent, transpose: Int? = nil) throws -> String {
     func pitch(_ tag: String, _ pc: Int) -> String {
-      let name = ChordSymbol.name(pc + project.semitones)
+      let name = ChordSymbol.name(pc + (transpose ?? project.semitones))
       let alter = name.hasSuffix("b") ? "<\(tag)-alter>-1</\(tag)-alter>" : ""
       return "<\(tag)><\(tag)-step>\(name.prefix(1))</\(tag)-step>\(alter)</\(tag)>"
     }

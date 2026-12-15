@@ -116,6 +116,7 @@ struct Deck: View {
           ViewBar(s: s)
           if s.chartVisible { ChordChart(s: s) }
           if s.rollVisible { PianoRoll(s: s) }
+          if s.notationVisible { Notation(s: s) }
         }.frame(maxHeight: .infinity)
       }
     }
@@ -133,7 +134,7 @@ struct Deck: View {
       .hold(saved > 0 ? saved : short ? 150 : 185)
   }
 
-  private var detailed: Bool { s.chartVisible || s.rollVisible }
+  private var detailed: Bool { s.chartVisible || s.rollVisible || s.notationVisible }
 }
 
 struct DeckToggle: ToggleStyle {
@@ -167,10 +168,12 @@ private struct ViewBar: View {
       Toggle(isOn: $s.chartVisible) { Label("Chart", systemImage: "music.note.list") }
         .tip("Chord chart", "Show or hide the chart.", keys: ["C"])
       Toggle(isOn: $s.rollVisible) { Label("Piano roll", systemImage: "pianokeys") }
-        .tip("Piano roll", "Show or hide detected notes.", keys: ["P"])
+        .tip("Piano roll", "Double-click to add. Drag a note to move it or its right edge to resize. Delete removes the selection.", keys: ["P"])
+      Toggle(isOn: $s.notationVisible) { Label("Notation", systemImage: "music.quarternote.3") }
+        .tip("Notation", "Show or hide notation.", keys: ["N"])
       Spacer(minLength: 4)
       if s.chartVisible && !s.p.chords.isEmpty { ChartOptions(s: s) }
-      if s.rollVisible { RollOptions(s: s) }
+      if s.rollVisible || s.notationVisible { RollOptions(s: s) }
     }
     .controlSize(.small).toggleStyle(DeckToggle(color: Color(red: 0.77, green: 0.81, blue: 0.87)))
     .padding(.horizontal, 12).frame(height: 30).background(Color.console)
@@ -269,11 +272,10 @@ private struct ProjectStatus: View {
 
   var body: some View {
     HStack(spacing: 8) {
-      if !s.engineFailure.isEmpty {
+      if !s.playbackFailure.isEmpty {
         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.cue)
-        Text(s.engineFailure).lineLimit(1).tip("Playback engine", s.engineFailure)
-        EnginePicker(label: "Switch engine", selection: s.binding(\.engine)).fixedSize()
-        Button("Dismiss", systemImage: "xmark") { s.engineFailure = "" }
+        Text(s.playbackFailure).lineLimit(1).tip("Playback", s.playbackFailure)
+        Button("Dismiss", systemImage: "xmark") { s.playbackFailure = "" }
           .labelStyle(.iconOnly).buttonStyle(.plain)
       } else if s.job != nil {
         if let progress = s.importProgress {

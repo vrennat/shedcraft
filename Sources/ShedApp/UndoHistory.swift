@@ -22,7 +22,6 @@ extension Project {
     kept.target = other.target
     kept.practice = other.practice
     kept.clearMissingTarget()
-    kept.engine = other.engine
     kept.chordDisplayMode = other.chordDisplayMode
     return kept
   }
@@ -36,6 +35,7 @@ extension Project {
   func changeName(to next: Project) -> String {
     if stems != next.stems { return mixName(to: next) }
     if bands != next.bands || equalizerBypassed != next.equalizerBypassed { return "Equalizer" }
+    if noteParts != next.noteParts { return "Notes" }
     if chords != next.chords { return "Chord" }
     if sections != next.sections { return "Section" }
     if keys != next.keys { return "Key" }

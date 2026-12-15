@@ -96,6 +96,27 @@ private final class MixerTransport: Transport {
   #expect(s.rollSources.count == 7)
   s.rollShown = [.piano, .guitar]
   #expect(s.rollLayers.map(\.kind) == [.guitar, .piano])
+  // The same time and key can belong to two parts. Edit only the selected one.
+  s.rollVisible = true
+  let guitar = try #require(s.rollLayers.first { $0.kind == .guitar })
+  let keys = try #require(s.rollLayers.first { $0.kind == .piano })
+  for input in [guitar, keys] {
+    s.rollCache.entries[input]?.notes = []
+    step { s.addNote(key: 60, at: 0, to: input) }
+  }
+  let selected = try #require(s.noteSelection)
+  let higher = PitchNote(key: 72, start: selected.note.start, end: selected.note.end)
+  step { s.replaceNote(selected, with: higher) }
+  #expect(s.p.noteParts[.guitar] == [selected.note])
+  #expect(s.p.noteParts[.piano] == [higher])
+  s.undo.undo()
+  #expect(s.currentNotes == [selected.note, selected.note])
+  s.undo.redo()
+  s.notationVisible = true
+  s.toggleRollPart(.guitar)
+  #expect(s.currentNotes == [higher])
+  s.toggleRollPart(.guitar)
+  #expect(s.currentNotes.map(\.key).sorted() == [60, 72])
   #expect(Action.solos.count == 6 && Action.mutes.count == 6)
   step {
     s.perform(Action.solos[4])
@@ -126,9 +147,12 @@ private final class MixerTransport: Transport {
   try step { try s.install(generated(.four), replacingWith: .four) }
   #expect(s.p.stems.map(\.kind) == SeparationModel.four.slots && s.audio.count == 4)
   #expect(s.p.practice?.target == nil && s.eqStem == nil && s.p.separationModel == .four)
+  #expect(s.p.noteParts == saved.noteParts && s.currentNotes.isEmpty)
   #expect(s.rollShown == [nil] && s.rollCache.entries.count == 5)
   s.undo.undo()
   #expect(s.p.stems == saved.stems && s.p.separationModel == .six && s.hasStems)
+  s.rollShown = [.guitar, .piano]
+  #expect(s.currentNotes.map(\.key).sorted() == [60, 72])
   #expect(s.undo.canRedo)
   s.edit { $0.practice?.target = .guitar }
   #expect(s.undo.canRedo)
@@ -139,7 +163,7 @@ private final class MixerTransport: Transport {
   transport.accept = false
   s.undo.undo()
   #expect(s.undo.canRedo)
-  #expect(!s.engineFailure.isEmpty)
+  #expect(!s.playbackFailure.isEmpty)
   transport.accept = true
   s.undo.redo()
   #expect(s.hasStems && s.p.separationModel == .four)

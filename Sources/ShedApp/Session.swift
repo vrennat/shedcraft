@@ -117,7 +117,7 @@ extension Player: Transport {
       if stem != nil && p[equalizer: stem] != old { p.originalMix = false }
     }
   }
-  var engineFailure = ""
+  var playbackFailure = ""
   var importProgress: ImportProgress?
   /// When the import's chart landed, so what it brings can fade in rather than pop.
   @ObservationIgnored var chartLanded: ContinuousClock.Instant?
@@ -175,6 +175,10 @@ extension Player: Transport {
       if let eqStem, !p.stems.contains(where: { $0.kind == eqStem }) { self.eqStem = nil }
       if !rollSources.isEmpty { refreshRollSources() }
     }
+    if oldValue.noteParts != p.noteParts {
+      noteSelection = nil
+      requestNotes()
+    }
   }
   private(set) var timelineAnchor: Int64
   private(set) var timelineSections: [SongSection]
@@ -209,14 +213,23 @@ extension Player: Transport {
     let x = timeline.visible.x(frame, 1)
     timeline.zoom(by: factor, at: (0...1).contains(x) ? x : 0.5)
   }
-  var chartVisible = false { didSet { if chartVisible { rollVisible = false } } }
-  var rollVisible = false { didSet { if rollVisible { chartVisible = false } } }
+  var chartVisible = false { didSet { if chartVisible { rollVisible = false; notationVisible = false } } }
+  var rollVisible = false {
+    didSet {
+      if rollVisible { chartVisible = false; notationVisible = false }
+      else { noteSelection = nil }
+    }
+  }
+  var notationVisible = false { didSet { if notationVisible { rollVisible = false; chartVisible = false } } }
+  var notationMode = NotationMode.staff
   let rollCache = RollCache()
   /// The pitch range chosen by hand. Nil fits the visible notes.
   var rollKeys: KeyRange?
+  var noteSelection: NoteSelection?
+  var notePreview: PitchNote?
   var rollSources = [RollInput]()
   /// Which parts the piano roll shows: nil is the original recording.
-  var rollShown: Set<StemKind?> = [nil] { didSet { rollCache.want(rollLayers) } }
+  var rollShown: Set<StemKind?> = [nil] { didSet { noteSelection = nil; requestNotes() } }
   @ObservationIgnored var pitchCheck: Task<Void, Never>?
   var editingChord: ChordDraft?
   var loopName = ""
@@ -245,12 +258,7 @@ extension Player: Transport {
     snapshot = recovery
     recovered = recovery.state != nil
     assets = track.assets
-    var project = track.project
-    if track.diskState == nil, let value = UserDefaults.standard.string(forKey: "stretchEngine"),
-      let engine = StretchEngine(rawValue: value)
-    {
-      project.engine = engine
-    }
+    let project = track.project
     timelineAnchor = project.anchor
     timelineSections = project.sections
     timelineMarkers = project.markers
@@ -307,7 +315,7 @@ extension Player: Transport {
       meters.update(levels, rate: rate, elapsed: min(since, 0.1))
       meteredAt = time
     }
-    if player.renderFailed { engineFailure = "Render failed. Try another engine." }
+    if player.renderFailed { playbackFailure = "Could not render audio." }
     guard let pos = player.poll(at: time) else { return }
     if mic.armed != pos.armed { mic.armed = pos.armed }
     if mic.signalPresent != pos.signalPresent { mic.signalPresent = pos.signalPresent }
@@ -428,7 +436,7 @@ extension Player: Transport {
   }
   func send(frame: Int64 = -1, playing: Int32 = -1) {
     if !player.send(monitor, audio: audio, tone: tone, frame: frame, playing: playing) {
-      engineFailure = "Could not start \(p.engine.rawValue). Try another engine."
+      playbackFailure = "Could not update playback."
     }
   }
   func binding<T>(_ key: WritableKeyPath<Project, T>) -> Binding<T> {
@@ -446,7 +454,7 @@ extension Player: Transport {
     // consumed its entry during replay, so restore the document and register the
     // inverse even if the normal playback send below fails.
     let replay = undo.isUndoing || undo.isRedoing
-    let reconfigure = !replay && (old.engine != next.engine || old.originalMix != next.originalMix
+    let reconfigure = !replay && (old.originalMix != next.originalMix
       || old.stems.map(\.id) != next.stems.map(\.id))
     if reconfigure {
       var candidate = next
@@ -456,12 +464,10 @@ extension Player: Transport {
       }
       let parts = audio(for: candidate)
       guard player.send(candidate, audio: parts, tone: tone, frame: -1, playing: -1) else {
-        engineFailure = old.engine == next.engine
-          ? "Could not switch stems. Kept the current mix."
-          : "\(next.engine.rawValue) unavailable. Keeping \(old.engine.rawValue)."
+        playbackFailure = "Could not switch stems. Kept the current mix."
         return
       }
-      engineFailure = ""
+      playbackFailure = ""
     }
     // Only the first change of a drag is recorded, so undo returns to where it started.
     // Undo and redo always record, to build each other's history.

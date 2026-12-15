@@ -61,7 +61,7 @@ struct RollGrid: View {
     let page = s.timeline.visible
     let sources = s.rollLayers
     let layers = sources.map { input in
-      let all = s.rollCache.entries[input]?.notes ?? []
+      let all = s.notes(for: input) ?? []
       return RollLayer(
         kind: input.kind,
         notes: all.filter { $0.start < page.end + page.span && $0.end > page.start - page.span })
@@ -75,7 +75,10 @@ struct RollGrid: View {
           page: page, keys: keys, layers: layers, grid: s.timing, loop: s.loopBounds,
           markers: s.timelineMarkers)
         RollCursor(s: s, page: page)
-        TimelineInput(s: s, lane: .roll)
+        if let selection = s.noteSelection {
+          NoteHighlight(note: s.notePreview ?? selection.note, keys: keys, page: page)
+        }
+        TimelineInput(s: s, lane: .roll, keys: keys)
       }.clipped()
     }.background(Color.desk)
   }
@@ -176,6 +179,29 @@ private struct KeyInput: NSViewRepresentable {
         remainder -= CGFloat(step)
         keys = KeyRange(low: keys.low + step, count: keys.count)
         apply?(keys)
+      }
+    }
+  }
+}
+
+private struct NoteHighlight: View {
+  let note: PitchNote
+  let keys: KeyRange
+  let page: TimeWindow
+
+  var body: some View {
+    Canvas { context, size in
+      let h = size.height / CGFloat(keys.count)
+      let x = page.x(note.start, size.width)
+      let w = max(2, page.x(note.end, size.width) - x)
+      let y = CGFloat(keys.high - note.key) * h
+      let rect = CGRect(x: x, y: y, width: w, height: h)
+      let path = Path(roundedRect: rect, cornerRadius: min(3, h / 4))
+      context.fill(path, with: .color(.signal.opacity(0.8)))
+      context.stroke(path, with: .color(.primary), lineWidth: 1.5)
+      if w > 9 {
+        let grip = CGRect(x: rect.maxX - 4, y: y + 1, width: 2, height: max(1, h - 2))
+        context.fill(Path(grip), with: .color(.primary))
       }
     }
   }

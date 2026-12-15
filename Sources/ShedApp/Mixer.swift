@@ -5,16 +5,6 @@ import ShedCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct EnginePicker: View {
-  let label: String
-  @Binding var selection: StretchEngine
-  var body: some View {
-    Picker(label, selection: $selection) {
-      ForEach(StretchEngine.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-    }
-  }
-}
-
 extension Session {
   var monitor: Project {
     var result = p
@@ -70,7 +60,7 @@ extension Session {
     let next = try result.applying(to: p)
     edit(arriving: true) { $0 = next }
     // The chart is where chords appear, so show it.
-    if !rollVisible { chartVisible = true }
+    if !rollVisible && !notationVisible { chartVisible = true }
     let found = next.sections.count > 1 ? "" : "No distinct sections were found."
     let tip =
       stems.contains { $0.track.external == nil } ? "" : "Separate stems first for better chords."
@@ -186,7 +176,7 @@ extension Session {
     guard job == nil, !suspended else { return }
     importProgress = ImportProgress()
     // The chart takes its place at once, so nothing moves when the chords arrive.
-    if !rollVisible { chartVisible = true }
+    if !rollVisible && !notationVisible { chartVisible = true }
     run("Estimating tempo") { session in
       defer { session.importProgress = nil }
       await tempo.value

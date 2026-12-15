@@ -1,11 +1,5 @@
 import Foundation
 
-public enum StretchEngine: String, Codable, CaseIterable, Sendable {
-  case signalsmith = "Signalsmith"
-  case bungee = "Bungee"
-  case apple = "AUTimePitch"
-}
-
 public enum StemKind: String, Codable, CaseIterable, Sendable {
   case drums, bass, vocals, other, guitar, piano
   public var slot: Int { Self.allCases.firstIndex(of: self)! }

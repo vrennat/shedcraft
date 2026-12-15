@@ -1,39 +1,10 @@
-#include "ShedDSP.h"
 #include "TimeStretcher.hpp"
-#define SIGNALSMITH_USE_ACCELERATE
-#include "stretch/signalsmith-stretch.h"
 #include <AudioToolbox/AudioToolbox.h>
+#include <algorithm>
+#include <cmath>
+#include <vector>
 
 namespace shed {
-class Signalsmith final : public TimeStretcher {
-  signalsmith::stretch::SignalsmithStretch<float> dsp{42};
-  double speed = 1;
-  bool prime = true;
-  int lead = 0;
-
-public:
-  bool prepare(double rate, int channels, int) override {
-    dsp.configure(channels, int(rate * .16), int(rate * .01));
-    return true;
-  }
-  void setSpeedAndPitch(double ratio, double pitch) override {
-    speed = ratio;
-    dsp.setTransposeSemitones(pitch);
-  }
-  void reset() override { prime = true; }
-  bool process(Source source, double frame, float **out, int count) override {
-    int64_t start = std::floor(frame);
-    if (prime) {
-      lead = dsp.outputSeekLength(speed);
-      dsp.outputSeek(Source::Window{source, start}, lead);
-      prime = false;
-    }
-    int input = int(std::floor(frame + speed * count) - start);
-    dsp.process(Source::Window{source, start + lead}, input, out, count);
-    return true;
-  }
-};
-
 // AU pulls its own input quanta. Discard its reported latency after each reset.
 class Apple final : public TimeStretcher {
   AudioUnit unit = nullptr;
@@ -146,29 +117,7 @@ public:
     return !err;
   }
 };
-std::unique_ptr<TimeStretcher> makeEngine(int kind) {
-  switch (kind) {
-  case ShedSignalsmith: return std::make_unique<Signalsmith>();
-  case ShedApple: return std::make_unique<Apple>();
-  case ShedBungee: return bungeeEngine();
-  default: return nullptr;
-  }
+std::unique_ptr<TimeStretcher> makeTimePitch() {
+  return std::make_unique<Apple>();
 }
 } // namespace shed
-
-bool shedStretch(int kind, double rate, double speed, double pitch,
-                 const float *l, const float *r, int64_t frames, float *outL,
-                 float *outR, int64_t outputFrames) {
-  auto engine = shed::makeEngine(kind);
-  if (!engine || !engine->prepare(rate, 2, 512))
-    return false;
-  engine->setSpeedAndPitch(speed, pitch);
-  for (int64_t i = 0; i < outputFrames;) {
-    int n = int(std::min<int64_t>(512, outputFrames - i));
-    float *out[] = {outL + i, outR + i};
-    if (!engine->process({{l, r}, frames}, i * speed, out, n))
-      return false;
-    i += n;
-  }
-  return true;
-}
