@@ -113,35 +113,39 @@ private func prepare(_ audio: URL, into cache: URL) async throws {
     model: splitModel.model, archive: try #require(try splitModel.installed()))
   for file in missing {
     let name = file.deletingPathExtension().lastPathComponent
-    let track = try await Track.open(file)
-    var project = track.project
-    let beats = try await tracker.track(track.pcm) { _ in }
-    try project.replaceGrid(
-      BeatGrid.detected(
-        beats.beats, downbeats: beats.downbeats, generator: "cache",
-        source: project.primarySource))
-    let stems = try await demucs.split(
-      track.pcm, source: project.primarySource, progress: { _ in })
-    let harmony = try #require(AnalysisActor.harmony(stems, source: project.primarySource))
-    let samples = harmony.left + harmony.right
-    try samples.withUnsafeBufferPointer { Data(buffer: $0) }.write(
-      to: cache.appending(path: name + ".f32"))
-    let grid = project.resolvedGrid
-    let cached = Cached(
-      rate: harmony.rate, typicalBPM: grid.typicalBPM(rate: harmony.rate) ?? 0,
-      beats: grid.beats.map(\.sourceFrame),
-      downbeats: grid.beats.filter(\.isDownbeat).map(\.sourceFrame), meter: grid.meter.numerator)
-    try JSONEncoder().encode(cached).write(to: cache.appending(path: name + ".json"))
-    let composed = file.deletingPathExtension().appendingPathExtension("truth.json")
-    let annotated = file.deletingPathExtension().appendingPathExtension("json")
-    let target = cache.appending(path: name + ".truth.json")
-    if FileManager.default.fileExists(atPath: composed.path) {
-      try FileManager.default.copyItem(at: composed, to: target)
-    } else if let data = try? Data(contentsOf: annotated) {
-      let annotation = try JSONDecoder().decode(Annotation.self, from: data)
-      try JSONEncoder().encode(truth(annotation)).write(to: target)
+    do {
+      let track = try await Track.open(file)
+      var project = track.project
+      let beats = try await tracker.track(track.pcm) { _ in }
+      try project.replaceGrid(
+        BeatGrid.detected(
+          beats.beats, downbeats: beats.downbeats, generator: "cache",
+          source: project.primarySource))
+      let stems = try await demucs.split(
+        track.pcm, source: project.primarySource, progress: { _ in })
+      let harmony = try #require(AnalysisActor.harmony(stems, source: project.primarySource))
+      let samples = harmony.left + harmony.right
+      try samples.withUnsafeBufferPointer { Data(buffer: $0) }.write(
+        to: cache.appending(path: name + ".f32"))
+      let grid = project.resolvedGrid
+      let cached = Cached(
+        rate: harmony.rate, typicalBPM: grid.typicalBPM(rate: harmony.rate) ?? 0,
+        beats: grid.beats.map(\.sourceFrame),
+        downbeats: grid.beats.filter(\.isDownbeat).map(\.sourceFrame), meter: grid.meter.numerator)
+      try JSONEncoder().encode(cached).write(to: cache.appending(path: name + ".json"))
+      let composed = file.deletingPathExtension().appendingPathExtension("truth.json")
+      let annotated = file.deletingPathExtension().appendingPathExtension("json")
+      let target = cache.appending(path: name + ".truth.json")
+      if FileManager.default.fileExists(atPath: composed.path) {
+        try FileManager.default.copyItem(at: composed, to: target)
+      } else if let data = try? Data(contentsOf: annotated) {
+        let annotation = try JSONDecoder().decode(Annotation.self, from: data)
+        try JSONEncoder().encode(truth(annotation)).write(to: target)
+      }
+      print("Tracks cached", name)
+    } catch {
+      print("Tracks skipped", name, error)
     }
-    print("Tracks cached", name)
   }
 }
 
