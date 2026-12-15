@@ -200,9 +200,11 @@ enum KeyEstimator {
   /// Whether the key's scale has this chord. Shapes without a third fit on
   /// their root alone.
   static func fits(root: Int, quality: String, tonic: Int, isMinor: Bool) -> Bool {
-    let degree = (root - tonic + 12) % 12
-    let third = third(quality)
-    return (isMinor ? minor : major).contains {
+    fits(degree: (root - tonic + 12) % 12, third: third(quality), isMinor: isMinor)
+  }
+
+  private static func fits(degree: Int, third: Bool?, isMinor: Bool) -> Bool {
+    (isMinor ? minor : major).contains {
       $0[degree] != nil && (third == nil || $0[degree] == third)
     }
   }
@@ -211,36 +213,72 @@ enum KeyEstimator {
     ["maj", "7", "maj7"].contains(quality) ? false : ["m", "m7"].contains(quality) ? true : nil
   }
 
-  /// The share of chorded time each key can explain. The chords are steadier
-  /// evidence than the raw chroma, where a strong fifth looks like a new tonic.
-  private static func chordEvidence(
-    _ beats: [BeatFeatures], _ chords: [ChordEvent], tonic: Int, isMinor: Bool
-  ) -> (diatonic: Double, home: Double, bass: Double) {
-    var total = 0.0
-    var diatonic = 0.0
-    var home = 0.0
-    var bass = 0.0
+  // Weights of a softmax over the 24 keys, fitted on composed and rendered test
+  // songs, on band mixes from the AAM dataset and on the odd-numbered halves of
+  // the GiantSteps key and Schubert Winterreise datasets. The even-numbered halves are for scoring. The pairs
+  // are indexed major, minor; notes and degrees are counted from the tonic.
+  private static let profileWeight = 2.81
+  private static let diatonicWeight = 1.92
+  private static let homeWeight = 3.30
+  private static let tonicBassWeight = 0.51
+  private static let firstWeight = 0.41
+  private static let lastWeight = 0.81
+  private static let bias = [0.07, -0.07]
+  private static let chromaWeights = [
+    [3.10, -1.85, -4.53, 0.48, 3.26, 2.82, -5.31, 1.78, 0.52, 1.30, -8.54, 1.82],
+    [2.48, 0.77, 2.45, 0.38, -2.23, -7.24, 1.13, -3.38, -0.22, -3.15, 3.91, 4.09],
+  ]
+  private static let bassWeights = [
+    [-1.92, -0.15, -1.30, -0.28, -0.79, 0.22, -1.10, 0.01, -0.73, 0.92, 2.76, -1.72],
+    [1.67, 2.47, -2.21, -0.09, -0.01, 0.21, -3.00, 0.52, 3.10, 0.38, 0.23, 0.16],
+  ]
+  // Per degree above the tonic: chords with a major third, a minor one, neither.
+  private static let chordWeights: [[[Double]]] = [
+    [
+      [-0.53, 0.67, -0.65],
+      [-0.32, 0.15, 0.11],
+      [0.25, 0.06, 0.00],
+      [-0.39, 0.14, 0.09],
+      [-0.33, -0.59, 0.08],
+      [-0.02, -0.30, -0.63],
+      [0.23, -0.05, -0.01],
+      [1.09, -0.72, 0.17],
+      [0.18, 0.26, 0.02],
+      [0.35, 0.17, 0.13],
+      [0.94, -0.07, -0.11],
+      [0.02, -0.89, 0.17],
+    ],
+    [
+      [1.82, 0.73, -0.37],
+      [-0.33, 2.71, -0.11],
+      [-0.13, -1.06, -0.11],
+      [-2.05, -0.19, 0.17],
+      [-0.06, -0.55, 0.04],
+      [-1.69, -0.23, 0.17],
+      [-0.32, 0.33, -0.07],
+      [0.31, -0.16, 0.39],
+      [0.22, -0.50, 0.74],
+      [-0.03, 0.82, -0.19],
+      [0.24, -1.21, 0.08],
+      [-0.05, 0.31, -0.10],
+    ],
+  ]
+
+  static func estimate(_ beats: [BeatFeatures], chords: [ChordEvent]) -> [KeySegment] {
+    // Only chorded time counts: drums and silence say nothing about the key.
+    var histogram = [Double](repeating: 0, count: 12)
+    var low = histogram
+    var time = 0.0
+    var sounds = [Int: Double]()  // root * 3 + third
     for (beat, chord) in zip(beats, chords) {
       guard let root = chord.rootPitchClass else { continue }
       let length = Double(beat.end - beat.start)
-      total += length
-      bass += length * beat.bass[tonic]
-      let degree = (root - tonic + 12) % 12
-      let third = third(chord.quality)
-      if fits(root: root, quality: chord.quality, tonic: tonic, isMinor: isMinor) {
-        diatonic += length
-      }
-      if degree == 0 && (third == nil || third == isMinor) { home += length }
-    }
-    guard total > 0 else { return (0, 0, 0) }
-    return (diatonic / total, home / total, bass / total)
-  }
-
-  static func estimate(_ beats: [BeatFeatures], chords: [ChordEvent]) -> [KeySegment] {
-    var histogram = [Double](repeating: 0, count: 12)
-    for (beat, chord) in zip(beats, chords) where chord.rootPitchClass != nil {
+      time += length
+      let kind = third(chord.quality).map { $0 ? 1 : 0 } ?? 2
+      sounds[root * 3 + kind, default: 0] += length
       for i in 0..<12 {
-        histogram[i] += beat.chroma[i] * Double(beat.end - beat.start)
+        histogram[i] += beat.chroma[i] * length
+        low[i] += beat.bass[i] * length
       }
     }
     func centered(_ x: [Double]) -> [Double] {
@@ -249,7 +287,10 @@ enum KeyEstimator {
     }
     let x = centered(histogram)
     let spread = sqrt(x.reduce(0) { $0 + $1 * $1 })
-    guard let end = beats.last?.end, spread > 0 else { return [] }
+    guard let end = beats.last?.end, spread > 0, time > 0 else { return [] }
+    let sum = histogram.reduce(0, +)
+    histogram = histogram.map { $0 / sum }
+    low = low.map { $0 / time }
     let played = chords.compactMap(\.rootPitchClass)
     var best = -Double.infinity
     var key = KeySegment(startFrame: 0, endFrame: end, tonicPitchClass: 0, isMinor: false)
@@ -258,13 +299,31 @@ enum KeyEstimator {
       let norm = sqrt(y.reduce(0) { $0 + $1 * $1 })
       for tonic in 0..<12 {
         var correlation = 0.0
-        for j in 0..<12 { correlation += x[(tonic + j) % 12] * y[j] }
-        let chords = chordEvidence(beats, chords, tonic: tonic, isMinor: mode == 1)
-        // Songs tend to begin and, more often, end at home.
-        let edges = (played.first == tonic ? 0.5 : 0) + (played.last == tonic ? 1.0 : 0)
-        let score =
-          correlation / (norm * spread) + chords.diatonic + 0.8 * chords.home
-          + 0.3 * chords.bass + 0.05 * edges
+        var notes = 0.0
+        for j in 0..<12 {
+          let i = (tonic + j) % 12
+          correlation += x[i] * y[j]
+          notes += chromaWeights[mode][j] * histogram[i] + bassWeights[mode][j] * low[i]
+        }
+        var diatonic = 0.0
+        var home = 0.0
+        var degrees = 0.0
+        for (sound, length) in sounds {
+          let root = sound / 3
+          let kind = sound % 3
+          let degree = (root - tonic + 12) % 12
+          let third: Bool? = kind == 2 ? nil : kind == 1
+          if fits(degree: degree, third: third, isMinor: mode == 1) { diatonic += length }
+          if degree == 0 && (third == nil || third == (mode == 1)) { home += length }
+          degrees += chordWeights[mode][degree][kind] * length
+        }
+        var score =
+          profileWeight * correlation / (norm * spread) + tonicBassWeight * low[tonic]
+        score += (diatonicWeight * diatonic + homeWeight * home + degrees) / time
+        score += bias[mode] + notes
+        // Songs tend to begin and end at home.
+        if played.first == tonic { score += firstWeight }
+        if played.last == tonic { score += lastWeight }
         if score > best {
           best = score
           key.tonicPitchClass = tonic
