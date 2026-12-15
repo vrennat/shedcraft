@@ -67,6 +67,7 @@
 		A34C424E5534D671ED493C00 /* PackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF970F5CCCAF24391AE34772 /* PackageStore.swift */; };
 		A88662162E8B174BCB3414D0 /* Cache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B1CC717EC3A23F074C28D85 /* Cache.swift */; };
 		AB96667441BF98E8F4962EC2 /* NoteMIDI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DAE04AB2B0A584F7ED5DA2 /* NoteMIDI.swift */; };
+		ACC0F009AF8F76DD6D43087B /* UpdateCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4536C7CBCB60D819E961515 /* UpdateCheck.swift */; };
 		AF6D503FEECA8C66B8240799 /* Graph.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A306FC3128DE829B48AA1AFC /* Graph.cpp */; };
 		B0EF4B7DC06A35DD6403E7DF /* ChartPrint.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6388FA92D04A31B74E6768 /* ChartPrint.swift */; };
 		B13ADE14DE6B82BBCC442688 /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = DF1785F57C20491416272DFC /* libc++.tbd */; };
@@ -250,6 +251,7 @@
 		AA095A2ABA42CCC12D6BFC55 /* RollGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RollGrid.swift; sourceTree = "<group>"; };
 		AC2BD9C6FAAE4F2C1B84B909 /* Stretcher.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Stretcher.cpp; sourceTree = "<group>"; };
 		B1D2AE2AEF31D59CC6B95EA8 /* ScrubValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrubValue.swift; sourceTree = "<group>"; };
+		B4536C7CBCB60D819E961515 /* UpdateCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCheck.swift; sourceTree = "<group>"; };
 		BB5A980360C108B409C7B9AB /* Harmony.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Harmony.swift; sourceTree = "<group>"; };
 		BC2B4268FF1EC2A1C547A2C5 /* Meters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Meters.swift; sourceTree = "<group>"; };
 		BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = TimeStretcher.hpp; sourceTree = "<group>"; };
@@ -449,6 +451,7 @@
 				8F63DFE8747E66DEB83E2A9D /* TimelineInput.swift */,
 				55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */,
 				5BEAA597B6C9AB82A9D3BFD9 /* TransportBar.swift */,
+				B4536C7CBCB60D819E961515 /* UpdateCheck.swift */,
 				28AACAF832CB8A68401C5661 /* Wave.swift */,
 				C93065DCD7D9D1DCE94C5DFF /* Welcome.swift */,
 				149CD8FF70EF53114CA5B507 /* YouTubeImport.swift */,
@@ -748,6 +751,7 @@
 				C10A39E3AA4801669347108C /* TimelineInput.swift in Sources */,
 				CDC1823B266C2B6694A59BDA /* Tooltip.swift in Sources */,
 				C7A3DD57B58550D5629DD5A9 /* TransportBar.swift in Sources */,
+				ACC0F009AF8F76DD6D43087B /* UpdateCheck.swift in Sources */,
 				CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */,
 				F7E25142F752484A2F67AD35 /* Welcome.swift in Sources */,
 				5D9B76C556EA6FF6DD2C0918 /* YouTubeImport.swift in Sources */,

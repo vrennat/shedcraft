@@ -27,6 +27,9 @@ import UniformTypeIdentifiers
     let app = menu("Shedcraft")
     app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target =
       self
+    app.addItem(
+      withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: ""
+    ).target = self
     app.addItem(.separator())
     app.addItem(
       withTitle: "Quit Shedcraft", action: #selector(NSApplication.terminate(_:)),
@@ -98,6 +101,7 @@ import UniformTypeIdentifiers
     youtubePanel?.makeKeyAndOrderFront(nil)
   }
   @objc func settings() { preferences.open() }
+  @objc func checkForUpdates() { Task { await UpdateCheck.run() } }
   @objc func largerChart() { ChartSize.change(by: 1) }
   @objc func smallerChart() { ChartSize.change(by: -1) }
   @objc func defaultChart() { ChartSize.reset() }

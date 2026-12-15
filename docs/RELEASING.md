@@ -25,4 +25,6 @@ release on `vrennat/shedcraft`, plus a Homebrew cask in `vrennat/homebrew-tap`.
    of the DMG from the release page in a browser (so it carries the quarantine flag). Gatekeeper must open
    it without a warning.
 
-There is no self-updater. People update with `brew upgrade --cask shedcraft` or by downloading the next release.
+There is no self-updater. **Shedcraft > Check for Updates…** asks the GitHub releases API when the user
+chooses it (never at launch) and opens the release page if a newer tag exists. People otherwise update with
+`brew upgrade --cask shedcraft` or by downloading the next release.
