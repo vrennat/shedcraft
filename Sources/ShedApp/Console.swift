@@ -202,7 +202,6 @@ private struct Strip: View, @MainActor Equatable {
     HStack(spacing: 3) {
       Text(title).font(.system(size: 11, weight: .bold))
       if stem.octaveUpMonitor { tag("8va") }
-      if stem.followsGlobalPitch { tag("♯♭") }
       if let equalizer = stem.equalizer, equalizer.shapesSound {
         tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
       }
