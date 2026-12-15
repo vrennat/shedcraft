@@ -17,4 +17,5 @@ export SWIFTPM_MODULECACHE_OVERRIDE="$CLANG_MODULE_CACHE_PATH"
 # Run the AVFoundation and system archive fixtures serially. Keep C++ DSP
 # optimized even in the test build, as in the standalone render probe.
 swift test --no-parallel -Xcxx -O3 --scratch-path "${SHED_TEST_BUILD:-.build}" --disable-sandbox --cache-path .build/cache --config-path .build/config --security-path .build/security
-scripts/test-dsp.sh
+# CI runs the sanitized DSP tests as their own job.
+[[ -n ${SHED_SKIP_DSP:-} ]] || scripts/test-dsp.sh

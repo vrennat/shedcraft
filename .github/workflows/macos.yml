@@ -1,7 +1,14 @@
 name: Practice player
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
+# A newer push to the same branch or PR makes the older run pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: macos-26
@@ -10,10 +17,31 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/check-licenses.sh
-      - run: xcodebuild -project Shedcraft.xcodeproj -scheme ShedApp -configuration Release -derivedDataPath .build/Xcode -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
-      - run: scripts/check-render.sh
+      # The cold build is most of this job. A restored cache makes it incremental.
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
+          restore-keys: swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
       - run: scripts/test-offline.sh
         env:
           SHED_TEST_AAC: "1"
+          SHED_SKIP_DSP: "1"
+  dsp:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: brew install llvm
       - run: scripts/test-dsp.sh --rtsan
+  # The Release build and the real-time render check only matter for what ships.
+  release-build:
+    if: github.event_name == 'push'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: xcodebuild -project Shedcraft.xcodeproj -scheme ShedApp -configuration Release -derivedDataPath .build/Xcode -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - run: scripts/check-render.sh
