@@ -11,7 +11,7 @@ import Testing
 /// `name.json`. Every annotation field is optional and only those present are
 /// scored. Times are in seconds. `scripts/eval-data.py` writes this layout.
 /// Audio and annotations stay outside the repository.
-private struct Truth: Decodable {
+private struct Annotated: Decodable {
   struct Span: Decodable {
     let start, end: Double
     let label: String
@@ -109,7 +109,7 @@ func accuracy() async throws {
   var scores = [String: [String: [Double]]]()
   for song in songs {
     let annotation = song.deletingPathExtension().appendingPathExtension("json")
-    let truth = try JSONDecoder().decode(Truth.self, from: Data(contentsOf: annotation))
+    let truth = try JSONDecoder().decode(Annotated.self, from: Data(contentsOf: annotation))
     let dataset = song.deletingLastPathComponent().lastPathComponent
     let track = try await Track.open(song)
     var project = track.project
