@@ -75,7 +75,9 @@ struct Deck: View {
           equalizerHeight, short: short, window: height, detailed: detailed),
         range: Self.equalizerRange(window: height, detailed: detailed)
       ) { equalizerHeight = Double($0) }
-      ProjectStatus(s: s)
+      if s.job != nil || !s.playbackFailure.isEmpty || !s.stemMessage.isEmpty || !s.message.isEmpty {
+        ProjectStatus(s: s)
+      }
     }
   }
 
@@ -93,10 +95,7 @@ struct Deck: View {
     return VStack(spacing: 0) {
       VStack(spacing: 0) {
         HStack(spacing: 0) {
-          if detailed {
-            Text("Bar").font(.caption.bold()).foregroundStyle(Color.ink).frame(
-              width: PianoRoll.gutter)
-          }
+          if detailed { Color.clear.frame(width: PianoRoll.gutter, height: 1) }
           BarRuler(s: s)
         }.background(Color.console)
         Wave(s: s, overview: false)
@@ -134,7 +133,10 @@ struct Deck: View {
       .hold(saved > 0 ? saved : short ? 150 : 185)
   }
 
-  private var detailed: Bool { s.chartVisible || s.rollVisible || s.notationVisible }
+  private var detailed: Bool {
+    s.rollVisible || s.notationVisible
+      || (s.chartVisible && (s.importProgress == nil || !s.chart.lines.isEmpty))
+  }
 }
 
 struct DeckToggle: ToggleStyle {
@@ -293,17 +295,13 @@ private struct ProjectStatus: View {
           .foregroundStyle(warning ? Color.signal : .ink)
         Text(message).lineLimit(1).tip("Project", message)
           .accessibilityLabel(message)
-        Button("Dismiss", systemImage: "xmark") {
-          if warning { s.stemMessage = "" } else { s.message = "" }
-        }.labelStyle(.iconOnly).buttonStyle(.plain)
-      } else {
-        Text("Shift-drag to scrub    ·    Drag to loop    ·    Space to play or stop")
+        if warning || s.libraryFailure == nil || s.location != nil {
+          Button("Dismiss", systemImage: "xmark") {
+            if warning { s.stemMessage = "" } else { s.message = "" }
+          }.labelStyle(.iconOnly).buttonStyle(.plain)
+        }
       }
       Spacer(minLength: 2)
-      Button("Send Feedback…") {
-        NSApp.sendAction(#selector(Application.sendFeedback), to: nil, from: nil)
-      }
-      .buttonStyle(.plain).tip("Send feedback", "Write to the developer.", keys: ["⇧⌘F"])
     }
     .font(.caption).foregroundStyle(Color.ink).controlSize(.small)
     .padding(.horizontal, 12).frame(height: 26).background(Color.console)

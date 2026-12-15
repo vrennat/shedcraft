@@ -84,6 +84,16 @@ private let example = FeedbackMetadata(
   #expect(home.lines.last?.value == "None open")
 }
 
+@Test func feedbackIncludesNullKeyWhenAnalysisHasNotFinished() throws {
+  var metadata = example
+  metadata.song?.key = nil
+  let payload = FeedbackPayload(installId: UUID(), text: "x", screenshot: nil, metadata: metadata)
+  let body = try #require(try JSONSerialization.jsonObject(with: payload.body()) as? [String: Any])
+  let details = try #require(body["metadata"] as? [String: Any])
+  let song = try #require(details["song"] as? [String: Any])
+  #expect(song["key"] is NSNull)
+}
+
 @Test func previewNamesTheScreenshotInsteadOfSpellingItOut() throws {
   let shot = FeedbackScreenshot(type: .jpeg, data: Data(count: 5000))
   let text = try FeedbackPayload(
@@ -135,11 +145,64 @@ private let example = FeedbackMetadata(
   await outbox.fail(with: .offline)
   await model.send()
   #expect(model.phase == .failed(FeedbackError.offline.message))
+  #expect(model.canEdit)
   #expect(model.text == "Please add a metronome volume.")
   await outbox.fail(with: nil)
   await model.send()
   #expect(model.phase == .sent)
   #expect(await outbox.bodies.count == 1)
+}
+
+@Test @MainActor func feedbackRequiresExplicitScreenshotOptIn() async throws {
+  let outbox = Outbox()
+  let shot = FeedbackScreenshot(type: .png, data: Data([1, 2, 3]))
+  let model = FeedbackModel(
+    metadata: example, capture: (shot, NSImage(size: NSSize(width: 1, height: 1))),
+    installation: UUID(), transport: outbox)
+  model.text = "x"
+  #expect(!model.includeScreenshot)
+  await model.send()
+  let body = try #require(await outbox.bodies.first)
+  let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+  #expect(object["screenshot"] is NSNull)
+}
+
+@Test @MainActor func feedbackKeepsTheChosenScreenshotWhileSending() async throws {
+  @MainActor final class InFlight: FeedbackTransport {
+    weak var form: FeedbackModel?
+
+    func send(_ body: Data) async {
+      guard let form else {
+        Issue.record("Missing feedback form")
+        return
+      }
+      #expect(form.phase == .sending)
+      #expect(!form.canEdit)
+      #expect(!form.canSend)
+      form.includeScreenshot = false
+      #expect(form.includeScreenshot)
+      #expect((try? form.payload.body()) == body)
+      if let path = ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] {
+        let url = URL(fileURLWithPath: path).appending(path: "feedback-sending.png")
+        do {
+          try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+          try render(FeedbackView(model: form) {}, to: url)
+        } catch { Issue.record(error) }
+      }
+    }
+  }
+
+  let transport = InFlight()
+  let shot = FeedbackScreenshot(type: .png, data: Data([1, 2, 3]))
+  let model = FeedbackModel(
+    metadata: example, capture: (shot, NSImage(size: NSSize(width: 1, height: 1))),
+    installation: UUID(), transport: transport)
+  transport.form = model
+  model.text = "The loop handles feel late."
+  model.includeScreenshot = true
+  await model.send()
+  #expect(model.phase == .sent)
 }
 
 @Test @MainActor func leavingTheScreenshotOutSendsNone() async throws {
@@ -149,6 +212,8 @@ private let example = FeedbackMetadata(
     metadata: example, capture: (shot, NSImage(size: NSSize(width: 1, height: 1))),
     installation: UUID(), transport: outbox)
   model.text = "x"
+  model.includeScreenshot = true
+  #expect(model.payload.screenshot == shot)
   model.includeScreenshot = false
   await model.send()
   let body = try #require(await outbox.bodies.first)
@@ -197,6 +262,7 @@ private let example = FeedbackMetadata(
       let failing = FeedbackModel(
         metadata: example, capture: (shot, image), installation: UUID(), transport: outbox)
       failing.text = text
+      failing.includeScreenshot = true
       await failing.send()
       try render(FeedbackView(model: failing) {}, to: folder.appending(path: "feedback-\(name).png"))
     } else {

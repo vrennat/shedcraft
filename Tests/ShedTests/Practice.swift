@@ -195,30 +195,15 @@ func frequency(_ samples: [Float]) -> Double {
   }
 }
 
-@Test @MainActor func diagnosticsOptOut() throws {
-  final class Probe: TelemetryClient {
-    var pendingPayloads = [Data]()
-    func record(_ feature: Feature, installation: UUID) {
-      pendingPayloads.append(Data(feature.rawValue.utf8))
-    }
-    func stopAndDiscard() { pendingPayloads.removeAll() }
-  }
+@Test @MainActor func feedbackIdentityCanBeReset() throws {
   let name = UUID().uuidString
   let defaults = try #require(UserDefaults(suiteName: name))
   defer { defaults.removePersistentDomain(forName: name) }
-  let stub = Diagnostics(defaults: defaults)
-  stub.use(.playback)
-  #expect(stub.enabled && stub.pending.isEmpty)
-  let subject = Diagnostics(client: Probe(), defaults: defaults)
-  subject.use(.loop)
-  #expect(subject.pending.count == 1)
-  subject.enabled = false
-  subject.use(.export)
-  #expect(subject.pending.isEmpty)
-  let id = subject.installation
-  subject.rotate()
-  #expect(subject.installation != id)
-  #expect(!stub.enabled)
+  let identity = FeedbackIdentity(defaults: defaults)
+  let first = identity.installation
+  #expect(FeedbackIdentity(defaults: defaults).installation == first)
+  identity.rotate()
+  #expect(identity.installation != first)
 }
 
 @Test func wrapDoesNotLeakFollowingAudio() throws {

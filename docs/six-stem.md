@@ -1,20 +1,28 @@
-# Optional six-stem separation
+# Six-stem separation
 
-New recordings use four stems. Choose **6 stems** in **Mix** or **Original** and run separation.
-A successful split replaces the entire set, including imported parts, in one undo step.
-Existing fader, mute, solo, pitch and EQ settings carry over by instrument.
-The project stores the successful separator ID in `separationModel` (schema 2).
-A failed split leaves the previous selection and mix intact. A single external file
-replaces just its slot. A four-part generated mix already includes guitar and piano
-in Other, so it offers only those four replacement slots.
+New songs use **6 stems** by default in Shedcraft 0.1.0. The first import
+downloads the 66 MB HTDemucs model and separates Drums, Bass, Vocals, Other,
+Guitar and Piano on your Mac. Other instruments can bleed into Piano, and
+you may hear [artifacts](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L39-L40)
+when you solo it.
+
+To keep guitar and piano together in Other, open **Mix** (or **Original**),
+choose **4 stems** and click **Separate Again…**. The four-stem model is a
+separate 79 MB download on first use. To switch back, choose **6 stems** and
+repeat. **Analyze → Separate Stems** reruns the song’s current model.
+
+A successful split replaces all parts, including imported files, in one undo
+step. Level, mute, solo, pitch and EQ settings carry over for instruments in
+both mixes. If separation fails, the previous mix stays in place. **Replace
+a stem with a file** changes only the chosen part. A generated four-stem mix
+offers four replacement slots because Other already includes guitar and piano.
 
 ## Artifact and provenance
 
-Tanner approved shipping or downloading weights on 2026-12-14. Demucs code is MIT.
-The [maintainer says the weight license is unclear](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L319-L326),
-including for `htdemucs_6s`, trained on Meta's internal data. The maintainer also
-[reports piano bleed and artifacts](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L39-L40).
-Only the generated Piano strip is marked experimental.
+The project stores the successful separator ID in `separationModel` (schema 2).
+Demucs code is MIT licensed. Its
+[maintainer says the weight license is unclear](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L319-L326),
+including for `htdemucs_6s`, trained on Meta’s internal data.
 
 The [original checkpoint](https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th)
 is 54,996,327 bytes. Its SHA-256 is
@@ -27,8 +35,8 @@ A custom-trained replacement can use the same contract. Supply stereo audio at
 44,100 Hz in 343,980-frame windows and the real/imaginary channels of its complex spectrum.
 Use Float32 inputs `audio_waveform` [1, 2, 343980] and `spectral_magnitude` [1, 4, 2048, 336].
 Return `time_output` [1, 12, 343980] and `freq_output` [1, 24, 2048, 336] in checkpoint order
-(drums, bass, other, vocals, guitar, piano). Update the registry pin, attribution and
-quality marker as appropriate, and repeat parity and listening checks.
+(drums, bass, other, vocals, guitar, piano). Update the registry pin and attribution,
+then repeat parity and listening checks.
 
 ### Published archive
 
@@ -71,6 +79,9 @@ shasum -a 256 HTDemucs6.mlpackage.zip
 ```
 
 ## Verification on 2026-12-15
+
+These historical checks cover the model conversion and raw separation on one
+recording. They exclude the rest of the app’s import process.
 
 On one 7.8-second seeded stereo noise input, the converter compared the stock
 PyTorch forward pass with each reconstructed Core ML output **before** balancing.

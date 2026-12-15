@@ -601,7 +601,7 @@ private struct EqualizerCurve: View {
         guard let hover, let band = hit(hover, size) else { return false }
         let delta = Float(event.scrollingDeltaY) / (event.hasPreciseScrollingDeltas ? 60 : 4)
         selected = band.slot
-        s.equalize { $0.changeBand(band.slot) { $0.q *= pow(2, delta) } }
+        s.scrollWidth(slot: band.slot, factor: pow(2, delta), at: event.timestamp)
         return true
       }
       return used ? nil : event

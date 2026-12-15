@@ -40,3 +40,39 @@ import Testing
   try restored.save(restored.project, to: root, replacing: p)
   #expect(try await Track.open(root).project == restored.project)
 }
+
+@Test func reselectChangedSource() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let project = try await makeProject(dir, fixture())
+  let root = dir.appending(path: "Changed.shed")
+  let file = dir.appending(path: "test.wav")
+  let backup = dir.appending(path: "backup.wav")
+  try PackageStore.save(project, to: root)
+  try FileManager.default.copyItem(at: file, to: backup)
+  try Data("changed".utf8).write(to: file)
+  await #expect(throws: SourceAccessError.self) { try await Track.open(root) }
+  await #expect(throws: Error.self) { try await Track.open(root, reselecting: file) }
+  let restored = try await Track.open(root, reselecting: backup)
+  #expect(restored.diskState == project)
+  #expect(restored.project.primarySource.sha256 == project.primarySource.sha256)
+}
+
+@Test func recentRecordingMustMatch() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let library = Library(folder: dir.appending(path: "Library"))
+  let file = dir.appending(path: "recording.wav")
+  let replacement = dir.appending(path: "replacement.wav")
+  let backup = dir.appending(path: "original.wav")
+  try fixture().write(file)
+  try fixture(1, 12).write(replacement)
+  let hash = try Track.digest(file)
+  try FileManager.default.copyItem(at: file, to: backup)
+  try Data(contentsOf: replacement).write(to: file)
+  await #expect(throws: SourceAccessError.self) {
+    try await Track.open(file, library: library, expectedRecordingHash: hash)
+  }
+  let matched = try await Track.open(backup, library: library, expectedRecordingHash: hash)
+  #expect(matched.project.primarySource.sha256 == hash)
+}

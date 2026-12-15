@@ -27,7 +27,7 @@ struct FeedbackView: View {
       TextEditor(text: $model.text)
         .font(.body).frame(height: 120)
         .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
-        .disabled(model.phase == .sending)
+        .disabled(!model.canEdit)
         .accessibilityLabel("Feedback")
       ScreenshotChoice(model: model)
       Details(model: model)
@@ -36,7 +36,9 @@ struct FeedbackView: View {
 
   @ViewBuilder private var status: some View {
     switch model.phase {
-    case .sending: ProgressView().controlSize(.small)
+    case .sending:
+      ProgressView().controlSize(.small)
+      Text("Sending…").font(.callout)
     case .failed(let message): Text(message).foregroundStyle(.red).font(.callout)
     default: EmptyView()
     }
@@ -46,7 +48,7 @@ struct FeedbackView: View {
     if model.phase == .sent {
       Button("Done", action: close).keyboardShortcut(.defaultAction)
     } else {
-      Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+      Button("Cancel", action: close).keyboardShortcut(.cancelAction).disabled(!model.canEdit)
       Button("Send") { Task { await model.send() } }
         .keyboardShortcut(.return, modifiers: .command).disabled(!model.canSend)
     }
@@ -59,7 +61,11 @@ private struct ScreenshotChoice: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       Toggle("Include a screenshot of this window", isOn: $model.includeScreenshot)
-        .disabled(model.screenshot == nil)
+        .disabled(model.screenshot == nil || !model.canEdit)
+      if model.screenshot != nil {
+        Text("Screenshots can show file names, links and other personal details.")
+          .font(.callout).foregroundStyle(.secondary)
+      }
       if model.includeScreenshot, let image = model.preview {
         Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 110)
           .overlay(RoundedRectangle(cornerRadius: 3).stroke(.separator))
@@ -82,7 +88,7 @@ private struct Details: View {
           Text(line.value).textSelection(.enabled)
         }
       }
-      Text("A random install ID, with no name or account. No file names, paths or audio.")
+      Text("A random install ID is included. Audio is never attached.")
         .foregroundStyle(.secondary).padding(.top, 2)
     }.font(.caption)
   }

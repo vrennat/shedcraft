@@ -53,17 +53,17 @@ enum Action: String, CaseIterable {
 protocol Transport {
   var renderFailed: Bool { get }
   func poll(at time: Double) -> Position?
-  func levels() -> Levels?
+  func levels(includeScope: Bool) -> Levels?
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool
   func scope(_ stem: StemKind?)
 }
 extension Transport {
   // Test transports have no audio to meter.
-  func levels() -> Levels? { nil }
+  func levels(includeScope: Bool) -> Levels? { nil }
   func scope(_ stem: StemKind?) {}
 }
 extension Player: Transport {
-  func levels() -> Levels? { meterLevels() }
+  func levels(includeScope: Bool) -> Levels? { includeScope ? meterLevels() : meterPeaks() }
 }
 
 @MainActor @Observable final class Session {
@@ -108,10 +108,21 @@ extension Player: Transport {
     }
     return eqStem
   }
-  /// Changes the equalizer being edited. Shaping a stem means wanting to hear the stems.
-  func equalize(_ change: (inout Equalization) -> Void) {
+  @ObservationIgnored private var lastScroll: (stem: StemKind?, slot: Int, time: TimeInterval)?
+  func scrollWidth(slot: Int, factor: Float, at time: TimeInterval) {
     let stem = eqTarget
-    edit { p in
+    let continuing = lastScroll.map {
+      $0.stem == stem && $0.slot == slot && (0..<0.3).contains(time - $0.time)
+    } ?? false
+    let before = p
+    equalize(continuingScroll: continuing) { $0.changeBand(slot) { $0.q *= factor } }
+    if before != p { lastScroll = (stem, slot, time) }
+  }
+
+  /// Changes the equalizer being edited. Shaping a stem means wanting to hear the stems.
+  func equalize(continuingScroll: Bool = false, _ change: (inout Equalization) -> Void) {
+    let stem = eqTarget
+    edit(continuingScroll: continuingScroll) { p in
       let old = p[equalizer: stem]
       change(&p[equalizer: stem])
       if stem != nil && p[equalizer: stem] != old { p.originalMix = false }
@@ -235,7 +246,16 @@ extension Player: Transport {
   var loopName = ""
   var suspended = false
   var learning: Action?
-  var message = ""
+  private var statusMessage = ""
+  var message: String {
+    get {
+      if let libraryFailure, location == nil {
+        return "Shedcraft could not keep this song in its library. Save it as a project. \(libraryFailure)"
+      }
+      return statusMessage
+    }
+    set { statusMessage = newValue }
+  }
   var tempo = TapTempo()
   @ObservationIgnored private var autosave: Task<Void, Never>?
   @ObservationIgnored private var pedals: Pedals?
@@ -266,8 +286,9 @@ extension Player: Transport {
     self.project = project
     chart = ChartState(project, frame: project.anchor)
     chartVisible = !project.chords.isEmpty
-    timing = project.resolvedGrid
-    readout = Readout(project, timing: project.resolvedGrid, frame: project.anchor)
+    let timing = project.resolvedGrid
+    self.timing = timing
+    readout = Readout(project, timing: timing, frame: project.anchor)
     // Keep the exact JSON state for conflict checks.
     diskState = track.diskState
     saved = track.diskState ?? project
@@ -311,7 +332,7 @@ extension Player: Transport {
   /// only when they change, since every assignment redraws their readers.
   private func refresh(at time: Double) {
     let since = time - meteredAt
-    if since > Meters.interval - 0.002, let levels = player.levels() {
+    if since > Meters.interval - 0.002, let levels = player.levels(includeScope: eqOpen) {
       meters.update(levels, rate: rate, elapsed: min(since, 0.1))
       meteredAt = time
     }
@@ -336,13 +357,10 @@ extension Player: Transport {
       playing = false
     }
     suspended = true
-    if phase == "Checking model",
-      let sheet = NSApp.windows.first(where: { $0.isSheet && $0.sheetParent is PracticeWindow })
-    {
-      sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
+    if location != nil || libraryFailure == nil {
+      remember()
+      memory?.flush()
     }
-    remember()
-    memory?.flush()
     job?.cancel()
     pitchCheck?.cancel()
     rollCache.close()
@@ -361,29 +379,22 @@ extension Player: Transport {
     libraryFailure = error
     // A song being switched away from is asked about by `release`.
     guard !suspended else { return }
-    if let error, location == nil {
-      message = "Shedcraft could not keep this song in its library. Save it as a project. \(error)"
-    }
     checkpointDue = true
     flushCheckpoint()
   }
-  /// Writes the song to the library and waits. Asks to save if that failed.
-  /// False means stay open.
-  func settle() async -> Bool {
-    await rememberNow()
-    return confirmClose()
-  }
-  /// Stops the song so another can open, and writes its latest state, including
-  /// edits made while a save prompt was up. If that write fails, asks to save;
-  /// false means stay on this song.
+  /// Stop edits before the last write on quit, close, or a song switch. Ask
+  /// once about any unsaved changes, and never retry a discarded write.
   func release() async -> Bool {
-    job?.cancel()
     suspended = true
+    job?.cancel()
     await job?.value
     await rememberNow()
-    guard location == nil, libraryFailure != nil else { return true }
+    // Save panels are synchronous and need the editor available.
     suspended = false
-    guard confirmClose() else { return false }
+    guard confirmClose() else {
+      if libraryFailure != nil { libraryFailed(libraryFailure) }
+      return false
+    }
     suspended = true
     return true
   }
@@ -444,7 +455,7 @@ extension Player: Transport {
   }
   /// `arriving` marks a result that lands on its own, such as analysis finishing.
   /// It gets its own undo step even if a control is being dragged at the time.
-  func edit(arriving: Bool = false, _ change: (inout Project) -> Void) {
+  func edit(arriving: Bool = false, continuingScroll: Bool = false, _ change: (inout Project) -> Void) {
     guard !suspended else { return }
     let old = p
     var next = p
@@ -472,9 +483,10 @@ extension Player: Transport {
     // Only the first change of a drag is recorded, so undo returns to where it started.
     // Undo and redo always record, to build each other's history.
     // Moving around and practice settings are not edits of the song, so they stay out.
+    lastScroll = nil
     let held = !arriving && holding()
     if old.changesSong(to: next) {
-      if undo.isUndoing || undo.isRedoing || !(held && dragRecorded) {
+      if replay || !(continuingScroll || (held && dragRecorded)) {
         let name = old.changeName(to: next)
         undo.registerUndo(withTarget: self) { target in
           MainActor.assumeIsolated { target.edit { $0 = old.keepingPractice(of: $0) } }
@@ -488,9 +500,7 @@ extension Player: Transport {
       timing = next.resolvedGrid
     }
     p = next
-    let restore = replay && old.anchor != p.anchor
-    if restore { frame = p.anchor }
-    if !reconfigure { send(frame: restore ? p.anchor : -1) }
+    if !reconfigure { send() }
     checkpointDue = true
     flushCheckpoint()
     autosave?.cancel()
@@ -524,14 +534,16 @@ extension Player: Transport {
     }
   }
   func write(to url: URL, copy: Bool) throws {
+    var written = p
+    if copy || location == nil { written.id = UUID() }
     try track.save(
-      p, to: url, replacing: copy || location == nil ? nil : diskState, assets: assets)
+      written, to: url, replacing: copy || location == nil ? nil : diskState, assets: assets)
+    if p.id != written.id { p = written }
     autosave?.cancel()
     diskState = p
     saved = p
     recovered = false
     location = url
-    message = "Saved \(url.lastPathComponent)"
     clearSnapshot()
     remember()
   }
@@ -574,7 +586,6 @@ extension Player: Transport {
         try await Task.detached { [project] in
           try Bounce.render(pcm, project, loop: loop, audio: stems).write(url)
         }.value
-        diagnostics.use(.export)
         message = "Exported \(url.lastPathComponent)"
       } catch {
         message = "Export failed"
@@ -593,7 +604,6 @@ extension Player: Transport {
     send(frame: k)
   }
   func select(_ a: Int64, _ b: Int64) {
-    diagnostics.use(.loop)
     guard p.validLoop(a, b) else { return }
     edit {
       $0.a = a
@@ -618,28 +628,35 @@ extension Player: Transport {
   /// neither dirties the document nor enters undo.
   @discardableResult func estimateTempo() -> Task<Void, Never> {
     let pcm = track.pcm
+    let start = p
     return Task { [weak self] in
       let found = await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value
-      guard let self, let found, !suspended, p.beatGrid == nil, p.bpm == saved.bpm,
-        p.grid == saved.grid
-      else { return }
-      var next = p
-      var clean = saved
-      do {
-        try next.useManualTempo(found.bpm, barOne: found.barOne)
-        try clean.useManualTempo(found.bpm, barOne: found.barOne)
-      } catch { return }
-      p = next
-      saved = clean
-      timing = next.resolvedGrid
-      send()
-      message = String(format: "Detected %.1f BPM", found.bpm)
+      guard let self, let found else { return }
+      applyEstimate(found, startedWith: start)
     }
+  }
+
+  func applyEstimate(_ found: TempoEstimate.Result, startedWith start: Project) {
+    guard !suspended, p.beatGrid == nil, p.bpm == start.bpm, p.grid == start.grid,
+      p.bpm == saved.bpm, p.grid == saved.grid, location == nil
+    else { return }
+    var next = p
+    var clean = saved
+    do {
+      try next.useManualTempo(found.bpm, barOne: found.barOne)
+      try clean.useManualTempo(found.bpm, barOne: found.barOne)
+    } catch { return }
+    p = next
+    saved = clean
+    timing = next.resolvedGrid
+    send()
   }
   func setTempo(_ bpm: Double, barOne: Int64) {
     edit { project in
-      do { try project.useManualTempo(bpm, barOne: barOne) }
-      catch let error as GridEditError { message = error.localizedDescription }
+      do {
+        try project.useManualTempo(bpm, barOne: barOne)
+        if project.beatGrid == nil { project.beatGrid = project.resolvedGrid }
+      } catch let error as GridEditError { message = error.localizedDescription }
       catch { message = "Tempo change would lose a locked bar." }
     }
   }
@@ -670,7 +687,6 @@ extension Player: Transport {
     case .drumLock: change(.drums) { $0.followsGlobalPitch.toggle() }
     case .bassUp: change(.bass) { $0.octaveUpMonitor.toggle() }
     case .play, .pause:
-      diagnostics.use(.playback)
       if playing {
         send(frame: action == .play ? p.anchor : -1, playing: 0)
       } else {

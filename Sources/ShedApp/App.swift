@@ -122,7 +122,6 @@ import UniformTypeIdentifiers
     document.makeWindowControllers()
     document.showWindows()
     NSApp.activate(ignoringOtherApps: true)
-    preferences.showNotice()
     document.offerRecovery()
   }
   @objc func openVideo() {
@@ -145,7 +144,7 @@ import UniformTypeIdentifiers
     guard window.attachedSheet == nil else { return }
     let model = FeedbackModel(
       metadata: FeedbackContext.metadata(of: document.session),
-      capture: FeedbackCapture.screenshot(of: window), installation: diagnostics.installation,
+      capture: FeedbackCapture.screenshot(of: window), installation: feedbackIdentity.installation,
       transport: FeedbackSender(endpoint: FeedbackContext.endpoint))
     let sheet = NSWindow(contentViewController: NSHostingController(
       rootView: FeedbackView(model: model) { [weak window] in
@@ -177,8 +176,15 @@ import UniformTypeIdentifiers
     guard !document.loading, let session = document.session, session.job == nil else { return nil }
     return session
   }
-  @objc func undoEdit() { if !document.loading { document.session?.undo.undo() } }
-  @objc func redoEdit() { if !document.loading { document.session?.undo.redo() } }
+  private var activeUndo: UndoManager? {
+    if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+      return editor.undoManager
+    }
+    guard !document.loading, NSApp.keyWindow === document.window else { return nil }
+    return document.session?.undo
+  }
+  @objc func undoEdit() { activeUndo?.undo() }
+  @objc func redoEdit() { activeUndo?.redo() }
   /// A history row undoes up to and including itself (tag 0 and up) or redoes back to it.
   @objc func stepHistory(_ item: NSMenuItem) {
     guard !document.loading, let undo = document.session?.undo else { return }
@@ -316,8 +322,8 @@ final class PracticeWindow: NSWindow {
     window.contentView = NSHostingView(
       rootView: WelcomeView(
         shelf: shelf, youtube: youtube,
-        open: { [weak self] url, play in
-          self?.load(url) { if play { $0.perform(.play) } }
+        open: { [weak self] url, play, hash in
+          self?.load(url, expectedRecordingHash: hash) { if play { $0.perform(.play) } }
         },
         choose: { [weak self] in self?.choose() }))
     Task { await shelf.reload() }
@@ -356,10 +362,8 @@ final class PracticeWindow: NSWindow {
   /// project with edits, and closes it. Runs only inside a change.
   private func leave() async -> Bool {
     guard let current = session else { return true }
-    guard await current.settle() else { return false }
-    let pending = current.job
+    guard await current.release() else { return false }
     current.close()
-    await pending?.value
     session = nil
     return true
   }
@@ -394,19 +398,18 @@ final class PracticeWindow: NSWindow {
     }
   }
   func load(
-    _ url: URL, recovery: RecoverySnapshot = RecoverySnapshot(),
+    _ url: URL, recovery: RecoverySnapshot = RecoverySnapshot(), expectedRecordingHash: String? = nil,
     then opened: @escaping (Session) -> Void = { _ in }
   ) {
     guard !loading else { return }
     changes.run { [self] in
-      // Asks about the current song while it still plays and can be saved.
-      if let current = session, !(await current.settle()) { return false }
-      await open(url, recovery: recovery, then: opened)
+      await open(url, recovery: recovery, expectedRecordingHash: expectedRecordingHash, then: opened)
       return true
     }
   }
   private func open(
-    _ url: URL, recovery: RecoverySnapshot, then opened: @escaping (Session) -> Void
+    _ url: URL, recovery: RecoverySnapshot, expectedRecordingHash: String? = nil,
+    then opened: @escaping (Session) -> Void
   ) async {
     // A recovered copy is temporary, so it is not worth remembering.
     let shelf = recovery.state == nil ? shelf : nil
@@ -433,30 +436,38 @@ final class PracticeWindow: NSWindow {
     await self.shelf.settled()
     do {
       let track: Track
+      var openedURL = url
       do {
-        track = try await Track.open(url, library: shelf?.library)
+        track = try await Track.open(url, library: shelf?.library,
+          expectedRecordingHash: expectedRecordingHash)
       } catch SourceAccessError.reselect {
         let panel = NSOpenPanel()
-        panel.message = "Select the original recording to restore access to this project."
+        panel.message = "Select the original, unmodified recording."
         panel.allowedContentTypes = [.audio, .movie]
         guard panel.runModal() == .OK, let file = panel.url else {
           window.title = session?.p.primarySource.name ?? "Shedcraft"
           return
         }
-        track = try await Track.open(url, reselecting: file)
+        if let expectedRecordingHash {
+          openedURL = file
+          track = try await Track.open(file, library: shelf?.library,
+            expectedRecordingHash: expectedRecordingHash)
+        } else {
+          track = try await Track.open(url, reselecting: file)
+        }
       }
       window.title = "Starting audio…"
       // Keep an empty window movable while macOS starts the audio device.
       window.ignoresMouseEvents = session != nil
       let player = try await Player.open(track)
       let editor = Session(
-        live: track, url: url, player: player, recovery: recovery, shelf: shelf)
+        live: track, url: openedURL, player: player, recovery: recovery, shelf: shelf)
       session?.close()
       session = editor
       window.contentViewController = practiceWorkspace(editor)
       window.title = track.project.primarySource.name + " — Shedcraft"
       // A recovered copy is temporary, so it is not worth returning to.
-      if recovery.state == nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+      if recovery.state == nil { NSDocumentController.shared.noteNewRecentDocumentURL(openedURL) }
       if recovery.state == nil && track.diskState == nil {
         editor.autoAnalyze(after: editor.estimateTempo())
       } else if shelf != nil && editor.location == nil && track.project.chartOrigin == nil {
@@ -513,13 +524,13 @@ final class PracticeWindow: NSWindow {
 
 extension Application: NSMenuDelegate {
   func menuNeedsUpdate(_ menu: NSMenu) {
-    let undo = document.loading ? nil : document.session?.undo
+    let undo = activeUndo
     if menu === historyItem?.submenu {
       rebuildHistory(menu)
     } else {
       undoItem?.title = undo?.canUndo == true ? undo!.undoMenuItemTitle : "Undo"
       redoItem?.title = undo?.canRedo == true ? undo!.redoMenuItemTitle : "Redo"
-      historyItem?.isHidden = undo == nil
+      historyItem?.isHidden = undo == nil || undo !== document.session?.undo
     }
   }
   private func rebuildHistory(_ menu: NSMenu) {
@@ -546,8 +557,8 @@ extension Application: NSMenuDelegate {
 extension Application: NSMenuItemValidation {
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     switch item.action {
-    case #selector(undoEdit): document.session?.undo.canUndo == true && !document.loading
-    case #selector(redoEdit): document.session?.undo.canRedo == true && !document.loading
+    case #selector(undoEdit): activeUndo?.canUndo == true
+    case #selector(redoEdit): activeUndo?.canRedo == true
     case #selector(toggleNotation):
       !document.loading && document.session != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
     case #selector(retranscribe): analyzable?.rollCache.canDetect == true

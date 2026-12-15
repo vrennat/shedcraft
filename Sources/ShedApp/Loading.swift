@@ -37,6 +37,7 @@ private struct StemPlaceholder: View {
 private struct StemFill: View {
   let amount: Double
   let color: Color
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var shown = 0.0
   @State private var reported = Date.now
 
@@ -48,7 +49,7 @@ private struct StemFill: View {
     .onChange(of: amount) { _, next in
       let gap = min(3, max(0.1, -reported.timeIntervalSinceNow))
       reported = .now
-      withAnimation(next < shown ? nil : .linear(duration: gap)) { shown = next }
+      withAnimation(reduceMotion || next < shown ? nil : .linear(duration: gap)) { shown = next }
     }
   }
 }

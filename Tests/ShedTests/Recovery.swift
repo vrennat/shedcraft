@@ -251,3 +251,102 @@ private final class SpyPlayer: Transport {
   session.flushCheckpoint()
   #expect(written() == 1)
 }
+
+@Test @MainActor func saveCopyKeepsIndependentProjectIdentityAfterUndo() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "song.wav")
+  try fixture().write(file)
+  let first = dir.appending(path: "A.shed")
+  let second = dir.appending(path: "B.shed")
+  let s = Session(try await Track.open(file), url: file, player: SpyPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  defer { s.close() }
+  try s.write(to: first, copy: false)
+  let originalID = s.p.id
+  s.undo.groupsByEvent = false
+  s.undo.beginUndoGrouping()
+  s.edit { $0.markers.append(Marker(.beat, "Solo", 10)) }
+  s.undo.endUndoGrouping()
+  try s.write(to: second, copy: true)
+  let copyID = try PackageStore.read(second).id
+  #expect(copyID != originalID)
+  s.undo.undo()
+  #expect(s.p.id == copyID && s.p.markers.isEmpty)
+  try s.write(to: second, copy: false)
+  #expect(try PackageStore.read(first).id == originalID)
+  #expect(try PackageStore.read(second).id == copyID)
+}
+
+@Test @MainActor func cancelledSwitchKeepsRecoveryOfFailedFinalSave() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "track.wav")
+  try fixture().write(file)
+  let blocked = dir.appending(path: "Library")
+  try Data().write(to: blocked)
+  let snapshot = RecoverySnapshot(in: dir.appending(path: "Recovery"))
+  let session = Session(try await Track.open(file), url: file, player: SpyPlayer(),
+    recovery: snapshot, shelf: Shelf(Library(folder: blocked)))
+  defer { session.close() }
+  session.edit { $0.markers.append(Marker(.bar, "Test", 10)) }
+  session.ask = { _ in .alertThirdButtonReturn }
+  #expect(!(await session.release()))
+  #expect(try PackageStore.read(snapshot.url) == session.p)
+}
+
+@Test @MainActor func closingProjectReleasesUndoManager() {
+  weak var released: UndoManager?
+  autoreleasepool {
+    let manager = UndoManager()
+    released = manager
+    let log = UndoLog(manager)
+    withExtendedLifetime(log) { #expect(released != nil) }
+  }
+  #expect(released == nil)
+}
+
+@Test @MainActor func equalizerScrollIsOneUndoStep() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "song.wav")
+  try fixture().write(file)
+  let session = Session(try await Track.open(file), url: file, player: SpyPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  defer { session.close() }
+  let before = session.p.bands
+  for time in [0.0, 0.02, 0.03, 1.0] {
+    session.scrollWidth(slot: 1, factor: 1.1, at: time)
+    // Let the run loop close the event group, as it does between wheel events.
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  #expect(session.history.past.count == 2)
+  session.undo.undo()
+  #expect(session.p.bands != before)
+  session.undo.undo()
+  #expect(session.p.bands == before)
+}
+
+@Test @MainActor func discardDuringSwitchIsFinal() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "track.wav")
+  try fixture().write(file)
+  let blocked = dir.appending(path: "Library")
+  try Data().write(to: blocked)
+  let shelf = Shelf(Library(folder: blocked))
+  let session = Session(try await Track.open(file), url: file, player: SpyPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: shelf)
+  session.edit { $0.markers.append(Marker(.bar, "Discarded", 10)) }
+  var prompts = 0
+  session.ask = { _ in
+    prompts += 1
+    try? FileManager.default.removeItem(at: blocked)
+    return .alertSecondButtonReturn
+  }
+  #expect(await session.release())
+  session.close()
+  await shelf.settled()
+  #expect(prompts == 1)
+  #expect(shelf.library.state(for: session.p.primarySource.sha256) == nil)
+}

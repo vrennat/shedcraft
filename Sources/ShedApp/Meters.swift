@@ -52,7 +52,7 @@ struct LevelMeter: Equatable {
   private(set) var spectrum = [Float]()
   /// Whose sound `spectrum` shows: nil for the output, otherwise that stem after its own equalizer.
   private(set) var spectrumSource: StemKind?
-  @ObservationIgnored private let analyzer = Analyzer()
+  @ObservationIgnored private lazy var analyzer = Analyzer()
 
   func update(_ levels: Levels, rate: Double, elapsed: Double) {
     var next = stems
@@ -64,6 +64,17 @@ struct LevelMeter: Equatable {
     var out = output
     for i in out.indices { out[i].update(levels.output[i], elapsed: elapsed) }
     if out != output { output = out }
+    if levels.scope.isEmpty {
+      // Reopening the equalizer should start from the current sound.
+      if !spectrum.isEmpty { spectrum = [] }
+      if spectrumSource != nil { spectrumSource = nil }
+    } else {
+      updateSpectrum(levels, rate: rate, elapsed: elapsed)
+    }
+    for case let follower as any MeterFollower in followers.allObjects { follower.show(self) }
+  }
+
+  private func updateSpectrum(_ levels: Levels, rate: Double, elapsed: Double) {
     let fresh = analyzer.decibels(levels.scope, rate: rate)
     guard fresh.count == Analyzer.columns else { return }
     let same = levels.scoped == spectrumSource
@@ -71,7 +82,6 @@ struct LevelMeter: Equatable {
     let old = same && spectrum.count == fresh.count ? spectrum : fresh
     let smoothed = zip(fresh, old).map { max($0, $1 - Float(36 * elapsed), -120) }
     if smoothed != spectrum { spectrum = smoothed }
-    for case let follower as any MeterFollower in followers.allObjects { follower.show(self) }
   }
 }
 

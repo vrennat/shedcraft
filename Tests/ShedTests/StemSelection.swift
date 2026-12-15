@@ -62,7 +62,7 @@ private final class MixerTransport: Transport {
     }
   }
   s.refreshRollSources()
-  #expect(s.p.separationModel == .four)
+  #expect(s.p.separationModel == .six)
   try step { try s.install(generated(.four), replacingWith: .four) }
   #expect(s.hasStems && !s.p.originalMix && s.audio.count == 4)
   step {
@@ -89,10 +89,6 @@ private final class MixerTransport: Transport {
   #expect(s.p.originalMix && !s.p.stems[4].isSoloed)
   transport.accept = true
   step { s.edit { $0.originalMix = false } }
-  #expect(s.p.stems.filter(\.experimentalPiano).map(\.kind) == [.piano])
-  let piano = StemTrack(
-    kind: .piano, generator: "external", source: source.sha256, hash: source.sha256, external: source)
-  #expect(!piano.experimentalPiano)
   #expect(s.rollSources.count == 7)
   s.rollShown = [.piano, .guitar]
   #expect(s.rollLayers.map(\.kind) == [.guitar, .piano])

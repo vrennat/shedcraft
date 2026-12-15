@@ -58,11 +58,32 @@ extension LibrarySummary {
   }
 }
 
+/// A list refresh needs only file metadata, even for songs with large scores.
+/// Atomic replacement changes the inode, an in-place edit changes the timestamps.
+private enum LibraryVersion: Equatable, Sendable {
+  case missing
+  case present(dev_t, ino_t, off_t, time_t, Int, time_t, Int)
+
+  init?(_ url: URL) {
+    var info = Darwin.stat()
+    guard lstat(url.path, &info) == 0 else {
+      guard errno == ENOENT else { return nil }
+      self = .missing
+      return
+    }
+    self = .present(
+      info.st_dev, info.st_ino, info.st_size, info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec,
+      info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec)
+  }
+}
+
 public struct LibraryEntry: Sendable, Identifiable {
   public let summary: LibrarySummary
   /// The file to open, or nil when it can no longer be found.
   public let location: URL?
   public var id: String { summary.key }
+  fileprivate let summaryVersion: LibraryVersion
+  fileprivate let projectVersion: LibraryVersion
 }
 
 public struct Library: Sendable {
@@ -114,29 +135,37 @@ public struct Library: Sendable {
     return project
   }
 
-  /// Keeps a recording's state, with its peaks and stems, and lists it.
+  /// Replace only what this session opened or last saved. The package may
+  /// succeed even if writing its summary fails, so advance the version first.
   public func remember(
-    _ state: Project, track: Track, assets: [UUID: StemAsset], summary: LibrarySummary
+    _ state: Project, replacing previous: inout Project?, track: Track, assets: [UUID: StemAsset],
+    summary: LibrarySummary
   ) throws {
     try prepare()
     let hash = state.primarySource.sha256
     let root = package(for: hash)
-    var previous: Project?
-    if FileManager.default.fileExists(atPath: root.path) {
-      previous = try? PackageStore.read(root)
-      // Unreadable, from an older format, or another session's state. Its stems and
-      // state are kept aside rather than overwritten.
-      if previous?.id != state.id {
+    if previous == nil && FileManager.default.fileExists(atPath: root.path) {
+      try withSongsLocked {
+        // Preserve unreadable old entries. A readable song appeared after open
+        // in another instance and must stay where that instance saved it.
+        guard self.state(for: hash) == nil else { throw CocoaError(.fileWriteFileExists) }
         try setAside(root)
-        previous = nil
       }
     }
-    if previous != state { try track.save(state, to: root, replacing: previous, assets: assets) }
+    if previous != state {
+      try track.save(state, to: root, replacing: previous, assets: assets)
+      previous = state
+    }
     var summary = summary
     summary.key = hash
     summary.bookmark = state.primarySource.bookmark
     summary.securityScoped = state.primarySource.securityScoped
-    try write(summary)
+    // Another instance can save or remove the package between publishing
+    // project.json and listing it. Never publish a stale row over its work.
+    try withSongsLocked {
+      guard try PackageStore.read(root) == state else { throw CocoaError(.fileWriteFileExists) }
+      try write(summary)
+    }
   }
 
   /// Lists a saved project. Its state stays in the project.
@@ -146,15 +175,49 @@ public struct Library: Sendable {
     summary.key = "p-" + id.uuidString
     summary.bookmark = try url.bookmarkData(options: .withoutImplicitSecurityScope)
     summary.securityScoped = false
-    try write(summary)
+    try withSongsLocked { try write(summary) }
   }
 
-  /// Removes a song from the list and the library's copy of its state. The
-  /// recording and any saved project are left alone.
-  public func forget(_ key: String) throws {
+  /// Saving a recording as a project retires its library copy only when the
+  /// copy still belongs to this editor. A conflicting editor may need it.
+  public func forgetIfUnchanged(_ previous: Project?) throws {
+    guard let previous else { return }
+    let hash = previous.primarySource.sha256
+    try withSongsLocked {
+      if state(for: hash) == previous { try forget(hash) }
+    }
+  }
+
+  /// Use the same directory lock as PackageStore.save for publication and removal.
+  private func withSongsLocked(_ body: () throws -> Void) throws {
+    let fd = open(songs.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
+    defer { close(fd) }
+    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    try body()
+  }
+
+  /// Only forget the version the user saw when choosing to remove this row.
+  public func forget(_ entry: LibraryEntry) throws {
+    try withSongsLocked {
+      let summary = summaries.appending(path: entry.id + ".json")
+      let project = package(for: entry.id).appending(path: "project.json")
+      guard LibraryVersion(summary) == entry.summaryVersion,
+        LibraryVersion(project) == entry.projectVersion
+      else {
+        throw CocoaError(.fileWriteFileExists, userInfo: [
+          NSLocalizedDescriptionKey: "This song changed. Review its updated entry before removing it."
+        ])
+      }
+      try forget(entry.id)
+    }
+  }
+
+  /// The recording and any saved project are left alone.
+  private func forget(_ key: String) throws {
     guard Self.valid(key) else { throw CocoaError(.fileWriteInvalidFileName) }
     let fm = FileManager.default
-    for url in [summaries.appending(path: key + ".json"), package(for: key)]
+    for url in [package(for: key), summaries.appending(path: key + ".json")]
     where fm.fileExists(atPath: url.path) {
       try fm.removeItem(at: url)
     }
@@ -167,14 +230,19 @@ public struct Library: Sendable {
         at: summaries, includingPropertiesForKeys: [.fileSizeKey])
     else { return [] }
     return files.compactMap { url -> LibraryEntry? in
-      guard url.pathExtension == "json",
+      let key = url.deletingPathExtension().lastPathComponent
+      guard url.pathExtension == "json", Self.valid(key),
+        let version = LibraryVersion(url), version != .missing,
+        let project = LibraryVersion(package(for: key).appending(path: "project.json")),
         let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 20,
         let data = try? Data(contentsOf: url),
         let summary = try? JSONDecoder().decode(LibrarySummary.self, from: data),
         summary.format == LibrarySummary.currentFormat, summary.isValid,
-        summary.key == url.deletingPathExtension().lastPathComponent
+        summary.key == key, LibraryVersion(url) == version
       else { return nil }
-      return LibraryEntry(summary: summary, location: Self.resolve(summary))
+      return LibraryEntry(
+        summary: summary, location: Self.resolve(summary), summaryVersion: version,
+        projectVersion: project)
     }.sorted { $0.summary.opened > $1.summary.opened }
   }
 

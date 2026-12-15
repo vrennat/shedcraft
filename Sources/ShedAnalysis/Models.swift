@@ -191,8 +191,7 @@ public struct ModelDownloadManager: Sendable {
     return data
   }
 
-  // Preserve completed
-  // ranges on transport failure. Explicit cancellation discards the partial.
+  // An interrupted response leaves earlier complete ranges available for a retry.
   public func download(progress: @Sendable (Double) -> Void) async throws -> Data {
     let dir = try ModelDirectory(support, id: model.id)
     let partial = name + ".partial"
@@ -217,7 +216,7 @@ public struct ModelDownloadManager: Sendable {
       unlinkat(dir.fd, partial, 0)
       return data
     } catch {
-      if Task.isCancelled || error is CancellationError || error is DownloadError {
+      if Task.isCancelled || error is CancellationError || (error as? DownloadError) == .checksum {
         unlinkat(dir.fd, partial, 0)
       } else if !data.isEmpty && data.count < model.sizeBytes {
         try dir.publish(data, as: partial)

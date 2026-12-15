@@ -28,7 +28,6 @@ struct RollInput: Hashable, Sendable {
   private(set) var entries = [RollInput: RollData]()
   private(set) var missingModel = false
   @ObservationIgnored private var sources = [(RollInput, PCM)]()
-  @ObservationIgnored private var tuning = 0.0
   @ObservationIgnored private var detect: Detector?
   @ObservationIgnored private(set) var notesTask: Task<Void, Never>?
   @ObservationIgnored private var wanted = Set<RollInput>()
@@ -60,8 +59,7 @@ struct RollInput: Hashable, Sendable {
     }
   }
 
-  func update(_ inputs: [(RollInput, PCM)], tuning: Double) {
-    self.tuning = tuning
+  func update(_ inputs: [(RollInput, PCM)]) {
     sources = inputs
     var next = [RollInput: RollData]()
     for (input, _) in inputs { next[input] = entries[input] ?? RollData() }
@@ -120,7 +118,7 @@ struct RollInput: Hashable, Sendable {
   }
 
   func close() {
-    update([], tuning: 0)
+    update([])
     detect = nil
   }
 }
@@ -154,7 +152,7 @@ extension Session {
       guard let id = input.id else { return (input, track.pcm) }
       return assets[id].map { (input, $0.pcm) }
     }
-    rollCache.update(inputs, tuning: p.primarySource.detectedTuningCents)
+    rollCache.update(inputs)
     requestNotes()
   }
 

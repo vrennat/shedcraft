@@ -43,35 +43,35 @@ extension Session {
   func detectBeats() { runModel(.beats) }
 
   func analyze() {
-    // Chords are read beat by beat. Find the beats first if nothing has placed them,
-    // or every chord lands on the provisional tempo grid.
-    if p.beatGrid == nil && runModel(.beats, thenChart: true) { return }
+    // Analyze on the displayed grid. Detect Beats is an explicit, separate command.
     run("Analyzing chords and sections") { try await $0.chart() }
   }
 
-  private func chart(after lead: String = "") async throws {
+  private func chart() async throws {
     phase = "Analyzing chords and sections"
     fraction = 0
     let stems = p.stems.compactMap { assets[$0.id] }
+    let initial = p
     let result = try await AnalysisActor().analyze(
-      track.pcm, project: p, stems: stems, progress: report(phase))
+      track.pcm, project: initial, stems: stems, progress: report(phase))
     try Task.checkCancellation()
     guard !suspended else { return }
-    let next = try result.applying(to: p)
+    // Saving a copy changes the document ID while this session and recording
+    // stay the same. Still verify the live source and grid and merge live edits.
+    var live = p
+    live.id = initial.id
+    var next = try result.applying(to: live)
+    next.id = p.id
     edit(arriving: true) { $0 = next }
     // The chart is where chords appear, so show it.
     if !rollVisible && !notationVisible { chartVisible = true }
-    let found = next.sections.count > 1 ? "" : "No distinct sections were found."
-    let tip =
-      stems.contains { $0.track.external == nil } ? "" : "Separate stems first for better chords."
-    message = [lead, found, tip].filter { !$0.isEmpty }.joined(separator: " ")
+    message = next.sections.count > 1 ? "" : "No distinct sections found."
   }
 
-  @discardableResult
-  func runModel(_ id: ModelID, thenChart: Bool = false) -> Bool {
+  func runModel(_ id: ModelID) {
     guard job == nil, !suspended,
       let url = Bundle.main.url(forResource: "registry", withExtension: "json")
-    else { return false }
+    else { return }
     do {
       let manager = try ModelDownloadManager(registry: url, id: id)
       let initial = p
@@ -86,11 +86,10 @@ extension Session {
           try await session.splitStems(manager.model, archive)
         case .beats:
           let prediction = try await session.predictBeats(manager.model, archive)
-          try await session.applyBeats(prediction, startedWith: initial, thenChart: thenChart)
+          try await session.applyBeats(prediction, startedWith: initial)
         }
       }
     } catch { stemMessage = error.localizedDescription }
-    return true
   }
 
   private func splitStems(_ model: Model, _ archive: Data) async throws {
@@ -160,12 +159,14 @@ extension Session {
     let pcm = track.pcm
     let start = p
     return Task { [weak self] in
-      let found = await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value
+      let found = start.beatGrid == nil
+        ? await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value : nil
       guard let self, !suspended else { return }
       let estimated = found.map { $0.bpm == start.bpm && $0.barOne == start.grid } ?? false
       let fresh = start.bpm == Project.defaultBPM && start.grid == 0
       if start.beatGrid == nil && p == start && (fresh || estimated) {
-        autoAnalyze(after: estimateTempo())
+        if let found { applyEstimate(found, startedWith: start) }
+        autoAnalyze(after: Task {})
       } else {
         autoAnalyze(after: Task {}, keepTiming: true)
       }
@@ -175,7 +176,7 @@ extension Session {
   func autoAnalyze(after tempo: Task<Void, Never>, keepTiming: Bool = false) {
     guard job == nil, !suspended else { return }
     importProgress = ImportProgress()
-    // The chart takes its place at once, so nothing moves when the chords arrive.
+    // Keep the waveform expanded until the chart has chords to show.
     if !rollVisible && !notationVisible { chartVisible = true }
     run("Estimating tempo") { session in
       defer { session.importProgress = nil }
@@ -184,7 +185,7 @@ extension Session {
       let before = session.p
       let pitch = try await session.importModel(.pitch, index: 0)
       if let pitch { session.rollCache.use(pitch.model, pitch.archive) }
-      let beats = keepTiming ? nil : try await session.importModel(.beats, index: 1)
+      let beats = keepTiming || before.beatGrid != nil ? nil : try await session.importModel(.beats, index: 1)
       // Resuming an interrupted import must not replace parts the musician supplied.
       let hasImports = before.stems.contains { $0.external != nil }
       let demucs = hasImports ? nil
@@ -251,17 +252,17 @@ extension Session {
 
   /// Installs detected beats, then reads any generated chart again: it belongs to the old beats.
   func applyBeats(
-    _ prediction: BeatPrediction, startedWith initial: Project, thenChart: Bool = false
+    _ prediction: BeatPrediction, startedWith initial: Project
   )
     async throws
   {
     let before = timing
     try installBeats(prediction, startedWith: initial)
-    if thenChart || p.chartOrigin != nil && timing != before { try await chart(after: message) }
+    if p.chartOrigin != nil && timing != before { try await chart() }
   }
 
   func installBeats(_ prediction: BeatPrediction, startedWith initial: Project) throws {
-    guard !suspended, initial.id == p.id, initial.primarySource.sha256 == p.primarySource.sha256,
+    guard !suspended, initial.primarySource.sha256 == p.primarySource.sha256,
       initial.grid == p.grid, initial.bpm == p.bpm,
       (initial.beatGrid?.generatorID ?? "manual") == timing.generatorID
     else {
@@ -278,8 +279,7 @@ extension Session {
     edit(arriving: true) { project in
       do {
         try project.replaceGrid(detected)
-        message =
-          "Detected \(detected.beats.count) beats. Bar lines now follow the recording (Undo to revert)."
+        message = ""
       } catch let error as GridEditError { message = error.localizedDescription } catch {
         message = "Detected beats conflict with locked bars. Keeping the current grid."
       }
@@ -371,7 +371,7 @@ extension Session {
         phase = ""
       }
       do { try await work(self) } catch {
-        stemMessage = Task.isCancelled ? "Cancelled" : error.localizedDescription
+        stemMessage = Task.isCancelled ? "" : error.localizedDescription
       }
     }
   }

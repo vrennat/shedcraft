@@ -1,5 +1,23 @@
 import Foundation
 
+/// A random identifier for feedback the user chooses to send.
+@MainActor public final class FeedbackIdentity {
+  private let defaults: UserDefaults
+  public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+  public var installation: UUID {
+    if let text = defaults.string(forKey: "diagnostics.id"), let id = UUID(uuidString: text) {
+      return id
+    }
+    let id = UUID()
+    defaults.set(id.uuidString, forKey: "diagnostics.id")
+    return id
+  }
+  public func rotate() {
+    defaults.removeObject(forKey: "diagnostics.id")
+  }
+}
+
 /// Which part of the app was showing when feedback began.
 public enum FeedbackScreen: String, Codable, Sendable, CaseIterable {
   case home, song, chart
@@ -25,6 +43,15 @@ public struct FeedbackSong: Codable, Equatable, Sendable {
     self.seconds = max(0, seconds)
     self.bpm = (bpm * 10).rounded() / 10
     self.key = key
+  }
+
+  // The Worker requires the key field even before analysis has found a key.
+  enum CodingKeys: String, CodingKey { case seconds, bpm, key }
+  public func encode(to encoder: any Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(seconds, forKey: .seconds)
+    try c.encode(bpm, forKey: .bpm)
+    try c.encode(key, forKey: .key)
   }
 
   /// "A minor", "Eb major".

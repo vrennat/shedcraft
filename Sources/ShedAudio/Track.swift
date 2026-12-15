@@ -19,7 +19,8 @@ public struct Track: Sendable {
     return hash.finalize().map { String(format: "%02x", $0) }.joined()
   }
   /// A recording the library remembers opens with the state it was left in.
-  public static func open(_ url: URL, reselecting source: URL? = nil, library: Library? = nil)
+  public static func open(_ url: URL, reselecting source: URL? = nil, library: Library? = nil,
+    expectedRecordingHash: String? = nil)
     async throws -> Track
   {
     if url.pathExtension.lowercased() == "shed" {
@@ -38,17 +39,20 @@ public struct Track: Sendable {
         throw SourceAccessError.reselect
       }
     }
-    return try await load(url, nil, refresh: false, library: library)
+    return try await load(url, nil, refresh: false, library: library, expectedRecordingHash: expectedRecordingHash)
   }
   static func load(
-    _ url: URL, _ saved: Project?, refresh: Bool, root: URL? = nil, library: Library? = nil
+    _ url: URL, _ saved: Project?, refresh: Bool, root: URL? = nil, library: Library? = nil,
+    expectedRecordingHash: String? = nil
   ) async throws -> Track {
     guard url.isFileURL, try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
     else { throw CocoaError(.fileReadCorruptFile) }
     let fm = FileManager.default
     let before = try fm.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)
     let hash = try digest(url)
-    if let saved, saved.primarySource.sha256 != hash { throw CocoaError(.fileReadCorruptFile) }
+    if let expected = saved?.primarySource.sha256 ?? expectedRecordingHash, expected != hash {
+      throw SourceAccessError.reselect
+    }
     let pcm = try await PCM.decode(url)
     let n = pcm.left.count
     var saved = saved

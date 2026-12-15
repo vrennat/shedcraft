@@ -9,7 +9,7 @@ struct WelcomeView: View {
   let shelf: Shelf
   let youtube: YouTubeImport
   /// Opens a song, and starts it playing if the flag is set.
-  let open: (URL, Bool) -> Void
+  let open: (URL, Bool, String?) -> Void
   let choose: () -> Void
   @State private var dropping = false
 
@@ -34,9 +34,14 @@ struct WelcomeView: View {
         RoundedRectangle(cornerRadius: 10).strokeBorder(Color.signal, lineWidth: 2).padding(10)
       }
     }
+    .alert("Couldn’t remove the song", isPresented: Binding(
+      get: { shelf.removalFailure != nil }, set: { if !$0 { shelf.removalFailure = nil } })
+    ) { Button("OK") { shelf.removalFailure = nil } } message: {
+      Text(shelf.removalFailure ?? "")
+    }
     .dropDestination(for: URL.self) { urls, _ in
       guard let url = urls.first(where: Self.opens) else { return false }
-      open(url, false)
+      open(url, false, nil)
       return true
     } isTargeted: {
       dropping = $0
@@ -103,7 +108,7 @@ private struct DownloadStatus: View {
 
 private struct SongList: View {
   let shelf: Shelf
-  let open: (URL, Bool) -> Void
+  let open: (URL, Bool, String?) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -122,21 +127,23 @@ private struct SongList: View {
 
 private struct SongRow: View {
   let entry: LibraryEntry
-  let open: (URL, Bool) -> Void
+  let open: (URL, Bool, String?) -> Void
   let remove: () -> Void
   @State private var hovering = false
+  @State private var confirmingRemoval = false
 
   private var summary: LibrarySummary { entry.summary }
+  private var recordingHash: String? { summary.origin == .project ? nil : entry.id }
 
   var body: some View {
     HStack(spacing: 16) {
-      PlayButton(lit: hovering) { entry.location.map { open($0, true) } }
+      PlayButton(lit: hovering) { entry.location.map { open($0, true, recordingHash) } }
         .disabled(entry.location == nil)
       SongName(entry: entry).frame(maxWidth: .infinity, alignment: .leading)
       SongWave(waveform: summary.waveform, loop: summary.loop).frame(width: 180, height: 26)
       Text(details).monospacedDigit().frame(width: 160, alignment: .leading)
       Text(summary.leftOff).frame(width: 190, alignment: .leading)
-      RemoveButton(title: summary.title, action: remove).opacity(hovering ? 1 : 0)
+      RemoveButton(title: summary.title) { confirmingRemoval = true }.opacity(hovering ? 1 : 0)
     }
     .lineLimit(1).font(.callout).foregroundStyle(Color.ink)
     .opacity(entry.location == nil ? 0.55 : 1)
@@ -144,9 +151,19 @@ private struct SongRow: View {
     .background(
       Color.console.opacity(hovering ? 0.55 : 0), in: RoundedRectangle(cornerRadius: 8))
     .contentShape(Rectangle())
-    .onTapGesture { entry.location.map { open($0, false) } }
+    .onTapGesture { entry.location.map { open($0, false, recordingHash) } }
     .onHover { hovering = $0 }
-    .contextMenu { Button("Remove from list", action: remove) }
+    .contextMenu { Button("Remove from Recents…") { confirmingRemoval = true } }
+    .alert("Remove “\(summary.title)” from Recents?", isPresented: $confirmingRemoval) {
+      Button("Cancel", role: .cancel) {}
+      Button("Remove", role: .destructive, action: remove)
+    } message: {
+      if summary.origin == .project {
+        Text("The project will stay on disk.")
+      } else {
+        Text("This deletes the saved loops, edits and mix for this song. Your audio file stays on disk.")
+      }
+    }
   }
 
   private var details: String {
@@ -245,8 +262,6 @@ private struct SongWave: View {
   }
 }
 
-/// Before any song: what the window becomes, drawn as the four stems with a loop
-/// on them, above the one thing to do.
 private struct FirstSong: View {
   let youtube: YouTubeImport
   let choose: () -> Void
@@ -254,34 +269,25 @@ private struct FirstSong: View {
   var body: some View {
     VStack(spacing: 32) {
       StemSketch().frame(width: 560, height: 176)
-      VStack(spacing: 8) {
-        Text("Practice along with any song").font(.system(size: 26, weight: .semibold))
-        Text("Split it into drums, bass, vocals and the rest. Loop a part and slow it down.")
-          .font(.system(size: 14)).foregroundStyle(Color.ink)
-      }
       VStack(spacing: 4) {
-        LinkRow(placeholder: "Paste a YouTube link", youtube: youtube, choose: choose)
+        LinkRow(placeholder: "Paste a YouTube link or drop a file", youtube: youtube, choose: choose)
           .frame(width: 520)
         DownloadStatus(youtube: youtube).frame(width: 520, height: 18, alignment: .leading)
-          .overlay {
-            if youtube.job == nil && youtube.message.isEmpty {
-              Text("or drop a file anywhere").font(.callout).foregroundStyle(Color.ink)
-            }
-          }
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }
 
-/// Four stems of an imagined song in their own colors, with a practice loop.
+/// The mixer colors and a practice loop.
 private struct StemSketch: View {
   var body: some View {
     Canvas { context, size in
-      let lane = (size.height - 3 * 8) / 4
+      let stems = SeparationModel.six.slots
+      let lane = (size.height - CGFloat(stems.count - 1) * 8) / CGFloat(stems.count)
       let loop = CGRect(x: size.width * 0.42, y: 0, width: size.width * 0.2, height: size.height)
       context.fill(Path(roundedRect: loop, cornerRadius: 6), with: .color(Color.loopInk.opacity(0.14)))
-      for (row, kind) in SeparationModel.four.slots.enumerated() {
+      for (row, kind) in stems.enumerated() {
         let mid = CGFloat(row) * (lane + 8) + lane / 2
         let bars = Int(size.width / 4)
         for i in 0..<bars {
@@ -316,7 +322,9 @@ private struct StemSketch: View {
     case .vocals:
       let phrase = sin(t * .pi * 7) > -0.2 ? 1.0 : 0.0
       return CGFloat(phrase * (0.25 + 0.6 * noise(i, 3)) * swell)
-    case .other, .guitar, .piano: return CGFloat((0.3 + 0.55 * noise(i, 5)) * swell)
+    case .guitar: return CGFloat((i % 4 == 0 ? 0.8 : 0.34) * noise(i, 6) * swell)
+    case .piano: return CGFloat(exp(-Double(i % 12) / 5) * (0.55 + 0.4 * noise(i, 7)) * swell)
+    case .other: return CGFloat((0.3 + 0.55 * noise(i, 5)) * swell)
     }
   }
 }

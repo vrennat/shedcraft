@@ -92,7 +92,8 @@ enum SectionVoice {
   ) -> [String] {
     guard forms.count == melodies.count else { return forms }
     var groups = [[Int]]()
-    for letter in forms.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } } {
+    let letters = forms.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+    for letter in letters {
       var pending = [forms.indices.filter { forms[$0] == letter }]
       while let group = pending.popLast() {
         if let (a, b) = divide(group, melodies, tuning) {
