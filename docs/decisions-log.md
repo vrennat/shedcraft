@@ -159,3 +159,22 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
   and Command-Minus leave the speed keys free. The overview, ruler, waveform
   and roll share time coordinates. Static Metal geometry stays resident while
   playback moves the cursor.
+
+## Opening screen and song library · 2026-12-14
+
+- Tanner approved the opening screen from a sketch: a link field that starts a
+  YouTube download on paste, Choose file, drop anywhere, and recent songs with
+  waveform, loop, key, tempo, length and where you left off. Every song opened
+  is remembered, saved or not; an unsaved recording no longer asks to save on
+  close. Tests and development builds never use the installed app's library.
+- Claude chose the layout. Each recording's state is a package of the project
+  format at `Library/Songs/<sha256>.shed` (peaks and stems in its cache), and
+  each row a small JSON summary in `Library/Entries`. A recording is matched by
+  its SHA-256 wherever it now lives. Saved projects keep their state in the
+  project and only get a summary. Saving a recording as a project moves its row
+  to the project and drops the library's copy.
+- Claude chose to rerun the import when a remembered recording never got its
+  chart (the import was cut short), and to keep recovery copies for projects
+  only, since the library already holds unsaved recordings a second after each
+  change. The library has no size limit; stems make each analyzed song a few
+  hundred megabytes until its row is removed.

@@ -257,14 +257,12 @@ private struct SilentTransport: Transport {
 }
 
 @MainActor private func renderWelcome(to url: URL) async throws {
-  // Files that exist, so the list draws them.
-  let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-  let files = try FileManager.default.contentsOfDirectory(
-    at: here, includingPropertiesForKeys: nil)
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
   let view = NSHostingView(
     rootView: WelcomeView(
-      recents: files.sorted { $0.path < $1.path }, open: { _ in }, choose: {}, youtube: {})
-      .background(Color(nsColor: .windowBackgroundColor)))
+      shelf: try await exampleShelf(dir), youtube: YouTubeImport(), open: { _, _ in },
+      choose: {}))
   view.frame = NSRect(x: 0, y: 0, width: 1160, height: 740)
   view.appearance = NSAppearance(named: .darkAqua)
   let window = NSWindow(
@@ -277,6 +275,43 @@ private struct SilentTransport: Transport {
   let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
   view.cacheDisplay(in: view.bounds, to: bitmap)
   try #require(bitmap.representation(using: .png, properties: [:])).write(to: url)
+}
+
+/// A temporary library with a few songs, one of them no longer on disk.
+@MainActor private func exampleShelf(_ dir: URL) async throws -> Shelf {
+  let library = Library(folder: dir.appending(path: "Library"))
+  try FileManager.default.createDirectory(
+    at: library.folder.appending(path: "Entries"), withIntermediateDirectories: true)
+  let songs: [(String, LibrarySummary.Origin, Double, ClosedRange<Double>?, String, Double, Double, String)] = [
+    ("Night Drive", .youtube, 2, 0.42...0.51, "Ab major", 92, 221, "Verse ending at 85%"),
+    ("Blue in Green", .file, 26, 0.18...0.29, "D minor", 58, 337, "Bars 17–24 at 75%"),
+    ("Spain", .project, 80, 0.06...0.11, "B minor", 128, 586, "Intro at 70%"),
+    ("Sir Duke", .file, 340, nil, "B major", 118, 233, "Not looped yet"),
+  ]
+  for (i, song) in songs.enumerated() {
+    let file = dir.appending(path: song.0 + (song.1 == .project ? ".shed" : ".m4a"))
+    if song.1 == .project {
+      try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+    } else {
+      try Data().write(to: file)
+    }
+    let waveform = (0..<160).map { j -> UInt8 in
+      let x = Double(j) / 160
+      let swell = 0.55 + 0.3 * sin(x * Double(5 + i) + Double(i)) + 0.1 * sin(Double(j) * 1.7)
+      return UInt8(max(0.08, min(1, swell)) * 255)
+    }
+    var summary = LibrarySummary(
+      title: song.0, origin: song.1, opened: Date() - song.2 * 3600, waveform: waveform,
+      loop: song.3, musicalKey: song.4, bpm: song.5, seconds: song.6, leftOff: song.7)
+    summary.key = String(format: "%064x", i + 1)
+    summary.bookmark = try file.bookmarkData(options: .withoutImplicitSecurityScope)
+    try library.write(summary)
+    if i == songs.count - 1 { try FileManager.default.removeItem(at: file) }
+  }
+  let shelf = Shelf(library)
+  await shelf.reload()
+  #expect(shelf.entries.count == songs.count && shelf.entries.last?.location == nil)
+  return shelf
 }
 
 @MainActor private func renderPanels(_ session: Session, to url: URL) async throws {

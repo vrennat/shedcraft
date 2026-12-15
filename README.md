@@ -18,6 +18,27 @@ open .build/Xcode/Build/Products/Debug/Shedcraft.app
 The checked-in project shares the SwiftPM sources. After changing project.yml
 or adding source files regenerate with XcodeGen 2.49 (`xcodegen generate`).
 
+## Opening a song
+
+An empty window shows a link field and the songs you opened before. Paste a
+YouTube link into the field to download it (see [YouTube songs](#youtube-songs)),
+use Choose file…, or drop a recording or project anywhere on the window.
+
+Every song you open is remembered, saved or not: its beats, chords, sections and
+stems, and how you left it (loop, saved loops, speed, pitch, mix and position).
+Each row shows the song's waveform with the loop you were practicing, its key,
+tempo and length, and where you left off. Click a row to open the song as you
+left it, or its play button to open it and start playing. Reopening a known
+recording restores everything without analyzing it again. If its import was cut
+short, the import runs again. A song whose file has moved out of reach is
+listed as not found. Remove a row with its × button or the context menu; this
+forgets the library's copy of the song's state and never touches your files.
+
+The library lives in `~/Library/Application Support/Shedcraft/Library`. Debug
+and `swift run` builds use `Library (development)` next to it, tests use a
+temporary folder, and `SHED_LIBRARY=/absolute/path` picks another location.
+Entries from an older format, or ones that cannot be read, are skipped.
+
 ## Practice
 
 Open a local recording with Command-O. Click either waveform to move the tape
@@ -33,9 +54,12 @@ Connect MIDI devices before opening a track. Choose an action in Settings → MI
 press a note or controller. Bindings persist across projects. They stay active
 during text entry. Keyboard shortcuts yield to the text editor.
 
-Command-S creates a new .shed package and enables autosave after three seconds
-of inactivity. Edits also create a recovery copy before the first save
-and between autosaves. After a crash, choose Recover on launch and save
+A recording you have not saved as a project keeps its state in the library,
+so closing it never asks to save. Command-S creates a new .shed package and
+enables autosave after three seconds of inactivity; from then on the project
+holds the state and takes the recording's place in the list. Edits to a
+project also create a recovery copy between autosaves, and closing a project
+with unsaved edits asks first. After a crash, choose Recover on launch and save
 the recovered copy as a new project. Keep the source recording. If access
 is lost, select it again. Shedcraft checks its SHA-256 and decoded format.
 Save a Copy preserves a separate project after a conflict.
@@ -128,8 +152,8 @@ Choose a new destination.
 ## YouTube songs
 
 Install yt-dlp and a JavaScript runtime once (`brew install yt-dlp deno`).
-Shedcraft bundles neither. Use File → Add from YouTube (Command-Y), paste an
-HTTPS video link and choose Download. The audio is saved to `Music/Shedcraft`
+Shedcraft bundles neither. Paste an HTTPS video link into the field on the
+opening screen, or use File → Add from YouTube (Command-Y) and choose Download. The audio is saved to `Music/Shedcraft`
 and opens like any local recording, with the waveform, markers, pitch, stems
 and analysis. Live streams are not supported. YouTube's terms restrict
 downloading; use only recordings you have the right to download.

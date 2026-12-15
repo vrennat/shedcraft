@@ -12,9 +12,9 @@ import UniformTypeIdentifiers
     app.setActivationPolicy(.regular)
     withExtendedLifetime(delegate) { app.run() }
   }
-  let document = PracticeDocument()
-  var preferences: Preferences { document.preferences }
   private let youtube = YouTubeImport()
+  lazy var document = PracticeDocument(shelf: Shelf(.standard()), youtube: youtube)
+  var preferences: Preferences { document.preferences }
   private var youtubePanel: NSPanel?
   func applicationDidFinishLaunching(_ notification: Notification) {
     let main = NSMenu()
@@ -64,6 +64,10 @@ import UniformTypeIdentifiers
       analyze.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
     }
     NSApp.mainMenu = main
+    youtube.opened = { [weak self] file in
+      self?.youtubePanel?.close()
+      self?.document.load(file)
+    }
     document.makeWindowControllers()
     document.showWindows()
     NSApp.activate(ignoringOtherApps: true)
@@ -79,10 +83,6 @@ import UniformTypeIdentifiers
       panel.isReleasedWhenClosed = false
       panel.hidesOnDeactivate = false
       panel.center()
-      youtube.opened = { [weak self] file in
-        self?.youtubePanel?.close()
-        self?.document.load(file)
-      }
       youtubePanel = panel
     }
     youtubePanel?.makeKeyAndOrderFront(nil)
@@ -112,13 +112,14 @@ import UniformTypeIdentifiers
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     youtube.cancel()
-    guard let session = document.session else { return .terminateNow }
-    guard session.confirmClose() else { return .terminateCancel }
-    let pending = session.job
-    session.close()
-    guard let pending else { return .terminateNow }
+    let session = document.session
+    guard session?.confirmClose() ?? true else { return .terminateCancel }
+    let pending = session?.job
+    session?.close()
+    // Lets the last library writes finish.
     Task {
-      await pending.value
+      await pending?.value
+      await document.shelf.settled()
       sender.reply(toApplicationShouldTerminate: true)
     }
     return .terminateLater
@@ -204,10 +205,17 @@ final class PracticeWindow: NSWindow {
     contentRect: NSRect(x: 0, y: 0, width: 1160, height: 740),
     styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
   let preferences = Preferences()
+  let shelf: Shelf
+  private let youtube: YouTubeImport
   var session: Session? {
     didSet { preferences.current.session = session }
   }
   var loading = false
+  init(shelf: Shelf, youtube: YouTubeImport) {
+    self.shelf = shelf
+    self.youtube = youtube
+    super.init()
+  }
   override func makeWindowControllers() {
     window.title = "Shedcraft"
     window.minSize = NSSize(width: 1000, height: 660)
@@ -220,10 +228,12 @@ final class PracticeWindow: NSWindow {
   func welcome() {
     window.contentView = NSHostingView(
       rootView: WelcomeView(
-        recents: NSDocumentController.shared.recentDocumentURLs,
-        open: { [weak self] url in self?.load(url) },
-        choose: { [weak self] in self?.choose() },
-        youtube: { (NSApp.delegate as? Application)?.openVideo() }))
+        shelf: shelf, youtube: youtube,
+        open: { [weak self] url, play in
+          self?.load(url) { if play { $0.perform(.play) } }
+        },
+        choose: { [weak self] in self?.choose() }))
+    Task { await shelf.reload() }
   }
   /// The window names what is open, not the untitled document behind it.
   override var displayName: String! {
@@ -282,7 +292,12 @@ final class PracticeWindow: NSWindow {
       }
     } catch { NSAlert(error: error).runModal() }
   }
-  func load(_ url: URL, recovery: RecoverySnapshot = RecoverySnapshot()) {
+  func load(
+    _ url: URL, recovery: RecoverySnapshot = RecoverySnapshot(),
+    then opened: @escaping (Session) -> Void = { _ in }
+  ) {
+    // A recovered copy is temporary, so it is not worth remembering.
+    let shelf = recovery.state == nil ? shelf : nil
     guard !loading, session?.confirmClose() ?? true else { return }
     window.makeKeyAndOrderFront(nil)
     loading = true
@@ -308,7 +323,7 @@ final class PracticeWindow: NSWindow {
       do {
         let track: Track
         do {
-          track = try await Track.open(url)
+          track = try await Track.open(url, library: shelf?.library)
         } catch SourceAccessError.reselect {
           let panel = NSOpenPanel()
           panel.message = "Select the original recording to restore access to this project."
@@ -323,16 +338,20 @@ final class PracticeWindow: NSWindow {
         // Keep an empty window movable while macOS starts the audio device.
         window.ignoresMouseEvents = session != nil
         let player = try await Player.open(track)
-        let editor = Session(live: track, url: url, player: player, recovery: recovery)
+        let editor = Session(
+          live: track, url: url, player: player, recovery: recovery, shelf: shelf)
         session?.close()
         session = editor
         window.contentViewController = practiceWorkspace(editor)
         window.title = track.project.primarySource.name + " — Shedcraft"
         // A recovered copy is temporary, so it is not worth returning to.
         if recovery.state == nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
-        if track.diskState == nil && recovery.state == nil {
+        // A remembered recording whose import was cut short runs it again.
+        let unfinished = shelf != nil && editor.location == nil && track.project.chartOrigin == nil
+        if recovery.state == nil && (track.diskState == nil || unfinished) {
           editor.autoAnalyze(after: editor.estimateTempo())
         }
+        opened(editor)
       } catch {
         window.title = "Shedcraft"
         NSAlert(error: error).runModal()

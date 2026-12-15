@@ -76,6 +76,8 @@ extension Player: Transport {
   /// The drag in progress already has its undo step.
   @ObservationIgnored private var dragRecorded = false
   @ObservationIgnored private var snapshot: RecoverySnapshot
+  /// Keeps an unsaved recording's state in the library, so closing it never asks to save.
+  @ObservationIgnored private let memory: Memory?
   private var recovered = false
   let undo = UndoManager()
   var assets: [UUID: StemAsset]
@@ -190,10 +192,11 @@ extension Player: Transport {
   var length: Int64 { track.project.primarySource.frameCount }
   private(set) var timing: BeatGrid { didSet { refreshReadout() } }
   private func refreshReadout() { readout.update(p, timing: timing, frame: frame) }
-  var dirty: Bool { recovered || p != saved }
+  var dirty: Bool { recovered || (p != saved && (memory == nil || location != nil)) }
 
   init(
-    _ track: Track, url: URL, player: any Transport, recovery: RecoverySnapshot = RecoverySnapshot()
+    _ track: Track, url: URL, player: any Transport, recovery: RecoverySnapshot = RecoverySnapshot(),
+    shelf: Shelf? = nil
   ) {
     self.track = track
     self.player = player
@@ -222,12 +225,17 @@ extension Player: Transport {
       rate: project.primarySource.sampleRate, anchor: project.anchor)
     frame = track.project.anchor
     speed = track.project.speedRatio
-    if !recovered && url.pathExtension.lowercased() == "shed" { location = url }
+    let file = recovery.state == nil && url.pathExtension.lowercased() == "shed" ? url : nil
+    location = file
+    memory = shelf.map { Memory(shelf: $0, track: track, project: file) }
     if dirty && p != snapshot.state { checkpoint() }
+    remember()
     send(frame: frame)
   }
-  convenience init(live track: Track, url: URL, player: Player, recovery: RecoverySnapshot) {
-    self.init(track, url: url, player: player, recovery: recovery)
+  convenience init(
+    live track: Track, url: URL, player: Player, recovery: RecoverySnapshot, shelf: Shelf? = nil
+  ) {
+    self.init(track, url: url, player: player, recovery: recovery, shelf: shelf)
     holding = { NSEvent.pressedMouseButtons & 1 != 0 }
     prepareRoll()
     do {
@@ -282,6 +290,8 @@ extension Player: Transport {
     {
       sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
     }
+    remember()
+    memory?.flush()
     job?.cancel()
     pitchCheck?.cancel()
     rollCache.close()
@@ -292,6 +302,13 @@ extension Player: Transport {
     undo.removeAllActions()
     // Called only after a confirmed close or successful document switch.
     clearSnapshot()
+  }
+  /// A saved project is listed as it is on disk.
+  private func remember() {
+    guard let memory else { return }
+    let state = location == nil || saved == p ? p : saved
+    let grid = state == p ? timing : state.resolvedGrid
+    memory.note(state, timing: grid, assets: assets, project: location)
   }
   private func clearSnapshot() {
     do { try snapshot.discard() } catch {
@@ -306,6 +323,7 @@ extension Player: Transport {
   }
   private func checkpoint() {
     checkpointDue = false
+    remember()
     if !dirty {
       clearSnapshot()
       return
@@ -392,20 +410,24 @@ extension Player: Transport {
     }
     guard let url else { return false }
     do {
-      try track.save(
-        p, to: url, replacing: copy || location == nil ? nil : diskState, assets: assets)
-      autosave?.cancel()
-      diskState = p
-      saved = p
-      recovered = false
-      location = url
-      message = "Saved \(url.lastPathComponent)"
-      clearSnapshot()
+      try write(to: url, copy: copy)
       return true
     } catch {
       NSAlert(error: error).runModal()
       return false
     }
+  }
+  func write(to url: URL, copy: Bool) throws {
+    try track.save(
+      p, to: url, replacing: copy || location == nil ? nil : diskState, assets: assets)
+    autosave?.cancel()
+    diskState = p
+    saved = p
+    recovered = false
+    location = url
+    message = "Saved \(url.lastPathComponent)"
+    clearSnapshot()
+    remember()
   }
   func confirmClose() -> Bool {
     if !dirty { return true }
