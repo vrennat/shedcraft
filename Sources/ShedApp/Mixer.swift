@@ -74,9 +74,9 @@ extension Session {
     let start = p
     run("Preparing stems") { session in
       let model: InstrumentModel
-      let detailed = try await session.downloaded(.roformer)
-      if let available = InstrumentModel.automatic(package: Self.instrumentPackage, detailed: detailed,
-                                                    target: target) {
+      if let available = try await InstrumentModel.automatic(
+        package: Self.instrumentPackage, target: target, installed: session.downloaded
+      ) {
         model = available
       } else {
         let archive = try await session.fetch(.demucs6)
@@ -258,8 +258,8 @@ extension Session {
       // A resumed import keeps every finished split, including user replacements.
       let needsSplit = before.stems.isEmpty
       let automatic = needsSplit && before.usesAuto
-        ? try await InstrumentModel.automatic(package: Self.instrumentPackage,
-                                               detailed: session.downloaded(.roformer)) : nil
+        ? try await InstrumentModel.automatic(package: Self.instrumentPackage, installed: session.downloaded)
+        : nil
       let separator = needsSplit && automatic == nil
         ? try await session.importModel(before.separationModel.modelID, index: 2) : nil
 
@@ -423,6 +423,14 @@ extension Session {
       next.stems.removeAll { $0.kind == .other }
     } else {
       guard p.stems.allSatisfy({ $0.external == nil }) else { throw InstrumentError.imported }
+      // commitMix carries current settings forward only for retained parts.
+      // Never discard edits made while the model was running.
+      let retained = Set(additions.map(\.track.kind))
+      for (old, current) in zip(start.stems, p.stems) where !retained.contains(current.kind) {
+        if old != current || (p.practice?.target == current.kind && start.practice?.target != current.kind) {
+          throw InstrumentError.changed
+        }
+      }
       next.stems = []
       if p.stems.isEmpty { next.originalMix = false }
     }

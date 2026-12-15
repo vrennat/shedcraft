@@ -30,7 +30,15 @@ import Testing
                         recovery: RecoverySnapshot(in: dir))
   defer { session.close() }
   let start = Date.now
-  try await session.splitAutomatically(.mega(package), startedWith: session.p)
+  let registry = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appending(path: "../../Models/registry.json").standardized
+  let choice = try await InstrumentModel.automatic(package: package) { @Sendable id in
+    let manager = try ModelDownloadManager(registry: registry, id: id)
+    return try manager.installed().map { (manager.model, $0) }
+  }
+  let model = try #require(choice)
+  if case .hybrid(_, let archive, _) = model { print("AUTO-COMPANION", archive.id) }
+  try await session.splitAutomatically(model, startedWith: session.p)
   let elapsed = Date.now.timeIntervalSince(start)
   let saved = session.p
   try saved.validate()

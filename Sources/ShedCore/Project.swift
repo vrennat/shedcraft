@@ -175,11 +175,15 @@ public struct Project: Codable, Equatable, Sendable {
           }
           return part.generatorID == StemTrack.megaID
             || SeparationModel(rawValue: part.generatorID)?.sources.contains(part.kind) == true
+            || SeparationModel.allCases.contains { $0.blendID(for: part.kind) == part.generatorID }
         }) else { throw CocoaError(.fileReadCorruptFile) }
     } else {
       let generated = stems.filter { SeparationModel(rawValue: $0.generatorID) != nil }
       guard kinds.isSubset(of: separationModel.sources),
-        stems.allSatisfy({ $0.generatorID != StemTrack.megaID && $0.generatorID != StemTrack.residualID }),
+        stems.allSatisfy({
+          $0.generatorID != StemTrack.megaID && $0.generatorID != StemTrack.residualID
+            && !$0.generatorID.hasPrefix("auto_blend_")
+        }),
         generated.isEmpty || (kinds == Set(separationModel.sources)
           && generated.allSatisfy { $0.generatorID == separationModel.rawValue && $0.external == nil })
       else { throw CocoaError(.fileReadCorruptFile) }

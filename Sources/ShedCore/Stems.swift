@@ -19,6 +19,12 @@ public enum SeparationModel: String, Codable, CaseIterable, Sendable {
     }
   }
 
+  // Only these two HTDemucs outputs can be blended with Mega.
+  public func blendID(for kind: StemKind) -> String? {
+    guard self != .detailed, kind == .drums || kind == .bass else { return nil }
+    return "auto_blend_v1_" + rawValue
+  }
+
   public var slots: [StemKind] { sources.sorted { $0.slot < $1.slot } }
 }
 

@@ -9,21 +9,26 @@ public enum InstrumentModel: Sendable {
   case archive(Model, Data)
   case hybrid(URL, Model, Data)
 
-  /// Detailed improved these parts on the local reference set. Each part has
-  /// exactly one provider. Never add two estimates of the same instrument.
-  static let detailedParts: Set<StemKind> = [.piano, .drums, .bass]
-
+  /// Consult only local archives. A single-instrument request need not run
+  /// both networks when one of them supplies that instrument unchanged.
   public static func automatic(
-    package: URL?, detailed: (model: Model, archive: Data)?, target: StemKind? = nil
-  ) -> InstrumentModel? {
-    if let detailed {
-      if let package {
-        guard let target else { return .hybrid(package, detailed.model, detailed.archive) }
-        if !detailedParts.contains(target) { return .mega(package) }
-      }
-      return .archive(detailed.model, detailed.archive)
+    package: URL?, target: StemKind? = nil,
+    installed: (ModelID) async throws -> (model: Model, archive: Data)?
+  ) async rethrows -> InstrumentModel? {
+    if let target, let package, !SeparationModel.six.sources.contains(target) {
+      return .mega(package)
     }
-    return package.map { .mega($0) }
+    if let detail = try await installed(.roformer) {
+      if let package, target == nil { return .hybrid(package, detail.model, detail.archive) }
+      return .archive(detail.model, detail.archive)
+    }
+    guard let package else { return nil }
+    if target == nil || target == .drums || target == .bass {
+      for id in [ModelID.demucs, .demucs6] {
+        if let local = try await installed(id) { return .hybrid(package, local.model, local.archive) }
+      }
+    }
+    return .mega(package)
   }
 
   public var instruments: [StemKind] {
@@ -34,28 +39,64 @@ public enum InstrumentModel: Sendable {
     }
   }
 
-  private var id: String {
-    switch self {
-    case .mega, .hybrid: StemTrack.megaID
-    case .archive(let model, _): model.id
+  /// Inputs already share the recording's sample clock. Interpolate estimates
+  /// of the same source once, then calculate Other from the selected parts.
+  @discardableResult
+  static func combine(
+    _ estimates: inout [StemKind: PCM], with companion: [StemKind: PCM], model: SeparationModel
+  ) throws -> [StemKind: String] {
+    var providers = [StemKind: String]()
+    for kind in model.sources where kind != .other {
+      if model != .detailed && kind != .drums && kind != .bass { continue }
+      try Task.checkCancellation()
+      guard let fixed = companion[kind], let mega = estimates[kind],
+        fixed.rate == mega.rate, fixed.left.count == mega.left.count
+      else { throw CocoaError(.fileReadCorruptFile) }
+      // Keep Detailed's shared parts intact. Mega sometimes misses entire
+      // kits, so use the HTDemucs kit alone when their waveforms disagree.
+      if let id = model.blendID(for: kind), shouldBlend(kind, fixed: fixed, mega: mega) {
+        let weight: Float = kind == .bass ? 0.4 : 0.7
+        estimates[kind] = PCM(
+          rate: fixed.rate, left: vDSP.linearInterpolate(mega.left, fixed.left, using: weight),
+          right: vDSP.linearInterpolate(mega.right, fixed.right, using: weight))
+        providers[kind] = id
+      } else {
+        estimates[kind] = fixed
+        providers[kind] = model.rawValue
+      }
     }
+    return providers
+  }
+
+  private static func shouldBlend(_ kind: StemKind, fixed: PCM, mega: PCM) -> Bool {
+    func dot(_ x: PCM, _ y: PCM) -> Double {
+      Double(vDSP.dot(x.left, y.left)) + Double(vDSP.dot(x.right, y.right))
+    }
+    let power = dot(fixed, fixed), other = dot(mega, mega)
+    // A missing line would attenuate the fixed model by up to 8 dB.
+    guard power > 0, other >= power * 0.5 else { return false }
+    // Never cancel an out-of-phase estimate against the fixed part.
+    let minimum = kind == .bass ? 0.0 : 0.9
+    return dot(fixed, mega) > minimum * sqrt(power * other)
   }
 
   private func estimates(_ pcm: PCM, source: AudioSourceRef, progress: ProgressHandler) async throws
-    -> [StemKind: PCM]
+    -> (parts: [StemKind: PCM], providers: [StemKind: String])
   {
     switch self {
     case .mega(let url):
-      return try await MegaSeparator.separate(pcm, package: url, progress: progress)
+      return (try await MegaSeparator.separate(pcm, package: url, progress: progress), [:])
     case .hybrid(let url, let model, let data):
-      guard model.id == SeparationModel.detailed.rawValue else { throw CocoaError(.fileReadCorruptFile) }
+      guard let fixed = SeparationModel(rawValue: model.id) else {
+        throw CocoaError(.fileReadCorruptFile)
+      }
       var estimates = try await MegaSeparator.separate(pcm, package: url) { progress(0.5 * $0) }
       try Task.checkCancellation()
-      let specialist = try await InstrumentModel.archive(model, data).estimates(pcm, source: source) {
+      let companion = try await InstrumentModel.archive(model, data).estimates(pcm, source: source) {
         progress(0.5 + 0.5 * $0)
       }
-      for kind in Self.detailedParts { estimates[kind] = specialist[kind] }
-      return estimates
+      let providers = try Self.combine(&estimates, with: companion.parts, model: fixed)
+      return (estimates, providers)
     case .archive(let model, let data):
       guard let fixed = SeparationModel(rawValue: model.id) else {
         throw CocoaError(.fileReadCorruptFile)
@@ -68,7 +109,8 @@ public enum InstrumentModel: Sendable {
         raw = try await Demucs(model: model, archive: data)
           .rawStems(pcm, source: source, progress: progress, predictionTime: { _ in })
       }
-      return Dictionary(uniqueKeysWithValues: zip(fixed.sources, raw))
+      let parts = Dictionary(uniqueKeysWithValues: zip(fixed.sources, raw))
+      return (parts, parts.mapValues { _ in model.id })
     }
   }
 
@@ -81,15 +123,13 @@ public enum InstrumentModel: Sendable {
     guard pcm.rate == source.sampleRate, pcm.left.count == source.frameCount,
       target.map(instruments.contains) != false else { throw CocoaError(.fileReadCorruptFile) }
     let raw = try await estimates(pcm, source: source) { progress($0 * 0.9) }
-    let detailed: Set<StemKind>
-    if case .hybrid = self { detailed = Self.detailedParts } else { detailed = [] }
-    return try Self.assemble(raw, mix: pcm, source: source, generator: id, detailed: detailed,
+    return try Self.assemble(raw.parts, mix: pcm, source: source, providers: raw.providers,
                              isolating: target, progress: progress)
   }
 
   static func assemble(
-    _ raw: [StemKind: PCM], mix: PCM, source: AudioSourceRef, generator: String,
-    detailed: Set<StemKind> = [], isolating target: StemKind? = nil, progress: ProgressHandler
+    _ raw: [StemKind: PCM], mix: PCM, source: AudioSourceRef,
+    providers: [StemKind: String] = [:], isolating target: StemKind? = nil, progress: ProgressHandler
   ) throws -> [StemAsset] {
     let active = try InstrumentSelection.choose(raw, in: mix, isolating: target)
     guard !active.isEmpty else { throw InstrumentError.noSignal }
@@ -102,7 +142,7 @@ public enum InstrumentModel: Sendable {
     var result = [StemAsset]()
     for (index, kind) in order.enumerated() {
       try Task.checkCancellation()
-      let provider = detailed.contains(kind) ? SeparationModel.detailed.rawValue : generator
+      let provider = providers[kind] ?? StemTrack.megaID
       let origin = kind == .other ? StemTrack.residualID : provider
       result.append(try StemAsset(output[index], kind: kind, generator: origin, source: source))
       progress(0.9 + 0.1 * Double(index + 1) / Double(order.count))
@@ -149,10 +189,15 @@ enum InstrumentSelection {
       let energy = try power(pcm)
       var run = 0, longest = 0, accents = 0
       // Synth and organ frequently share harmonics with guitar or keys.
-      let relative = (kind == .organ || kind == .synth) ? 0.025 : 0.0063
+      let relative: Double = switch kind {
+      case .drums, .bass: 0.001
+      case .piano: 0.004
+      case .organ, .synth: 0.025
+      default: 0.0063
+      }
       for i in windows.indices {
         let floor = mean * Double(windows[i].count)
-        // Require -22 dB within a phrase (-16 for synth/organ) and -34 dB
+        // Use a per-instrument phrase floor and require -34 dB
         // relative to the song. Keep two distinct strong stabs even across rests.
         if energy[i] > max(reference[i] * 0.1, floor * 0.01) { accents += 1 }
         let threshold = target == nil ? max(reference[i] * relative, floor * 0.0004) : floor * 0.00001
@@ -163,8 +208,13 @@ enum InstrumentSelection {
         candidates.append((kind, pcm, energy.reduce(0, +)))
       }
     }
+    // A louder synth estimate can contain the entire bass or drum line.
+    // Give the rhythm section 6 dB of priority. A faint copy of a lead
+    // must still lose to the lead itself.
+    func priority(_ kind: StemKind) -> Double { kind == .drums || kind == .bass ? 4 : 1 }
     candidates.sort {
-      $0.energy == $1.energy ? $0.kind.slot < $1.kind.slot : $0.energy > $1.energy
+      let lhs = priority($0.kind) * $0.energy, rhs = priority($1.kind) * $1.energy
+      return lhs == rhs ? $0.kind.slot < $1.kind.slot : lhs > rhs
     }
     var accepted: [(kind: StemKind, pcm: PCM, energy: Double)] = []
     for value in candidates {
@@ -178,7 +228,7 @@ enum InstrumentSelection {
         explained += cross
         return abs(cross) > 0.72 * sqrt(value.energy * previous.energy)
       }
-      // Reject bleed when louder selected parts already account for most
+      // Reject bleed when selected parts already account for most
       // of this estimate's contribution to the mix.
       if !duplicate && (target != nil || explained < dot(mix) * 0.55) { accepted.append(value) }
     }

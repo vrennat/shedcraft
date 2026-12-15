@@ -19,19 +19,32 @@ and noted that the training audio has separate rights holders. See
 
 - Mega runs locally in three-second stereo windows at 44.1 kHz, with 50% overlap.
   The app returns estimates to the recording's rate and frame count.
-- When Detailed is already installed, Auto takes drums, bass and piano from it
-  and uses Mega for the other instruments. This costs a second inference pass.
-  Auto never downloads Detailed. A build without Mega uses installed Detailed
-  or the standard HTDemucs model. Fixed choices still work.
+- Auto uses at most one additional local model. With Detailed it keeps all
+  five named estimates and adds the extra families from Mega. Otherwise it
+  uses Basic if available, then Standard. Basic was faster in the local
+  comparisons and had slightly stronger drums. This second pass takes time.
+  Without a companion the preview runs Mega alone. It never downloads
+  a model to improve a split. Builds without Mega retain the existing
+  Detailed or Standard path. Explicit fixed choices still run alone.
+- With either HTDemucs model, Auto uses Mega for vocals, guitar, piano and
+  the extra instruments. For bass it mixes 40% HTDemucs and 60% Mega.
+  For drums the weights are 70% and 30%. The estimates share a sample clock.
+  If Mega has less than half the power of HTDemucs, or the two waveforms
+  disagree, Auto uses HTDemucs alone for that part. The minimum normalized
+  dot product is 0 for bass and 0.9 for drums. One decision per recording
+  avoids switching models in the middle of a phrase.
 - The selection heuristic measures half-second windows across the song.
   A sustained phrase or repeated accents can qualify. Strongly correlated
-  estimates and parts already explained by louder estimates are suppressed.
-  These thresholds are heuristics, not calibrated probabilities.
+  estimates compete for one fader. Drums and bass receive 6 dB of priority
+  in that comparison so a synth playing the bass line is less likely to
+  displace it. A far quieter copy still loses to the louder instrument.
+  These thresholds are heuristics.
 - Other is the sample-aligned remainder after subtracting the selected estimates.
   An explicit isolation can split that remainder again. It keeps unrelated
   audio files and settings and solos the new part. A user-supplied or shifted
   Other cannot be split in place. Removing the solo restores the full mix.
-  Prior edits to Other still apply to the new remainder.
+  Prior edits to Other still apply to the new remainder. A full split stops
+  if it would discard a part edited or selected for practice during analysis.
 - A saved Auto layout records the exact parts and their providers. Opening it
   needs the cached WAV files, not a running model. Missing audio falls back to
   original playback. The preview uses its own library and recovery folder and
@@ -44,54 +57,98 @@ M4 Pro, 64 GB. Values after ± are sample standard deviations. All examples
 were processed locally. No private recordings, loop audio or model binaries
 are included in the repository.
 
-The first set used 24 constructed mixes of 7.8 seconds each, with 108 known
-instrument parts. The same performance sometimes appeared in different mixes.
-Each reference was RMS-matched before mixing. Half the horn lines were then
-attenuated to 25% amplitude. The table measures raw signal-to-error ratio in
-dB against each reference before selection or residual correction. Higher is
-better. A dash means the model lacks that output.
+### Quality against the fixed models
 
-| Instrument | Parts | Standard | Detailed | Mega |
+The target was to match or exceed Basic and Standard on the mean score of
+each shared instrument and on the combined remainder. Scores are dB of
+reference energy divided by squared error. No time, gain or polarity
+adjustment was applied. A missing fader scores 0 dB. To compare Other,
+combine all outputs outside the fixed model's named parts, including the
+residual. This measures the same musical content across layouts. Muting
+a part subtracts its estimate from the recording, so it has the same
+absolute error and the same **change** in dB between models as soloing it.
+
+Development used 64 excerpts of 7.8 seconds each. Of these, 36 were mixes
+of instrument loops, 10 included vocal performances and 18 were mono
+rendered arrangements from tinyAAM with aligned parts. Some loops recur.
+The first Auto version missed much of the kit on those mono arrangements.
+Always blending the drum estimates scored 9.44 dB against Basic's 11.36 dB
+there. The agreement check lets Auto fall back to the full kit.
+
+| Development reference | n | Basic | Standard | Auto with Basic | Auto with Standard |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Drums | 64 | 10.37 ± 3.91 | 10.04 ± 3.93 | 10.60 ± 3.97 | 10.34 ± 3.94 |
+| Bass | 64 | 10.65 ± 6.55 | 10.68 ± 6.48 | 12.15 ± 5.98 | 12.28 ± 5.99 |
+| Vocals | 10 | 6.00 ± 4.60 | 6.27 ± 4.38 | 8.24 ± 4.85 | 8.24 ± 4.85 |
+| Guitar | 44 | — | 4.95 ± 3.65 | 9.01 ± 3.59 | 9.01 ± 3.59 |
+| Piano | 37 | — | 3.66 ± 4.39 | 11.38 ± 4.74 | 11.38 ± 4.74 |
+| Other grouped for Basic | 64 | 11.21 ± 4.05 | — | 12.20 ± 4.07 | 12.01 ± 4.10 |
+| Other grouped for Standard | 50 | — | 5.08 ± 5.57 | 8.36 ± 4.78 | 8.35 ± 4.74 |
+
+Auto with Basic detected 216 of 219 shared parts and added three
+unwanted faders in those families. With the target muted, the backing
+scored 17.03 ± 5.65 dB against Basic's 16.07 ± 6.00 across 138 parts,
+and 16.64 ± 5.22 against Standard's 13.83 ± 5.95 across 219 parts.
+Some solos still favored the fixed model. The largest drop against
+Standard was 7.05 dB. With Detailed, both fixed and Auto scored
+11.66 ± 5.27 across the same 219 parts. The activity filter can hide
+very quiet parts even with identical raw estimates.
+
+For the extra instruments, Auto with Basic scored 8.81 ± 6.57 dB for
+horns (15), 8.49 ± 6.00 for strings (9), 8.92 ± 3.17 for organ (6) and
+5.52 ± 5.00 for synth (9). Six of these 39 references were missed.
+Unlabeled instruments in Other cannot support a false-positive count.
+
+### Separate evaluation
+
+Eleven new excerpts used three supplied multitrack sessions (two with
+vocals), two further generated arrangements and six constructed vocal
+mixes. The first two sessions lack a verified recording history. The
+excerpts used different source files from the development set. Overlap with
+the networks' training data is unknown. Both HTDemucs archives were
+installed on the test Mac, so the preview chose Basic alongside Mega.
+
+| Reference | n | Basic | Standard | Auto with Basic |
 | --- | ---: | ---: | ---: | ---: |
-| Drums | 24 | 8.85 ± 2.88 | 11.69 ± 1.92 | 8.46 ± 2.65 |
-| Bass | 24 | 12.54 ± 4.70 | 14.32 ± 2.49 | 13.11 ± 2.75 |
-| Guitar | 18 | 6.05 ± 3.15 | 9.35 ± 3.17 | 9.03 ± 2.08 |
-| Piano | 12 | 5.94 ± 2.96 | 14.33 ± 2.60 | 12.63 ± 2.75 |
-| Horns | 12 | — | — | 7.06 ± 4.72 |
-| Strings | 6 | — | — | 11.78 ± 4.78 |
-| Organ | 6 | — | — | 8.12 ± 1.06 |
-| Synth | 6 | — | — | 6.73 ± 5.63 |
+| Drums | 9 | 9.99 ± 4.27 | 9.45 ± 4.06 | 10.45 ± 4.59 |
+| Bass | 11 | 8.07 ± 5.19 | 7.46 ± 6.38 | 10.19 ± 7.06 |
+| Vocals | 8 | 3.90 ± 2.81 | 4.79 ± 3.07 | 5.87 ± 3.36 |
+| Guitar | 5 | — | 5.32 ± 5.42 | 7.79 ± 7.83 |
+| Piano | 6 | — | 2.72 ± 3.24 | 7.18 ± 5.25 |
+| Other grouped for Basic | 11 | 6.32 ± 4.07 | — | 7.65 ± 5.32 |
+| Other grouped for Standard | 5 | — | 6.16 ± 9.47 | 6.84 ± 8.65 |
 
-Across 78 shared targets the averages were 8.89 ± 4.46 dB for Standard,
-12.36 ± 3.19 for Detailed, 10.66 ± 3.32 for Mega and 12.29 ± 3.07 for
-the hybrid. The hybrid number selects the appropriate raw output for each
-reference. Its advantage is instrument coverage. The small guitar difference
-did not justify changing providers. These comparisons use the app's available
-models and do not evaluate standalone one-instrument networks.
+The paired improvement was 1.55 ± 1.76 dB on the 28 parts shared with
+Basic and 2.22 ± 2.78 on the 39 shared with Standard. Against Standard,
+31 improved, seven lost ground and one tied within 0.01 dB. Auto kept
+37 of 39 named parts. It missed bass and piano on the same constructed
+mix and offered Synth. Four faders had no matching label, including
+one guitar on a session with an unclassified remainder.
 
-The first activity filter found 104 of 108 parts and added ten unwanted
-faders. Repeated accents recovered two string parts. A stricter leakage
-check and higher synth and organ thresholds reduced unwanted faders to
-three, all in synth-led mixes. Two quiet horn lines remained undetected.
-These 24 mixes were used for tuning.
+With only Standard as a companion, Auto gained 2.00 ± 2.56 dB over
+Standard on those 39 parts. Grouped Other scored 6.07 ± 10.39 dB,
+0.09 dB below Standard across just five examples. With Detailed as
+companion, Auto and Detailed both averaged 9.49 ± 7.40 dB. Auto with
+Basic scored 8.59 ± 5.76. The no-companion path remains weaker on drums.
+The small sample and wide variation limit conclusions about particular
+songs. These scores measure waveform accuracy. Listening quality can vary.
 
-A separate test used 12 more mixes with 44 new loop files and no further
-tuning. Mega Auto found 40 parts and added four unwanted faders, three
-Synth and one Horns. It missed two bass lines, a string part and a synth.
-It detected all eight piano and three horn examples. Piano scored
-14.13 ± 6.35 dB and horns 17.47 ± 5.21 dB. One detected piano scored only
-1.24 dB. These fixtures contain no labeled vocals. Detection does not
-guarantee a clean solo.
+### Playback
 
-Three complete recordings, 105 to 279 seconds long, took 20.59, 30.46 and
-54.71 seconds in the optimized build with Mega alone. Mean elapsed time was
-19.79% ± 0.25 percentage points of recording length. All three saved and
-reopened with the selected mix. Summed WAV error relative to the original
-ranged from −127.4 to −111.3 dB. On one reference mix, comparing rendered
-audio to original playback gave −124.0 dB for Standard Auto and −123.2 dB
-for the hybrid. These are reconstruction checks, not listening scores.
+On one fixture the four tested layouts rendered within −123 dB of
+original playback. All 46 solo and mute renders matched their isolated
+or backing references within −121 dB. This checks routing separately
+from the musical accuracy of the estimates.
 
-The ten-channel real-time sanitizer test measured 3.63% ± 0.08 percentage
+Three full songs (105, 152 and 279 seconds) took 27.26, 40.51 and
+76.73 seconds respectively with Basic alongside Mega in an optimized
+build. The mean was 26.76% ± 0.77 percentage points of song duration.
+The earlier Mega-only pass took 19.79% ± 0.25. These are single runs
+per song under varying machine load. All three projects saved and
+reopened with matching state and assets. Reconstruction error ranged
+from −126.7 to −112.6 dB relative to the mix.
+
+The earlier ten-channel real-time sanitizer test measured 3.63% ± 0.08 percentage
 points of CPU over five runs. The release audio bridge and offline tests
 passed. Minimum and wide window renders were inspected in both appearances.
 
@@ -115,6 +172,12 @@ swift test -Xswiftc -DSHED_PREVIEW --filter previewPreservesOriginalProject
 
 The reference tests accept numbered folders with mix.wav and same-length
 files named for each present instrument, such as piano.wav or horns.wav.
-The comparison needs the installed Standard model and a verified Detailed
-archive at the fixture root named detail.zip. The routing check expects
-folder 01 to contain piano and horns. No recording names are logged.
+Use stereo 44.1 kHz WAVs whose parts sum to the mix. The benchmark joins
+the clips with 1.95 seconds of silence on each side for inference and runs
+selection separately on each excerpt. It needs installed Basic and Standard
+models and a verified Detailed archive at the fixture root named detail.zip.
+Each PARITY row gives the clip number, model, instrument, reference presence,
+selection, score and level relative to the mix. The routing check expects
+folder 01 to contain bass, piano and horns. It renders every solo and mute.
+The separate instrumentPresence test exercises Mega alone using fully
+labeled fixtures. No recording names are logged.

@@ -36,6 +36,17 @@ private func sum(_ parts: [PCM]) -> PCM {
   #expect(try InstrumentSelection.choose(raw, in: mix, isolating: .piano).isEmpty)
   #expect(try InstrumentSelection.choose(raw, in: note(220, level: 0)).isEmpty)
   #expect(throws: Error.self) { try InstrumentSelection.choose([.bass: fixture()], in: mix) }
+  let bleed = note(366, level: 0.016)
+  #expect(try InstrumentSelection.choose([.bass: bleed, .guitar: guitar], in: guitar) == [.guitar])
+  let quietBass = note(110, level: 0.016)
+  #expect(try InstrumentSelection.choose([.bass: quietBass, .guitar: guitar],
+                                         in: sum([quietBass, guitar])) == [.bass, .guitar])
+  let softKeys = note(462, level: 0.028)
+  #expect(try InstrumentSelection.choose([.piano: softKeys, .guitar: guitar],
+                                         in: sum([softKeys, guitar])) == [.guitar, .piano])
+  let synthBass = note(110, level: 0.24)
+  let bass = note(110, level: 0.2)
+  #expect(try InstrumentSelection.choose([.bass: bass, .synth: synthBass], in: bass) == [.bass])
   let stabs = sum([note(380, level: 0.3, end: 3800), note(380, level: 0.3, start: 24000, end: 27200)])
   #expect(try InstrumentSelection.choose([.strings: stabs, .guitar: guitar],
                                           in: sum([stabs, guitar])) == [.guitar, .strings])
@@ -50,6 +61,88 @@ private func closeTo(_ actual: PCM, _ expected: PCM) -> Bool {
     }
   }
   return true
+}
+
+@Test func combineCompanionEstimates() throws {
+  let drums = note(177, level: 0.2), bass = note(82, level: 0.2)
+  let fixed: [StemKind: PCM] = [.drums: drums, .bass: bass]
+  for model in [SeparationModel.four, .six] {
+    var raw: [StemKind: PCM] = [
+      .drums: note(177, level: 0.15), .bass: note(82, level: 0.15), .horns: note(455, level: 0.25),
+    ]
+    let ids = try InstrumentModel.combine(&raw, with: fixed, model: model)
+    #expect(ids[.drums] == model.blendID(for: .drums) && ids[.bass] == model.blendID(for: .bass))
+    #expect(try closeTo(#require(raw[.drums]), note(177, level: 0.185)))
+    #expect(try closeTo(#require(raw[.bass]), note(82, level: 0.17)))
+    #expect(try closeTo(#require(raw[.horns]), note(455, level: 0.25)))
+    raw[.drums] = note(455, level: 0.2)
+    raw[.bass] = note(82, level: 0.01)
+    let fallback = try InstrumentModel.combine(&raw, with: fixed, model: model)
+    #expect(fallback[.drums] == model.rawValue && fallback[.bass] == model.rawValue)
+    #expect(try closeTo(#require(raw[.drums]), drums))
+    #expect(try closeTo(#require(raw[.bass]), bass))
+    raw[.bass] = note(82, level: -0.2)
+    let phase = try InstrumentModel.combine(&raw, with: fixed, model: model)
+    #expect(phase[.bass] == model.rawValue)
+    #expect(try closeTo(#require(raw[.bass]), bass))
+    raw[.drums] = fixture()
+    #expect(throws: Error.self) { try InstrumentModel.combine(&raw, with: fixed, model: model) }
+  }
+}
+
+@Test func chooseLocalCompanion() async throws {
+  let registry = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appending(path: "../../Models/registry.json").standardized
+  func resolve(_ available: [ModelID], _ target: StemKind? = nil, bundled: Bool = true)
+    async throws -> InstrumentModel?
+  {
+    try await InstrumentModel.automatic(package: bundled ? registry : nil, target: target) { id in
+      guard available.contains(id) else { return nil }
+      return (try Model.read(registry, id: id), Data())
+    }
+  }
+  for id in [ModelID.roformer, .demucs, .demucs6] {
+    let available: [ModelID] = id == .roformer ? [.demucs, .roformer] : [id, .demucs6]
+    guard case .hybrid(_, let companion, _) = try await resolve(available) else {
+      Issue.record("Expected a companion for \(id)")
+      continue
+    }
+    #expect(companion.id == id.rawValue)
+  }
+  if case .mega = try await resolve([]) {} else { Issue.record("Need Mega offline") }
+  if case .mega = try await resolve([.roformer], .horns) {} else { Issue.record("Need Mega for horns") }
+  if case .archive = try await resolve([.roformer], .piano) {} else { Issue.record("Need Detailed") }
+  if case .some = try await resolve([.demucs], bundled: false) { Issue.record("Basic lacks piano") }
+}
+
+@Test func automaticProvenance() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var project = try await makeProject(dir, fixture())
+  let sha = project.primarySource.sha256
+  func part(_ kind: StemKind, _ id: String) -> StemTrack {
+    StemTrack(kind: kind, generator: id, source: sha, hash: sha)
+  }
+  let other = part(.other, StemTrack.residualID)
+  for model in [SeparationModel.four, .six] {
+    let id = try #require(model.blendID(for: .bass))
+    project.stems = [part(.bass, id), other]
+    project.automaticParts = [.bass, .other]
+    try project.validate()
+    let saved = try JSONEncoder().encode(project)
+    let restored = try JSONDecoder().decode(Project.self, from: saved)
+    try restored.validate()
+    #expect(restored == project)
+    project.automaticParts = nil
+    project.stems = [part(.bass, id)]
+    #expect(throws: Error.self) { try project.validate() }
+    project.automaticParts = [.vocals, .other]
+    project.stems = [part(.vocals, id), other]
+    #expect(throws: Error.self) { try project.validate() }
+    project.automaticParts = [.bass, .other]
+    project.stems = [part(.bass, id + "_unknown"), other]
+    #expect(throws: Error.self) { try project.validate() }
+  }
 }
 
 private final class AutoTransport: Transport {
@@ -83,7 +176,7 @@ private final class AutoTransport: Transport {
   #expect(start.usesAuto)
   let raw: [StemKind: PCM] = [.bass: bass, .piano: piano, .horns: horns, .synth: quiet]
   let parts = try InstrumentModel.assemble(raw, mix: track.pcm, source: source,
-                                          generator: StemTrack.megaID, progress: { _ in })
+                                          progress: { _ in })
   #expect(parts.map(\.track.kind) == [.bass, .piano, .horns, .other])
   #expect(closeTo(sum(parts.map(\.pcm)), track.pcm))
   let upper = try #require(AnalysisActor.upperHarmony(parts, source: source))
@@ -96,6 +189,21 @@ private final class AutoTransport: Transport {
   #expect(s.p.automaticParts == [.bass, .other, .piano, .horns])
   #expect(s.hasStems && !s.p.originalMix)
   let initial = s.p
+  let fewer = try InstrumentModel.assemble([.bass: bass], mix: track.pcm, source: source,
+                                            progress: { _ in })
+  step { s.change(.horns) { $0.gainDB = -7 } }
+  #expect(throws: InstrumentError.self) { try step { try s.installAutomatic(fewer, startedWith: initial) } }
+  #expect(s.p.stems.last?.gainDB == -7)
+  s.undo.undo()
+  step {
+    s.edit {
+      $0.practice = PracticeConfig()
+      $0.practice?.target = .horns
+    }
+  }
+  #expect(throws: InstrumentError.self) { try step { try s.installAutomatic(fewer, startedWith: initial) } }
+  #expect(s.p.practice?.target == .horns)
+  s.undo.undo()
   var broken = initial
   broken.stems.removeLast()
   #expect(throws: Error.self) { try broken.validate() }
@@ -109,7 +217,7 @@ private final class AutoTransport: Transport {
   let before = s.p
   let other = try #require(parts.last?.pcm)
   let pair = try InstrumentModel.assemble([.synth: quiet], mix: other, source: source,
-                                        generator: StemTrack.megaID, isolating: .synth, progress: { _ in })
+                                        isolating: .synth, progress: { _ in })
   #expect(closeTo(sum(pair.map(\.pcm)), other))
   step { s.change(.horns) { $0.isSoloed = true } }
   #expect(throws: InstrumentError.self) { try s.installAutomatic(pair, startedWith: before, isolating: .synth) }

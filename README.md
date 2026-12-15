@@ -234,9 +234,10 @@ at 0 dB and flat EQ, generated parts add back up to the recording.
   Other. Click **S** to hear the band again or **M** to practice without
   that part. A quiet instrument can be missed or leak into another part.
 - The [Auto preview](docs/auto-stems.md) also recognizes horns, bowed
-  strings, organ and synth. It has a separate library and opens existing
-  projects as copies. Keep a copy for older versions of Shedcraft, which
-  may be unable to open projects saved with new instruments.
+  strings, organ and synth. It uses one installed model alongside Mega,
+  preferring Detailed, then Basic, then Standard. With none installed,
+  Mega runs alone. The preview has a separate library and opens existing
+  projects as copies. Keep a copy for older versions of Shedcraft.
 - For a fixed mix choose **Basic** (drums, bass, vocals and Other),
   **Standard** (adds guitar and piano), or **Detailed** (an alternative for
   quiet piano). Click **Separate Again…**. Basic downloads 79 MB on first
