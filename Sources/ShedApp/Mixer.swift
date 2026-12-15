@@ -122,8 +122,9 @@ extension Session {
     fraction = 0
     let title = target.map { "Isolating \($0.rawValue)" } ?? "Separating instruments"
     phase = title
-    let additions = try await model.split(input, source: start.primarySource, isolating: target,
-                                          progress: report(title))
+    let additions = try await model.split(
+      input, source: start.primarySource, isolating: target,
+      originalMix: start.stems.isEmpty ? nil : track.pcm, progress: report(title))
     try installAutomatic(additions, startedWith: start, isolating: target)
   }
 

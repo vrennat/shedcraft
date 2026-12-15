@@ -1,3 +1,4 @@
+import Accelerate
 import CoreML
 import Foundation
 import ShedAudio
@@ -10,10 +11,19 @@ public enum MegaSeparator {
     ("synth", .synth),
   ]
 
-  /// Raw estimates at the recording's sample rate and frame count, before selection or balancing.
+  static let outputs = heads.map(\.0) + ["double_bass"]
+
+  /// Instrument estimates at the recording's sample rate and frame count, before selection or balancing.
   public static func separate(_ pcm: PCM, package: URL, progress: ProgressHandler) async throws
     -> [StemKind: PCM]
   {
+    let parts = try await predict(pcm, package: package, progress: progress, rawOutputs: false)
+    return Dictionary(uniqueKeysWithValues: zip(heads.map(\.1), parts))
+  }
+
+  static func predict(
+    _ pcm: PCM, package: URL, progress: ProgressHandler, rawOutputs: Bool
+  ) async throws -> [PCM] {
     try Task.checkCancellation()
     guard package.isFileURL, pcm.rate.isFinite, (8000...384000).contains(pcm.rate) else {
       throw CocoaError(.fileReadCorruptFile)
@@ -31,23 +41,89 @@ public enum MegaSeparator {
     let provider = try MLDictionaryFeatureProvider(dictionary: [
       "spec": MLFeatureValue(multiArray: transform.input)
     ])
-    let order = heads.map(\.1)
+    let order = rawOutputs ? outputs : heads.map(\.0)
     let raw = try SegmentPipeline.rawStems(
-      pcm, order: order, progress: progress, length: MegaSpectrum.length, fade: MegaSpectrum.fade
+      pcm, count: order.count, progress: progress, length: MegaSpectrum.length, fade: MegaSpectrum.fade
     ) { block in
       try transform.encode(block)
       try Task.checkCancellation()
       let prediction = try network.prediction(from: provider)
-      return try heads.flatMap { name, _ in
+      var estimates = [String: PCM]()
+      for name in outputs {
         try Task.checkCancellation()
         guard let mask = prediction.featureValue(for: name)?.multiArrayValue else {
           throw CocoaError(.fileReadCorruptFile)
         }
-        return try transform.decode(mask)
+        let channels = try transform.decode(mask)
+        estimates[name] = PCM(rate: 44100, left: channels[0], right: channels[1])
+      }
+      let parts = rawOutputs ? estimates : try resolveBowedBass(estimates)
+      return try order.flatMap { name -> [[Float]] in
+        guard let part = parts[name] else { throw CocoaError(.fileReadCorruptFile) }
+        return [part.left, part.right]
       }
     }
     progress(1)
-    return Dictionary(uniqueKeysWithValues: zip(order, raw))
+    return raw
+  }
+
+  /// Double bass belongs to two overlapping families in Mega. Resolve each
+  /// window before overlap-add, so a later violin solo stays independent.
+  static func resolveBowedBass(_ parts: [String: PCM]) throws -> [String: PCM] {
+    guard let bass = parts["bass"], let strings = parts["bowed_strings"],
+      let doubleBass = parts["double_bass"],
+      bass.rate.isFinite, (8000...384000).contains(bass.rate),
+      bass.rate == strings.rate, bass.rate == doubleBass.rate,
+      bass.left.count == strings.left.count, bass.left.count == doubleBass.left.count
+    else { throw CocoaError(.fileReadCorruptFile) }
+    func dot(_ a: PCM, _ b: PCM) -> Double {
+      Double(vDSP.dot(a.left, b.left)) + Double(vDSP.dot(a.right, b.right))
+    }
+    let power = dot(doubleBass, doubleBass), family = dot(strings, strings)
+    let shared = dot(doubleBass, strings)
+    let low = dot(bass, bass)
+    // Look for the specialist at roughly unity gain in the family. Global
+    // correlation alone drops the bass when the cello is louder. Leave a
+    // distinct electric bass estimate alone.
+    guard power > 0.04 * family, shared > 0.6 * power, shared < 2 * power,
+      power > 0.5 * low, power > 10 * low || dot(bass, doubleBass) > 0.5 * sqrt(power * low)
+    else { return parts }
+
+    var result = parts
+    let remainder = PCM(
+      rate: strings.rate, left: vDSP.subtract(strings.left, doubleBass.left),
+      right: vDSP.subtract(strings.right, doubleBass.right))
+    let duplicate = shared > 0.95 * sqrt(power * family)
+      && isBassLeakage(remainder, bass: doubleBass)
+    if power > 1.5 * low {
+      result["bass"] = duplicate
+        ? PCM(rate: bass.rate,
+              left: vDSP.linearInterpolate(strings.left, doubleBass.left, using: 0.5),
+              right: vDSP.linearInterpolate(strings.right, doubleBass.right, using: 0.5))
+        : doubleBass
+    }
+    if duplicate {
+      let silence = [Float](repeating: 0, count: strings.left.count)
+      result["bowed_strings"] = PCM(rate: strings.rate, left: silence, right: silence)
+    } else {
+      result["bowed_strings"] = remainder
+    }
+    return result
+  }
+
+  // A quieter second player can coexist with very high correlation. Look
+  // for independent sound after subtraction. Measure bleed in 50 ms slices
+  // so alternating over- and underestimates of a note don't cancel.
+  private static func isBassLeakage(_ remainder: PCM, bass: PCM) -> Bool {
+    let energy = Double(vDSP.sumOfSquares(remainder.left) + vDSP.sumOfSquares(remainder.right))
+    let width = max(1, Int(bass.rate / 20))
+    var overlap = 0.0
+    for i in stride(from: 0, to: bass.left.count, by: width) {
+      let span = i..<min(i + width, bass.left.count)
+      overlap += abs(Double(vDSP.dot(bass.left[span], remainder.left[span]))
+        + Double(vDSP.dot(bass.right[span], remainder.right[span])))
+    }
+    return overlap >= 0.5 * energy
   }
 }
 

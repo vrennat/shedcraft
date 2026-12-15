@@ -52,7 +52,19 @@ public enum InstrumentModel: Sendable {
       guard let fixed = companion[kind], let mega = estimates[kind],
         fixed.rate == mega.rate, fixed.left.count == mega.left.count
       else { throw CocoaError(.fileReadCorruptFile) }
-      // Keep Detailed's shared parts intact. Mega sometimes misses entire
+      // The companion can put a cello in Bass. Don't add it back after
+      // resolving the two players, or Other will contain an inverted copy.
+      if kind == .bass, let strings = estimates[.strings] {
+        guard strings.rate == mega.rate, strings.left.count == mega.left.count
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let family = dot(strings, strings)
+        // Compare the excess projected onto Strings, even for a quiet cello.
+        // Ignore very faint estimates from either side.
+        if family > 0.01 * dot(fixed, fixed), dot(mega, mega) > 0.01 * family,
+          dot(fixed, strings) - dot(mega, strings) > 0.35 * family
+        { continue }
+      }
+      // Otherwise keep Detailed's shared parts intact. Mega sometimes misses entire
       // kits, so use the HTDemucs kit alone when their waveforms disagree.
       if let id = model.blendID(for: kind), shouldBlend(kind, fixed: fixed, mega: mega) {
         let weight: Float = kind == .bass ? 0.4 : 0.7
@@ -68,10 +80,11 @@ public enum InstrumentModel: Sendable {
     return providers
   }
 
+  private static func dot(_ x: PCM, _ y: PCM) -> Double {
+    Double(vDSP.dot(x.left, y.left)) + Double(vDSP.dot(x.right, y.right))
+  }
+
   private static func shouldBlend(_ kind: StemKind, fixed: PCM, mega: PCM) -> Bool {
-    func dot(_ x: PCM, _ y: PCM) -> Double {
-      Double(vDSP.dot(x.left, y.left)) + Double(vDSP.dot(x.right, y.right))
-    }
     let power = dot(fixed, fixed), other = dot(mega, mega)
     // A missing line would attenuate the fixed model by up to 8 dB.
     guard power > 0, other >= power * 0.5 else { return false }
@@ -114,28 +127,39 @@ public enum InstrumentModel: Sendable {
     }
   }
 
-  /// For an additional instrument the input is the existing Other track. No other
-  /// part is re-separated and the two new signals still sum to the original Other.
+  /// An additional part can only split Other. For strings, the original
+  /// recording gives the model the bass context that the residual lacks.
   public func split(
     _ pcm: PCM, source: AudioSourceRef, isolating target: StemKind? = nil,
-    progress: ProgressHandler
+    originalMix: PCM? = nil, progress: ProgressHandler
   ) async throws -> [StemAsset] {
     guard pcm.rate == source.sampleRate, pcm.left.count == source.frameCount,
       target.map(instruments.contains) != false else { throw CocoaError(.fileReadCorruptFile) }
-    let raw = try await estimates(pcm, source: source) { progress($0 * 0.9) }
-    return try Self.assemble(raw.parts, mix: pcm, source: source, providers: raw.providers,
-                             isolating: target, progress: progress)
+    let input = target == .strings ? originalMix ?? pcm : pcm
+    guard input.rate == pcm.rate, input.left.count == pcm.left.count
+    else { throw CocoaError(.fileReadCorruptFile) }
+    let raw = try await estimates(input, source: source) { progress($0 * 0.9) }
+    return try Self.assemble(
+      raw.parts, mix: pcm, source: source, providers: raw.providers, isolating: target,
+      context: target == .strings ? originalMix : nil, progress: progress)
   }
 
   static func assemble(
     _ raw: [StemKind: PCM], mix: PCM, source: AudioSourceRef,
-    providers: [StemKind: String] = [:], isolating target: StemKind? = nil, progress: ProgressHandler
+    providers: [StemKind: String] = [:], isolating target: StemKind? = nil, context: PCM? = nil,
+    progress: ProgressHandler
   ) throws -> [StemAsset] {
-    let active = try InstrumentSelection.choose(raw, in: mix, isolating: target)
+    let reference = context ?? mix
+    guard reference.rate == mix.rate, reference.left.count == mix.left.count
+    else { throw CocoaError(.fileReadCorruptFile) }
+    let active = try InstrumentSelection.choose(raw, in: reference, isolating: target)
     guard !active.isEmpty else { throw InstrumentError.noSignal }
     let order = active + [.other]
     let stems = try active.map { kind -> PCM in
       guard let pcm = raw[kind] else { throw CocoaError(.fileReadCorruptFile) }
+      if target == .strings, context != nil {
+        return try stringsInRemainder(pcm, original: reference, remaining: mix)
+      }
       return pcm
     }
     let output = SegmentPipeline.balanced(stems + [mix], against: mix, order: order)
@@ -149,6 +173,51 @@ public enum InstrumentModel: Sendable {
     }
     try Task.checkCancellation()
     return result
+  }
+
+  // An estimate from the original recording may already be audible in
+  // another fader. Only take the share still present in Other.
+  private static func stringsInRemainder(_ part: PCM, original: PCM, remaining: PCM) throws -> PCM {
+    let required = max(dot(part, original), dot(part, part))
+    guard dot(part, remaining) > 0.5 * required else { throw InstrumentError.noSignal }
+    let n = part.left.count
+    let width = max(1, Int(part.rate / 4))
+    let fade = Int(part.rate / 200)
+    // Taper the measurement so nearby pitches don't modulate a steady note.
+    let hann = vDSP.window(
+      ofType: Float.self, usingSequence: .hanningDenormalized, count: width, isHalfWindow: false)
+    let taper = vDSP.multiply(hann, hann)
+    var gains = [Float]()
+    for i in stride(from: 0, to: n, by: width) {
+      try Task.checkCancellation()
+      let span = i..<min(i + width, n)
+      let offset = (width - span.count) / 2
+      let window = taper[offset..<(offset + span.count)]
+      let left = vDSP.multiply(part.left[span], window)
+      let right = vDSP.multiply(part.right[span], window)
+      func projection(_ signal: PCM) -> Float {
+        vDSP.dot(left, signal.left[span]) + vDSP.dot(right, signal.right[span])
+      }
+      let level = max(projection(part), projection(original))
+      gains.append(level > 0 ? min(1, max(0, projection(remaining) / level)) : 0)
+    }
+
+    // Ramp on the louder side of each boundary. Silence stays silent.
+    var left = part.left, right = part.right
+    for (i, gain) in gains.enumerated() {
+      let start = i * width, end = min(start + width, n)
+      let before = i > 0 ? min(gains[i - 1], gain) : gain
+      let after = i + 1 < gains.count ? min(gains[i + 1], gain) : gain
+      try Task.checkCancellation()
+      for j in start..<end {
+        var g = gain
+        if j - start < fade { g = before + (g - before) * Float(j - start) / Float(fade) }
+        if end - j <= fade { g = after + (g - after) * Float(end - j - 1) / Float(fade) }
+        left[j] *= g
+        right[j] *= g
+      }
+    }
+    return PCM(rate: part.rate, left: left, right: right)
   }
 }
 
@@ -202,7 +271,12 @@ enum InstrumentSelection {
         // Use a per-instrument phrase floor and require -34 dB
         // relative to the song. Keep two distinct strong stabs even across rests.
         if energy[i] > max(reference[i] * 0.1, floor * 0.01) { accents += 1 }
-        let threshold = target == nil ? max(reference[i] * relative, floor * 0.0004) : floor * 0.00001
+        let threshold: Double
+        switch target {
+        case nil: threshold = max(reference[i] * relative, floor * 0.0004)
+        case .strings: threshold = max(reference[i] * 0.001, floor * 0.0004)
+        default: threshold = floor * 0.00001
+        }
         run = energy[i] > threshold ? run + windows[i].count : 0
         longest = max(longest, run)
       }

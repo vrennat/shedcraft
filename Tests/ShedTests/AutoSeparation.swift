@@ -63,6 +63,92 @@ private func closeTo(_ actual: PCM, _ expected: PCM) -> Bool {
   return true
 }
 
+@Test func bowedBassOverlap() throws {
+  let bass = note(82, level: 0.24), cello = note(227, level: 0.22)
+  let duet = sum([bass, cello]), silence = note(82, level: 0)
+  let parts = try MegaSeparator.resolveBowedBass([
+    "bass": note(82, level: 0.08), "bowed_strings": duet, "double_bass": bass,
+  ])
+  let low = try #require(parts["bass"]), upper = try #require(parts["bowed_strings"])
+  #expect(closeTo(low, bass))
+  #expect(closeTo(upper, cello))
+  for model in [SeparationModel.four, .six] {
+    var raw: [StemKind: PCM] = [.bass: low, .strings: upper, .drums: silence]
+    let providers = try InstrumentModel.combine(
+      &raw, with: [.bass: duet, .drums: silence], model: model)
+    #expect(providers[.bass] == nil)
+    #expect(try closeTo(#require(raw[.bass]), bass))
+    #expect(try InstrumentSelection.choose(raw, in: duet) == [.bass, .strings])
+  }
+  let single = try MegaSeparator.resolveBowedBass([
+    "bass": silence, "bowed_strings": bass, "double_bass": bass,
+  ])
+  #expect(try closeTo(#require(single["bass"]), bass))
+  #expect(try closeTo(#require(single["bowed_strings"]), silence))
+  let unrelated = try MegaSeparator.resolveBowedBass([
+    "bass": bass, "bowed_strings": cello, "double_bass": bass,
+  ])
+  #expect(try closeTo(#require(unrelated["bowed_strings"]), cello))
+  #expect(try closeTo(#require(unrelated["bass"]), bass))
+}
+
+@Test func bowedUnequalLevels() throws {
+  let silence = note(82, level: 0)
+  for ratio in [0.15, 0.25, 0.5, 2.0, 4.0] {
+    let bass = note(82, level: 0.24), cello = note(227, level: 0.24 * ratio)
+    let duet = sum([bass, cello])
+    let parts = try MegaSeparator.resolveBowedBass([
+      "bass": silence, "bowed_strings": duet, "double_bass": bass,
+    ])
+    #expect(try closeTo(#require(parts["bass"]), bass))
+    #expect(try closeTo(#require(parts["bowed_strings"]), cello))
+    for model in SeparationModel.allCases {
+      var companion = Dictionary(uniqueKeysWithValues: model.sources.map { ($0, silence) })
+      companion[.bass] = duet
+      var raw = companion
+      raw[.bass] = bass
+      raw[.strings] = cello
+      let ids = try InstrumentModel.combine(&raw, with: companion, model: model)
+      #expect(ids[.bass] == nil)
+      #expect(try closeTo(#require(raw[.bass]), bass))
+      #expect(try closeTo(#require(raw[.strings]), cello))
+    }
+  }
+}
+
+@Test func bowedIsolationNeedsSignalInOther() throws {
+  let bass = note(82, level: 0.4), quiet = note(227, level: 0.02)
+  let guitar = note(374, level: 0.2)
+  let mix = sum([bass, guitar, quiet]), other = sum([quiet, guitar])
+  let source = try AudioSourceRef(
+    url: URL(fileURLWithPath: #filePath), hash: String(repeating: "b", count: 64),
+    rate: mix.rate, frames: Int64(mix.left.count), tuning: 0)
+  func isolate(_ estimate: PCM, from pcm: PCM) throws -> [StemAsset] {
+    try InstrumentModel.assemble(
+      [.strings: estimate], mix: pcm, source: source, isolating: .strings,
+      context: mix, progress: { _ in })
+  }
+  #expect(try InstrumentSelection.choose([.strings: quiet], in: mix).isEmpty)
+  let parts = try isolate(quiet, from: other)
+  #expect(parts.map(\.track.kind) == [.strings, .other])
+  #expect(closeTo(sum(parts.map(\.pcm)), other))
+  #expect(closeTo(parts[1].pcm, guitar))
+  #expect(throws: InstrumentError.self) { try isolate(quiet, from: guitar) }
+  // Most of this note is already in Bass. A weak copy in Other isn't a new part.
+  let bleed = note(82, level: 0.025)
+  #expect(throws: InstrumentError.self) { try isolate(bleed, from: sum([bleed, guitar])) }
+  #expect(throws: InstrumentError.self) { try isolate(note(227, level: 0.003), from: other) }
+  #expect(throws: Error.self) { try isolate(quiet, from: fixture()) }
+  let partial = note(227, level: 0.02, end: 32000)
+  let phrase = try isolate(quiet, from: partial)
+  #expect(vDSP.maximumMagnitude(phrase[0].pcm.left[32000...]) == 0)
+  #expect(vDSP.maximumMagnitude(phrase[1].pcm.left[32000...]) == 0)
+  let attenuated = note(227, level: 0.012)
+  let lower = try isolate(quiet, from: attenuated)
+  #expect(closeTo(lower[0].pcm, attenuated))
+  #expect(closeTo(lower[1].pcm, note(227, level: 0)))
+}
+
 @Test func combineCompanionEstimates() throws {
   let drums = note(177, level: 0.2), bass = note(82, level: 0.2)
   let fixed: [StemKind: PCM] = [.drums: drums, .bass: bass]

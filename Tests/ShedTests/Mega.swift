@@ -63,7 +63,7 @@ struct MegaTests {
     #expect(raw.values.contains { vDSP.maximumMagnitude($0.left) > 0.001 })
   }
 
-  // x.bin and the nine PyTorch estimates are planar stereo, 44.1 kHz float32.
+  // x.bin and the ten PyTorch estimates are planar stereo, 44.1 kHz float32.
   @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_MEGA_REFERENCE"] != nil))
   func referenceWaveforms() async throws {
     let path = try #require(ProcessInfo.processInfo.environment["SHED_MEGA_MODEL"])
@@ -81,10 +81,11 @@ struct MegaTests {
     defer {
       if compiled != url { try? FileManager.default.removeItem(at: compiled) }
     }
-    let raw = try await MegaSeparator.separate(input, package: compiled) { _ in }
+    let raw = try await MegaSeparator.predict(
+      input, package: compiled, progress: { _ in }, rawOutputs: true)
     #expect(FileManager.default.fileExists(atPath: compiled.path))
-    for (name, kind) in MegaSeparator.heads {
-      let actual = try #require(raw[kind])
+    try #require(raw.count == MegaSeparator.outputs.count)
+    for (name, actual) in zip(MegaSeparator.outputs, raw) {
       let expected = try samples(name + ".f32")
       let delta = vDSP.subtract(actual.left + actual.right, expected)
       let error = sqrt(vDSP.sumOfSquares(delta) / vDSP.sumOfSquares(expected))

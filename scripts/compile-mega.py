@@ -1,4 +1,4 @@
-"""Stage the verified nine-head Mega conversion for a local release build."""
+"""Stage the verified ten-head Mega conversion for a local release build."""
 import hashlib
 import json
 import re
@@ -9,17 +9,13 @@ from pathlib import Path
 
 GRAPH = Path("Data/com.apple.CoreML/model.mlmodel")
 WEIGHTS = Path("Data/com.apple.CoreML/weights/weight.bin")
-WEIGHT_SHA = "5bf284cc356e74a4b2fd3d56a613205eb3f5eb8f583056a15378a0933bdf99a1"
-# Protobuf map order previously varied from run to run. Accept the original
-# tested conversion and the deterministic serialization from convert-mega.py.
-GRAPHS = {
-    "d03d477904fa199142907f396a399542aa9d3351aa559760a365e9096e9c5183",
-    "dc0037b5f8b27c2f1b0897950595d61a443b46772d16d818edc39fcc58c43864",
-}
+WEIGHT_SHA = "c2c6e412dc2bff81296e15100701a72a20069a8a728748c43243b08a517e9cb1"
+GRAPH_SHA = "544a967ac15ee75dd3a85f15a2f9af5150f41b641ca80a84ba23f7408d0f0437"
+WEIGHT_SIZE = 300232912
 
 
-def verify(path, size, digests):
-    if path.stat().st_size != size or hashlib.sha256(path.read_bytes()).hexdigest() not in digests:
+def verify(path, size, digest):
+    if path.stat().st_size != size or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
         sys.exit(f"Unexpected Mega artifact: {path.name}")
 
 
@@ -61,15 +57,15 @@ def compile_mega(source, stage):
         package = Path(temp) / "Mega.mlpackage"
         (package / WEIGHTS.parent).mkdir(parents=True)
         (package / "Manifest.json").write_text(manifest(source / "Manifest.json"), encoding="utf-8")
-        for path, size, hashes in [(GRAPH, 2138188, GRAPHS), (WEIGHTS, 275486288, {WEIGHT_SHA})]:
+        for path, size, digest in [(GRAPH, 2316145, GRAPH_SHA), (WEIGHTS, WEIGHT_SIZE, WEIGHT_SHA)]:
             item = source / path
             if not item.is_file() or item.stat().st_size != size:
                 sys.exit(f"Missing or wrong-sized Mega artifact: {path.name}")
             (package / path).write_bytes(item.read_bytes())
-            verify(package / path, size, hashes)
+            verify(package / path, size, digest)
         subprocess.run(["xcrun", "coremlcompiler", "compile", package, temp], check=True)
         compiled = Path(temp) / "Mega.mlmodelc"
-        verify(compiled / "weights/weight.bin", 275486288, {WEIGHT_SHA})
+        verify(compiled / "weights/weight.bin", WEIGHT_SIZE, WEIGHT_SHA)
         compiled.rename(stage / compiled.name)
 
 

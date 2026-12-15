@@ -9,9 +9,9 @@ New projects can have up to nine instrument faders plus Other.
 
 The [MVSep Mega checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.21)
 has overlapping instrument families. Shedcraft converts one shared encoder and
-nine output masks. Horns uses the wind family, including woodwinds. Strings uses
-bowed strings. Adding separate saxophone or trumpet estimates to the wind
-estimate could double the same player.
+ten output masks for nine faders. Horns uses the wind family, including
+woodwinds. The double-bass mask helps separate Bass from bowed Strings.
+It adds no fader or extra inference pass.
 
 The [author confirmed MIT for these weights](https://github.com/ZFTurbo/Music-Source-Separation-Training/issues/245#issuecomment-5834608838)
 and noted that the training audio has separate rights holders. See
@@ -19,8 +19,14 @@ and noted that the training audio has separate rights holders. See
 
 - Mega runs locally in three-second stereo windows at 44.1 kHz, with 50% overlap.
   The app returns estimates to the recording's rate and frame count.
-- Auto uses at most one additional local model. With Detailed it keeps all
-  five named estimates and adds the extra families from Mega. Otherwise it
+- Before crossfading windows, Auto checks whether the double-bass estimate
+  also appears in bowed strings. Where they overlap, it subtracts double
+  bass from Strings and can use the stronger bass estimate. If the two
+  estimates nearly coincide, a check in 50 ms slices distinguishes a
+  quieter player from bass leakage. This is a heuristic. Quiet, doubled
+  or tightly synchronized parts can still be missed.
+- Auto uses at most one additional local model. With Detailed it normally
+  keeps the five named estimates and adds extra families from Mega. Otherwise it
   uses Basic if available, then Standard. Basic was faster in the local
   comparisons and had slightly stronger drums. This second pass takes time.
   Basic, Standard and Detailed are names used in the measurements below.
@@ -35,8 +41,9 @@ and noted that the training audio has separate rights holders. See
   For drums the weights are 70% and 30%. The estimates share a sample clock.
   If Mega has less than half the power of HTDemucs, or the two waveforms
   disagree, Auto uses HTDemucs alone for that part. The minimum normalized
-  dot product is 0 for bass and 0.9 for drums. One decision per recording
-  avoids switching models in the middle of a phrase.
+  dot product is 0 for bass and 0.9 for drums. For any companion, Auto
+  keeps Mega's bass if the companion would put a substantial share of
+  the resolved strings back into Bass. This choice applies to the recording.
 - The selection heuristic measures half-second windows across the song.
   A sustained phrase or repeated accents can qualify. Strongly correlated
   estimates compete for one fader. Drums and bass receive 6 dB of priority
@@ -45,7 +52,11 @@ and noted that the training audio has separate rights holders. See
   These thresholds are heuristics.
 - Other is the sample-aligned remainder after subtracting the selected estimates.
   An explicit isolation can split that remainder again. It keeps unrelated
-  audio files and settings and solos the new part. A user-supplied or shifted
+  audio files and settings and solos the new part. For Strings, Auto
+  listens to the original recording for bass context. It checks how much
+  of that estimate is still in Other and limits the amount it removes
+  in each quarter-second interval. If the evidence is too weak, it leaves
+  the existing mix alone. A user-supplied or shifted
   Other cannot be split in place. Removing the solo restores the full mix.
   Prior edits to Other still apply to the new remainder. A full split stops
   if it would discard an edited part or the current practice target.
@@ -72,6 +83,7 @@ residual. This measures the same musical content across layouts. Muting
 a part subtracts its estimate from the recording, so it has the same
 absolute error and the same **change** in dB between models as soloing it.
 
+The following development results predate the double-bass adjustment.
 Development used 64 excerpts of 7.8 seconds each. Of these, 36 were mixes
 of instrument loops, 10 included vocal performances and 18 were mono
 rendered arrangements from tinyAAM with aligned parts. Some loops recur.
@@ -115,27 +127,57 @@ installed on the test Mac, so Auto chose Basic alongside Mega.
 | Reference | n | Basic | Standard | Auto with Basic |
 | --- | ---: | ---: | ---: | ---: |
 | Drums | 9 | 9.99 ± 4.27 | 9.45 ± 4.06 | 10.45 ± 4.59 |
-| Bass | 11 | 8.07 ± 5.19 | 7.46 ± 6.38 | 10.19 ± 7.06 |
+| Bass | 11 | 8.07 ± 5.19 | 7.46 ± 6.38 | 10.36 ± 7.03 |
 | Vocals | 8 | 3.90 ± 2.81 | 4.79 ± 3.07 | 5.87 ± 3.36 |
 | Guitar | 5 | — | 5.32 ± 5.42 | 7.79 ± 7.83 |
 | Piano | 6 | — | 2.72 ± 3.24 | 7.18 ± 5.25 |
-| Other grouped for Basic | 11 | 6.32 ± 4.07 | — | 7.65 ± 5.32 |
-| Other grouped for Standard | 5 | — | 6.16 ± 9.47 | 6.84 ± 8.65 |
+| Other grouped for Basic | 11 | 6.32 ± 4.07 | — | 7.82 ± 5.31 |
+| Other grouped for Standard | 5 | — | 6.16 ± 9.47 | 7.20 ± 8.42 |
 
-The paired improvement was 1.55 ± 1.76 dB on the 28 parts shared with
-Basic and 2.22 ± 2.78 on the 39 shared with Standard. Against Standard,
+The paired improvement was 1.61 ± 1.78 dB on the 28 parts shared with
+Basic and 2.27 ± 2.85 on the 39 shared with Standard. Against Standard,
 31 improved, seven lost ground and one tied within 0.01 dB. Auto kept
 37 of 39 named parts. It missed bass and piano on the same constructed
 mix and offered Synth. Four faders had no matching label, including
 one guitar on a session with an unclassified remainder.
 
-With only Standard as a companion, Auto gained 2.00 ± 2.56 dB over
-Standard on those 39 parts. Grouped Other scored 6.07 ± 10.39 dB,
-0.09 dB below Standard across just five examples. With Detailed as
-companion, Auto and Detailed both averaged 9.49 ± 7.40 dB. Auto with
-Basic scored 8.59 ± 5.76. The no-companion path remains weaker on drums.
+With only Standard as a companion, Auto gained 2.08 ± 2.57 dB over
+Standard on those 39 parts. Grouped Other scored 6.80 ± 9.95 dB
+across just five examples. Auto with Basic scored 8.64 ± 5.77 dB on
+the 39 named parts. An earlier run with Detailed averaged 9.49 ± 7.40 dB
+for both Auto and Detailed. That archive was unavailable for this rerun. The no-companion path remains weaker on drums.
 The small sample and wide variation limit conclusions about particular
 songs. These scores measure waveform accuracy. Listening quality can vary.
+
+### Bowed bass and strings
+
+On one 7.8-second tinyAAM excerpt, the previous candidate hid Bass with
+Mega alone and hid Strings with Standard installed. The revised split
+showed both faders in both configurations. Bass scored 5.42 dB and
+Strings scored 5.52 dB against the individual tracks. On a second excerpt
+of the same arrangement with the cello silent, the old manual isolation
+created a Strings fader. The new one returned no clear part. These two
+checks also passed with Basic, with a lower bass score of 3.83 dB on
+the duet. Each configuration was measured once per excerpt.
+
+For regression testing we used another 12 excerpts of 7.8 seconds from
+11 tinyAAM arrangements. Four had both bass and strings, four only bass,
+two only strings and two neither. We omitted a labeled instrument on six
+excerpts to test its absence. These examples guided tuning. Scores include
+0 dB for missing parts, with no alignment or gain compensation.
+
+| Reference | n | Previous candidate | Revised candidate |
+| --- | ---: | ---: | ---: |
+| Bass, Mega alone | 8 | 6.01 ± 6.19 | 10.11 ± 4.09 |
+| Strings, Mega alone | 6 | 5.21 ± 10.89 | 6.78 ± 9.78 |
+| Bass, Auto with Standard | 8 | 7.11 ± 5.79 | 9.12 ± 4.48 |
+| Strings, Auto with Standard | 6 | 5.83 ± 10.38 | 6.78 ± 9.78 |
+
+Both configurations went from 10 of 14 target faders to 13 of 14.
+Unwanted Bass or Strings faders fell from two to one. A cello in a mix
+with tenor sax still went undetected. A guitar and cello mix without bass
+still produced a Bass fader. The small set of rendered arrangements cannot
+predict performance on a particular recording.
 
 ### Playback
 
@@ -144,17 +186,20 @@ original playback. All 46 solo and mute renders matched their isolated
 or backing references within −121 dB. This checks routing separately
 from the musical accuracy of the estimates.
 
-Three full songs (105, 152 and 279 seconds) took 27.26, 40.51 and
-76.73 seconds respectively with Basic alongside Mega in an optimized
-build. The mean was 26.76% ± 0.77 percentage points of song duration.
-The earlier Mega-only pass took 19.79% ± 0.25. These are single runs
-per song under varying machine load. All three projects saved and
-reopened with matching state and assets. Reconstruction error ranged
-from −126.7 to −112.6 dB relative to the mix.
+Three full songs (105, 152 and 279 seconds) took 39.79, 50.49 and
+75.61 seconds with Basic alongside the packaged Mega model. The mean was
+32.80% ± 5.42 percentage points of song duration, one run per song.
+Other separation tests ran concurrently. Two solo runs on the 105-second
+song took 29.23 ± 2.14 seconds, compared with one earlier run at 27.26
+seconds before the extra output. The sample is too small to isolate the
+cost of the change. All three projects saved and reopened with matching
+state and assets. Reconstruction error ranged from −126.7 to −111.3 dB
+relative to the mix.
 
-The earlier ten-channel real-time sanitizer test measured 3.63% ± 0.08 percentage
+The ten-channel real-time sanitizer test measured 3.35% ± 0.08 percentage
 points of CPU over five runs. The release audio bridge and offline tests
-passed. Minimum and wide window renders were inspected in both appearances.
+passed. Minimum and wide window renders were inspected in both appearances
+before the model change.
 
 ## Reproducing the checks
 
@@ -167,7 +212,7 @@ It does not run Python or include the original checkpoint.
 python3 -I scripts/convert-mega.py /absolute/path/to/empty-directory
 scripts/preview-auto.sh /absolute/path/to/empty-directory/Mega.mlpackage
 export SHED_MEGA_MODEL="$PWD/.build/review/Shedcraft Auto.app/Contents/Resources/Mega.mlmodelc"
-swift test -c release --filter MegaTests
+SHED_MEGA_REFERENCE=/absolute/path/to/empty-directory swift test -c release --filter MegaTests
 SHED_AUTO_SONGS=/path/to/local/recordings swift test -c release --filter autoSongs
 SHED_AUTO_BENCH=/path/to/fixtures swift test -c release --no-parallel --filter 'instrumentBench|instrumentPresence|instrumentRouting'
 SHED_UI_RENDERS="$PWD/.build/review/ui" swift test --filter instrumentRender

@@ -15,7 +15,7 @@ import numpy as np
 import torch
 import yaml
 
-HEADS = "drums bass vocal guitar piano wind bowed_strings organ synth".split()
+HEADS = "drums bass vocal guitar piano wind bowed_strings organ synth double_bass".split()
 SHAPE = (1, 259, 4100)
 REPO = "ZFTurbo/Music-Source-Separation-Training"
 RAW = f"https://raw.githubusercontent.com/{REPO}/ea7eb9c20ea0e3f94368a30fc1654b51cdd55789"
@@ -48,6 +48,8 @@ def load_net(root):
 
     cfg = yaml.safe_load(config.read_text().replace("!!python/tuple", ""))
     labels = cfg["training"]["instruments"]
+    # Core ML feature names cannot contain the hyphen in the upstream label.
+    labels[labels.index("double-bass")] = "double_bass"
     indices = {str(labels.index(name)): str(i) for i, name in enumerate(HEADS)}
     options = cfg["model"]
     for key in ("freqs_per_bands", "multi_stft_resolutions_window_sizes"):
@@ -126,7 +128,10 @@ def main(root):
                 raise ValueError(f"Unexpected schema for {name}: {feature}")
     result = model.predict({"spec": spec.half().numpy()})
     reference = net(audio.unsqueeze(0))[0]
+    # Reference waveforms for MegaTests.referenceWaveforms, outside the package.
+    audio.numpy().tofile(root / "x.bin")
     for name, target in zip(HEADS, reference, strict=True):
+        target.numpy().tofile(root / f"{name}.f32")
         out = result[name]
         if out.shape != SHAPE or not np.isfinite(out).all():
             raise ValueError(f"Invalid mask for {name}")
