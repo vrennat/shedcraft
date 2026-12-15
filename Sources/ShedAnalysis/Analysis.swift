@@ -27,6 +27,14 @@ public actor AnalysisActor {
       beats, meter: grid.meter,
       minimumFrames: project.minimumLoopFrames)
     let voice = Self.stem(.vocals, in: stems, source: source)
+    if let voice, !sections.isEmpty {
+      // Verses and choruses over one chord loop share a letter until their tunes part them.
+      let sung = try BeatFeatures.extract(
+        voice, grid: grid, tuning: source.detectedTuningCents, progress: { _ in })
+      let forms = SectionVoice.split(
+        sections.map(\.label), melodies: SectionVoice.melodies(sections, voice: sung))
+      for (i, form) in forms.enumerated() { sections[i].label = form }
+    }
     let names = SectionNames.name(
       sections.map(\.label), loudness: sections.map { Self.loudness(pcm, $0) },
       voice: voice.map { voice in sections.map { Self.loudness(voice, $0) } })
@@ -38,7 +46,8 @@ public actor AnalysisActor {
       projectID: project.id, source: source, grid: grid)
   }
 
-  private static func stem(_ kind: StemKind, in stems: [StemAsset], source: AudioSourceRef) -> PCM? {
+  private static func stem(_ kind: StemKind, in stems: [StemAsset], source: AudioSourceRef) -> PCM?
+  {
     stems.first {
       $0.track.kind == kind && $0.track.external == nil
         && $0.track.sourceSHA256 == source.sha256 && $0.pcm.left.count == source.frameCount
