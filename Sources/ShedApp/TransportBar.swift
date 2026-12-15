@@ -388,31 +388,36 @@ private struct PitchControl: View {
   }
 
   private var tuning: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text(
-        String(format: "A = %.1f Hz", 440 * pow(2, s.p.primarySource.detectedTuningCents / 1200))
-      )
-      .font(.headline.monospacedDigit())
-      Toggle("Snap to A440", isOn: s.binding(\.snap))
-        .tip("Snap to A440", "Retunes this recording to concert pitch so your instrument matches.")
-      Toggle("440 Hz tone", isOn: $s.tone).onChange(of: s.tone) { s.send() }
-        .tip("Reference tone", "Plays A at 440 Hz to tune against.")
-      HStack {
-        Text(
-          String(format: "%+.0f ¢", s.p.snap ? -s.p.primarySource.detectedTuningCents : s.p.cents)
-        )
-        .monospacedDigit()
-        Slider(
-          value: Binding(
-            get: { s.p.cents },
-            set: { value in
-              if s.p.cents != value.rounded() { s.edit { $0.cents = value.rounded() } }
-            }), in: -50...50
-        )
-        .disabled(s.p.snap).accessibilityLabel("Fine pitch")
-        .accessibilityValue("\(Int(s.p.cents)) cents")
+    let detected = s.p.primarySource.detectedTuningCents
+    return Panel {
+      PanelRow(title: "Recording tuned to") {
+        Text(String(format: "%.1f Hz", 440 * pow(2, detected / 1200)))
+          .monospacedDigit().foregroundStyle(Color.ink)
       }
-    }.padding(16).frame(width: 240)
+      PanelRow(title: "Snap to A440") {
+        Toggle("Snap to A440", isOn: s.binding(\.snap)).toggleStyle(.switch)
+      }
+      .tip("Snap to A440", "Retunes this recording to concert pitch so your instrument matches.")
+      PanelRow(title: "Fine tune") {
+        Text(String(format: "%+.0f ¢", s.p.snap ? -detected : s.p.cents))
+          .monospacedDigit().foregroundStyle(s.p.snap ? Color.ink : .primary)
+      }
+      Slider(
+        value: Binding(
+          get: { s.p.cents },
+          set: { value in
+            if s.p.cents != value.rounded() { s.edit { $0.cents = value.rounded() } }
+          }), in: -50...50
+      )
+      .disabled(s.p.snap).accessibilityLabel("Fine pitch")
+      .accessibilityValue("\(Int(s.p.cents)) cents")
+      Divider()
+      PanelRow(title: "440 Hz tone") {
+        Toggle("440 Hz tone", isOn: $s.tone).toggleStyle(.switch)
+          .onChange(of: s.tone) { s.send() }
+      }
+      .tip("Reference tone", "Plays A at 440 Hz to tune against.")
+    }
   }
 }
 

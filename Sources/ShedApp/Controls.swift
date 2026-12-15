@@ -307,33 +307,39 @@ private struct ProjectStatus: View {
 struct SpeedTrainer: View {
   let s: Session
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Toggle("Speed trainer", isOn: s.binding(\.trainer))
-        .toggleStyle(.switch).font(.headline)
-        .tip("Speed trainer", "Speeds up a loop step by step after a set number of passes.")
-      LabeledContent("Speed up by") {
-        ScrubValue.integer(
-          "Speed up by", "\(s.p.step)%", value: s.binding(\.step),
-          range: 1...10, reset: 5
-        ).frame(width: 90)
+    Panel {
+      PanelRow(title: "Speed trainer") {
+        Toggle("Speed trainer", isOn: s.binding(\.trainer)).toggleStyle(.switch)
       }
-      LabeledContent("Every") {
-        ScrubValue.integer(
-          "Passes per step", s.p.passes == 1 ? "1 pass" : "\(s.p.passes) passes",
-          value: s.binding(\.passes), range: 1...100, reset: 3
-        ).frame(width: 90)
-      }
-      LabeledContent("Up to") {
-        ScrubValue.integer(
-          "Target speed", "\(s.p.target)%", value: s.binding(\.target),
-          range: 25...200, reset: 100
-        ).frame(width: 90)
-      }
+      .tip("Speed trainer", "Speeds up a loop step by step after a set number of passes.")
+      Divider()
+      Group {
+        PanelRow(title: "Speed up by") {
+          ScrubValue.integer(
+            "Speed up by", "\(s.p.step)%", value: s.binding(\.step), range: 1...10, reset: 5
+          ).frame(width: 90)
+        }
+        PanelRow(title: "Every") {
+          ScrubValue.integer(
+            "Passes per step", s.p.passes == 1 ? "1 pass" : "\(s.p.passes) passes",
+            value: s.binding(\.passes), range: 1...100, reset: 3
+          ).frame(width: 90)
+        }
+        PanelRow(title: "Up to") {
+          ScrubValue.integer(
+            "Target speed", "\(s.p.target)%", value: s.binding(\.target), range: 25...200,
+            reset: 100
+          ).frame(width: 90)
+        }
+      }.disabled(!s.p.trainer)
       if s.p.trainer && !s.p.loop {
-        Button("Enable Loop") { s.edit { $0.loop = true } }
-          .disabled(!s.p.validLoop(s.p.a, s.p.b))
+        Button {
+          s.edit { $0.loop = true }
+        } label: {
+          Text("Turn on Loop").frame(maxWidth: .infinity)
+        }.disabled(!s.p.validLoop(s.p.a, s.p.b))
       }
-    }.padding(16).frame(width: 250)
+    }
   }
 }
 

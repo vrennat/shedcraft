@@ -164,7 +164,8 @@ extension BeatTests {
       if i % 4 == 2 { down[10 + 25 * i] = 2 }
     }
     let found = BeatThis.pick((beats, down), rate: 50, length: 1000).downbeats
-    #expect(found == (0..<10).map { Int64(60 + 100 * $0) })
+    let expected: [Int64] = (0..<10).map { index in Int64(60 + 100 * index) }
+    #expect(found == expected)
   }
 
   @Test func cancelledBeforeNextChunk() async {
