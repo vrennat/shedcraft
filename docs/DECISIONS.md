@@ -31,3 +31,4 @@ conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments
 7. **YouTube songs are downloaded, not embedded** (Tanner, after trying YouTube mode). This replaces amendment 5, including its "never capture" rule, and the SPEC non-goal on online audio. The app runs the user's own yt-dlp (still none bundled) and opens the audio as a local recording.
 8. **No backwards compatibility before 1.0** (Tanner). There are no saved projects to protect: change the project format and internal interfaces outright, with no fallbacks, migrations or legacy readers.
 9. **Live displays never pause for input** (Tanner). Anything that redraws on a clock uses `liveTimer`, so it keeps moving during drags, sliders and menus.
+10. **The app may ship weights** (Tanner, 2026-12-14). Bundling or downloading them is fine wherever it makes sense, especially for anything custom-trained. This replaces "ship no model weights" in amendment 2; the rest of that amendment stands.
