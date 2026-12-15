@@ -5,11 +5,7 @@ import ShedDSP
 extension Project {
   func settings(tone: Bool = false) -> ShedSettings {
     var s = ShedSettings()
-    switch engine {
-    case .signalsmith: s.engine = Int32(ShedSignalsmith)
-    case .apple: s.engine = Int32(ShedApple)
-    case .bungee: s.engine = Int32(ShedBungee)
-    }
+    s.engine = Int32(ShedApple)
     let solo = stems.contains(where: \.isSoloed)
     var voices = Array(repeating: ShedVoice(), count: 4)
     let config = resolvedPractice

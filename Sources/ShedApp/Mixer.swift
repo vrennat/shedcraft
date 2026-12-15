@@ -5,16 +5,6 @@ import ShedCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct EnginePicker: View {
-  let label: String
-  @Binding var selection: StretchEngine
-  var body: some View {
-    Picker(label, selection: $selection) {
-      ForEach(StretchEngine.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-    }
-  }
-}
-
 extension Session {
   var monitor: Project {
     var result = p

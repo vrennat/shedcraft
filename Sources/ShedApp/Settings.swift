@@ -32,7 +32,6 @@ import SwiftUI
 
 struct SettingsView: View {
   let current: CurrentRecording
-  @AppStorage("stretchEngine") private var engine = StretchEngine.signalsmith
   @State private var enabled = diagnostics.enabled
   @State private var id = diagnostics.installation
   @State private var showPending = false
@@ -53,10 +52,7 @@ struct SettingsView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      EnginePicker(label: "Engine for new recordings", selection: $engine)
       if let s = current.session {
-        EnginePicker(label: "Engine for this recording", selection: s.binding(\.engine))
-          .disabled(s.suspended)
         midi(s)
       } else {
         Text("Open a recording to learn MIDI controls.").foregroundStyle(.secondary)
