@@ -61,7 +61,7 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   let entry = try #require(shelf.entries.first)
   #expect(shelf.entries.count == 1 && same(entry.location, file))
   #expect(entry.summary.title == "Night Drive" && entry.summary.origin == .youtube)
-  #expect(entry.summary.leftOff == "Verse ending at 75%")
+  #expect(entry.summary.leftOff == "Verse ending · 75% speed")
   #expect(entry.summary.loop == 0.125...0.375 && entry.summary.waveform.count == 160)
   #expect(entry.summary.seconds == 2)
 
@@ -92,7 +92,7 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   await shelf.reload()
   let entry = try #require(shelf.entries.first)
   #expect(shelf.entries.count == 1 && entry.summary.origin == .project)
-  #expect(same(entry.location, project) && entry.summary.leftOff == "Bar 1 at 90%")
+  #expect(same(entry.location, project) && entry.summary.leftOff == "Bar 1 · 90% speed")
   #expect(!FileManager.default.fileExists(atPath: shelf.library.package(
     for: session.p.primarySource.sha256).path))
   // The project keeps its state; the library does not restore the recording.
@@ -210,12 +210,12 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   #expect(text() == "Not looped yet")
   p.anchor = 48000 * 30
   p.speedRatio = 0.8
-  #expect(text() == "From 0:30 at 80%")
+  #expect(text() == "From 0:30 · 80% speed")
   p.a = 16 * bar
   p.b = 24 * bar
   p.loop = true
   p.speedRatio = 0.75
-  #expect(text() == "Bars 17–24 at 75%")
+  #expect(text() == "Bars 17–24 · 75% speed")
   p.sections = [SongSection(startFrame: p.a, endFrame: p.b, label: "Chorus")]
   p.speedRatio = 1
   #expect(text() == "Chorus")

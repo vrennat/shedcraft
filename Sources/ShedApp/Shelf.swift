@@ -150,9 +150,9 @@ import ShedCore
       seconds: n / p.primarySource.sampleRate, leftOff: leftOff(p, timing: timing))
   }
 
-  /// "Verse ending at 85%", "Bars 17–24", "Not looped yet".
+  /// "Verse ending · 85% speed", "Bars 17–24", "Not looped yet".
   nonisolated static func leftOff(_ p: Project, timing: BeatGrid) -> String {
-    let speed = p.speedRatio == 1 ? "" : " at \(Int((p.speedRatio * 100).rounded()))%"
+    let speed = p.speedRatio == 1 ? "" : " · \(Int((p.speedRatio * 100).rounded()))% speed"
     guard p.loop else {
       return p.anchor > 0 ? "From " + clock(p.anchor, p) + speed : "Not looped yet"
     }

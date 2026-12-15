@@ -365,9 +365,9 @@ private struct SilentTransport: Transport {
   try FileManager.default.createDirectory(
     at: library.folder.appending(path: "Entries"), withIntermediateDirectories: true)
   let songs: [(String, LibrarySummary.Origin, Double, ClosedRange<Double>?, String, Double, Double, String)] = [
-    ("Night Drive", .youtube, 2, 0.42...0.51, "Ab major", 92, 221, "Verse ending at 85%"),
-    ("Blue in Green", .file, 26, 0.18...0.29, "D minor", 58, 337, "Bars 17–24 at 75%"),
-    ("Spain", .project, 80, 0.06...0.11, "B minor", 128, 586, "Intro at 70%"),
+    ("Night Drive", .youtube, 2, 0.42...0.51, "Ab major", 92, 221, "Verse ending · 85% speed"),
+    ("Blue in Green", .file, 26, 0.18...0.29, "D minor", 58, 337, "Bars 17–24 · 75% speed"),
+    ("Spain", .project, 80, 0.06...0.11, "B minor", 128, 586, "Intro · 70% speed"),
     ("Sir Duke", .file, 340, nil, "B major", 118, 233, "Not looped yet"),
   ]
   for (i, song) in songs.enumerated() {

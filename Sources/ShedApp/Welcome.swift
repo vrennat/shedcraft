@@ -118,7 +118,7 @@ private struct SongRow: View {
       SongName(entry: entry).frame(maxWidth: .infinity, alignment: .leading)
       SongWave(waveform: summary.waveform, loop: summary.loop).frame(width: 180, height: 26)
       Text(details).monospacedDigit().frame(width: 160, alignment: .leading)
-      Text(summary.leftOff).frame(width: 150, alignment: .leading)
+      Text(summary.leftOff).frame(width: 190, alignment: .leading)
       RemoveButton(title: summary.title, action: remove).opacity(hovering ? 1 : 0)
     }
     .lineLimit(1).font(.callout).foregroundStyle(Color.ink)
