@@ -323,7 +323,10 @@ private struct StemSketch: View {
       let phrase = sin(t * .pi * 7) > -0.2 ? 1.0 : 0.0
       return CGFloat(phrase * (0.25 + 0.6 * noise(i, 3)) * swell)
     case .guitar: return CGFloat((i % 4 == 0 ? 0.8 : 0.34) * noise(i, 6) * swell)
-    case .piano: return CGFloat(exp(-Double(i % 12) / 5) * (0.55 + 0.4 * noise(i, 7)) * swell)
+    case .piano:
+      let decay: Double = exp(-Double(i % 12) / 5.0)
+      let velocity = 0.55 + 0.4 * noise(i, 7)
+      return CGFloat(decay * velocity * swell)
     case .other: return CGFloat((0.3 + 0.55 * noise(i, 5)) * swell)
     }
   }
