@@ -24,7 +24,7 @@ beforeAll(async () => {
 });
 
 async function migrate(database: typeof db) {
-  const sql = readFileSync("migrations/0001_batches.sql", "utf8");
+  const sql = ["0001_batches.sql", "0002_feedback.sql"].map(f => readFileSync(`migrations/${f}`, "utf8")).join("\n");
   await database.batch(sql.split(";").filter(s => s.trim()).map(s => database.prepare(s)));
 }
 afterAll(async () => mf?.dispose());

@@ -78,7 +78,13 @@ import UniformTypeIdentifiers
     ] {
       analyze.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
     }
+    let help = menu("Help")
+    let feedback = help.addItem(
+      withTitle: "Send Feedback…", action: #selector(sendFeedback), keyEquivalent: "f")
+    feedback.keyEquivalentModifierMask = [.command, .shift]
+    feedback.target = self
     NSApp.mainMenu = main
+    NSApp.helpMenu = help
     youtube.opened = { [weak self] file in
       self?.youtubePanel?.close()
       self?.document.load(file)
@@ -103,6 +109,21 @@ import UniformTypeIdentifiers
     youtubePanel?.makeKeyAndOrderFront(nil)
   }
   @objc func settings() { preferences.open() }
+  /// Takes the picture before the sheet exists, so it shows the app and not the form.
+  @objc func sendFeedback() {
+    let window = document.window
+    guard window.attachedSheet == nil else { return }
+    let model = FeedbackModel(
+      metadata: FeedbackContext.metadata(of: document.session),
+      capture: FeedbackCapture.screenshot(of: window), installation: diagnostics.installation,
+      transport: FeedbackSender(endpoint: FeedbackContext.endpoint))
+    let sheet = NSWindow(contentViewController: NSHostingController(
+      rootView: FeedbackView(model: model) { [weak window] in
+        if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
+      }))
+    sheet.styleMask = [.titled]
+    window.beginSheet(sheet)
+  }
   @objc func checkForUpdates() { Task { await UpdateCheck.run() } }
   @objc func largerChart() { ChartSize.change(by: 1) }
   @objc func smallerChart() { ChartSize.change(by: -1) }

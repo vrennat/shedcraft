@@ -298,6 +298,10 @@ private struct ProjectStatus: View {
         Text("Shift-drag to scrub    ·    Drag to loop    ·    Space to play or stop")
       }
       Spacer(minLength: 2)
+      Button("Send Feedback…") {
+        NSApp.sendAction(#selector(Application.sendFeedback), to: nil, from: nil)
+      }
+      .buttonStyle(.plain).tip("Send feedback", "Write to the developer.", keys: ["⇧⌘F"])
     }
     .font(.caption).foregroundStyle(Color.ink).controlSize(.small)
     .padding(.horizontal, 12).frame(height: 26).background(Color.console)

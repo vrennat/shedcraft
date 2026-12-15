@@ -11,6 +11,7 @@
       "migrations_dir": "migrations"
     }
   ],
+  "r2_buckets": [{ "binding": "SCREENSHOTS", "bucket_name": "shedcraft-feedback" }],
   "durable_objects": { "bindings": [{ "name": "QUOTA", "class_name": "DailyQuota" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DailyQuota"] }],
   "secrets": { "required": ["SUMMARY_TOKEN", "INSTALL_HMAC_KEY"] },

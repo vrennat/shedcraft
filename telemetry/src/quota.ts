@@ -3,6 +3,8 @@ import { DurableObject } from "cloudflare:workers";
 const dailyBatches = 3_000;
 const dailyBytes = 2 * 1024 * 1024;
 const dailyDeletes = 1_000;
+const dailyFeedback = 200;
+const dailyFeedbackBytes = 100 * 1024 * 1024;
 
 // One global object. Keep only aggregate counters, even after an install is erased.
 export class DailyQuota extends DurableObject<Env> {
@@ -18,6 +20,15 @@ export class DailyQuota extends DurableObject<Env> {
       ) STRICT
     `);
     ctx.storage.sql.exec("INSERT OR IGNORE INTO usage VALUES (1, unixepoch() / 86400, 0, 0, 0)");
+    ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS feedback_usage (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        day INTEGER NOT NULL,
+        items INTEGER NOT NULL CHECK (items >= 0),
+        bytes INTEGER NOT NULL CHECK (bytes >= 0)
+      ) STRICT
+    `);
+    ctx.storage.sql.exec("INSERT OR IGNORE INTO feedback_usage VALUES (1, unixepoch() / 86400, 0, 0)");
   }
 
   // Synchronous SQL runs without interleaving. The storage output gate holds
@@ -38,6 +49,21 @@ export class DailyQuota extends DurableObject<Env> {
           WHERE day = unixepoch() / 86400 AND batches < ? AND bytes + ? <= ?
           RETURNING day
         `, bytes, dailyBatches, bytes, dailyBytes);
+    return rows.toArray()[0]?.day ?? null;
+  }
+
+  // Feedback has its own daily allowance, so screenshots cannot starve telemetry.
+  reserveFeedback(bytes: number): number | null {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`
+      UPDATE feedback_usage SET day = unixepoch() / 86400, items = 0, bytes = 0
+      WHERE day < unixepoch() / 86400
+    `);
+    const rows = sql.exec<{ day: number }>(`
+      UPDATE feedback_usage SET items = items + 1, bytes = bytes + ?
+      WHERE day = unixepoch() / 86400 AND items < ? AND bytes + ? <= ?
+      RETURNING day
+    `, bytes, dailyFeedback, bytes, dailyFeedbackBytes);
     return rows.toArray()[0]?.day ?? null;
   }
 }
