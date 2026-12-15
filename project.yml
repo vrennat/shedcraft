@@ -53,7 +53,7 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSMicrophoneUsageDescription: Detect pauses in your playing to restart the practice loop. Audio stays on this Mac and is never recorded.
         NSPrincipalClass: NSApplication
-        ShedFeedbackURL: ""
+        ShedFeedbackURL: "https://shedcraft-telemetry.tannervass.workers.dev/v1/feedback"
         CFBundleDocumentTypes:
           - CFBundleTypeName: Shedcraft Project
             CFBundleTypeRole: Editor

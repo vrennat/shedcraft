@@ -53,7 +53,7 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>ShedFeedbackURL</key>
-	<string></string>
+	<string>https://shedcraft-telemetry.tannervass.workers.dev/v1/feedback</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
