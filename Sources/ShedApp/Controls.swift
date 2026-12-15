@@ -134,16 +134,6 @@ private struct ViewBar: View {
         .tip("Piano roll", "Show or hide detected notes.", keys: ["P"])
       Spacer(minLength: 4)
       if s.chartVisible && !s.p.chords.isEmpty { ChartOptions(s: s) }
-      Menu("Analyze") {
-        Button("Detect Beats…") { s.detectBeats() }
-        Button("Analyze Chords & Sections…") { s.analyze() }
-          .accessibilityLabel("Analyze chords and sections")
-      }
-      .disabled(s.job != nil).fixedSize()
-      .tip(
-        "Analyze",
-        "Find beats or fill the chart with chords and sections. Separate stems first for better results."
-      )
     }
     .controlSize(.small).toggleStyle(DeckToggle(color: Color(red: 0.77, green: 0.81, blue: 0.87)))
     .padding(.horizontal, 14).frame(height: 40).background(Color.console)

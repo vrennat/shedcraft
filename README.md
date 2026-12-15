@@ -74,12 +74,14 @@ and always open with the mic off. Shedcraft neither saves nor sends mic audio.
 
 ## Beats and chord charts
 
-Set the meter, tap a tempo and place bar one, or choose **Detect Beats** to
+Set the meter, tap a tempo and place bar one, or choose **Analyze > Detect Beats** to
 use Beat This! after an optional download. Shift-drag a barline on the numbered
 ruler above the zoomed waveform to lock it. Locked bars appear in orange.
 Use `[` and `]` to step by bar.
 
-Choose **Analyze Chords & Sections** to chart the song on the current grid.
+Importing a song finds its beats, chords, sections and stems. The **Analyze**
+menu runs any of these again. **Analyze Chords & Sections** charts the song on
+the current grid.
 It reads the separated bass and Other stems when both exist, which gives better
 chords than the original mix. This works offline with a manual grid. Run it
 again after changing the timing. Click a section above the overview to loop it. `Option+[` and `Option+]`

@@ -53,6 +53,16 @@ import UniformTypeIdentifiers
     ] {
       edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
     }
+    // Import runs all of these. They are here to run again, for example after
+    // changing the tempo.
+    let analyze = menu("Analyze")
+    for (title, action) in [
+      ("Detect Beats", #selector(detectBeats)),
+      ("Analyze Chords & Sections", #selector(analyzeChart)),
+      ("Separate Stems", #selector(separateStems)),
+    ] {
+      analyze.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+    }
     NSApp.mainMenu = main
     document.makeWindowControllers()
     document.showWindows()
@@ -87,6 +97,14 @@ import UniformTypeIdentifiers
     s.beginChordEdit(at: s.frame)
   }
   @objc func exportFile() { document.exportSheet() }
+  @objc func detectBeats() { analyzable?.detectBeats() }
+  @objc func analyzeChart() { analyzable?.analyze() }
+  @objc func separateStems() { analyzable?.separate() }
+  /// The session analysis can start on now.
+  private var analyzable: Session? {
+    guard !document.loading, let session = document.session, session.job == nil else { return nil }
+    return session
+  }
   @objc func undoEdit() { if !document.loading { document.session?.undo.undo() } }
   @objc func redoEdit() { if !document.loading { document.session?.undo.redo() } }
   func application(_ sender: NSApplication, open urls: [URL]) {
@@ -353,4 +371,14 @@ final class PracticeWindow: NSWindow {
 
 @MainActor func practiceWorkspace(_ session: Session) -> NSViewController {
   NSHostingController(rootView: Deck(s: session))
+}
+
+extension Application: NSMenuItemValidation {
+  func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    switch item.action {
+    case #selector(detectBeats), #selector(analyzeChart), #selector(separateStems):
+      analyzable != nil
+    default: true
+    }
+  }
 }
