@@ -164,10 +164,10 @@ enum SegmentPipeline {
     return result
   }
 
-  static func split(
-    _ pcm: PCM, source: AudioSourceRef, generator: String,
+  static func rawStems(
+    _ pcm: PCM, source: AudioSourceRef,
     progress: ProgressHandler, predict: ([Float]) throws -> [[Float]]
-  ) throws -> [StemAsset] {
+  ) throws -> [PCM] {
     try Task.checkCancellation()
     let input = try pcm.converted(to: 44100)
     let n = input.left.count
@@ -210,7 +210,13 @@ enum SegmentPipeline {
       progress(0.8 + 0.04 * Double(i + 1))
     }
     try Task.checkCancellation()
-    audio = balanced(audio, against: pcm)
+    return audio
+  }
+
+  static func assets(
+    _ raw: [PCM], mix: PCM, source: AudioSourceRef, generator: String, progress: ProgressHandler
+  ) throws -> [StemAsset] {
+    let audio = balanced(raw, against: mix)
     var assets = [StemAsset]()
     for (i, kind) in order.enumerated() {
       try Task.checkCancellation()

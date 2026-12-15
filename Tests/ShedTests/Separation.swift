@@ -1,3 +1,4 @@
+import Accelerate
 import CoreML
 import Foundation
 import ShedAudio
@@ -27,7 +28,7 @@ private func local(_ model: Model, _ range: Range<Int>) throws -> Data {
 private func fixtureSplit(_ song: PCM, _ p: Project, _ progress: ProgressHandler) throws
   -> [StemAsset]
 {
-  try SegmentPipeline.split(song, source: p.primarySource, generator: "fake", progress: progress) {
+  let raw = try SegmentPipeline.rawStems(song, source: p.primarySource, progress: progress) {
     input in
     let n = SegmentPipeline.length
     // A lossy model: every stem is an eighth of the song.
@@ -35,6 +36,8 @@ private func fixtureSplit(_ song: PCM, _ p: Project, _ progress: ProgressHandler
     let right = input.suffix(n).map { $0 / 8 }
     return [left, right, left, right, left, right, left, right]
   }
+  return try SegmentPipeline.assets(
+    raw, mix: song, source: p.primarySource, generator: "fake", progress: progress)
 }
 
 private var installedArchiveExists: Bool {
@@ -428,5 +431,137 @@ extension StemTests {
     let restored = try await Track.open(copy)
     #expect(restored.assets.count == 1)
     #expect(try Track.digest(file) == p.primarySource.sha256)
+  }
+}
+
+// Read the pinned archive directly. The download manager can create directories.
+private func localDemucs(_ model: Model) throws -> Demucs {
+  let archive = URL.applicationSupportDirectory
+    .appendingPathComponent("Shedcraft/Models/\(model.id)/\(model.sha256).zip")
+  return try Demucs(model: model, archive: Data(contentsOf: archive))
+}
+
+// Read the original via its project bookmark. Opening the package as a Track could
+// rebuild caches, and finishing the normal split would stage four WAVs.
+extension StemTests {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_STEM_PROJECT"] != nil))
+  func measureRawStems() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SHED_STEM_PROJECT"])
+    let source = try PackageStore.read(URL(fileURLWithPath: path)).primarySource
+    var stale = false
+    let url = try URL(
+      resolvingBookmarkData: source.bookmark,
+      options: [.withoutMounting, .withoutUI, .withoutImplicitStartAccessing],
+      relativeTo: nil, bookmarkDataIsStale: &stale)
+    guard url.isFileURL, try Track.digest(url) == source.sha256 else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    let song = try await PCM.decode(url)
+    try #require(song.rate == source.sampleRate && song.left.count == source.frameCount)
+    let model = try Model.read(registry, id: .demucs)
+    let start = ProcessInfo.processInfo.systemUptime
+    let demucs = try localDemucs(model)
+    var windows = 0
+    let stems = try await demucs.rawStems(song, source: source, progress: { _ in }) { _ in
+      windows += 1
+    }
+    let elapsed = ProcessInfo.processInfo.systemUptime - start
+    var usage = rusage()
+    try #require(getrusage(RUSAGE_SELF, &usage) == 0)
+    print("Split", Double(song.left.count) / song.rate, song.rate, windows, elapsed, usage.ru_maxrss)
+    try #require(stems.count == 4)
+    #expect(SegmentPipeline.order == [.drums, .bass, .other, .vocals])
+    #expect(SegmentPipeline.order.map(\.slot) == [0, 1, 3, 2])
+    let attacks = onsets(song)
+    for (kind, stem) in zip(SegmentPipeline.order, stems) {
+      let bands = try energyShares(stem)
+      let rises = onsets(stem)
+      let similarity = vDSP.dot(rises, attacks)
+        / sqrt(vDSP.sumOfSquares(rises) * vDSP.sumOfSquares(attacks))
+      try #require(similarity.isFinite)
+      print("Output", kind.rawValue, bands.low, bands.center, bands.side, similarity)
+    }
+  }
+}
+
+// Cosine similarity to the mix's positive changes in 10 ms stereo RMS.
+private func onsets(_ pcm: PCM) -> [Float] {
+  let hop = max(1, Int(pcm.rate / 100))
+  var previous: Float = 0
+  return stride(from: 0, through: pcm.left.count - hop, by: hop).map { i in
+    let range = i..<(i + hop)
+    let level = sqrt(vDSP.sumOfSquares(pcm.left[range]) + vDSP.sumOfSquares(pcm.right[range]))
+    defer { previous = level }
+    return max(0, level - previous)
+  }
+}
+
+// Fractions of stereo power below 250 Hz, in the centered 200–4000 Hz band,
+// and in the stereo difference. The bands deliberately overlap.
+private func energyShares(_ pcm: PCM) throws -> (low: Double, center: Double, side: Double) {
+  let n = 2048
+  let fft = try #require(vDSP_DFT_zop_CreateSetup(nil, vDSP_Length(n), .FORWARD))
+  defer { vDSP_DFT_DestroySetup(fft) }
+  let hann = vDSP.window(
+    ofType: Float.self, usingSequence: .hanningDenormalized, count: n, isHalfWindow: false)
+  let zero = [Float](repeating: 0, count: n)
+  var x = zero, real = zero, imag = zero
+  var total = 0.0, low = 0.0, center = 0.0, side = 0.0
+  for start in stride(from: 0, through: pcm.left.count - n, by: n / 2) {
+    for sign: Float in [1, -1] {
+      for i in 0..<n {
+        x[i] = (pcm.left[start + i] + sign * pcm.right[start + i]) * hann[i]
+      }
+      vDSP_DFT_Execute(fft, x, zero, &real, &imag)
+      for k in 1..<(n / 2) {
+        let hz = Double(k) * pcm.rate / Double(n)
+        let power = Double(real[k] * real[k] + imag[k] * imag[k])
+        total += power
+        if hz < 250 { low += power }
+        if sign == 1 && (200...4000).contains(hz) { center += power }
+        if sign == -1 { side += power }
+      }
+    }
+  }
+  try #require(total > 0)
+  return (low / total, center / total, side / total)
+}
+
+// Four aligned, labeled WAVs are a stronger order check than band energy alone.
+// Sum the references in memory, then compare each raw output with all four inputs.
+extension StemTests {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_STEM_REFERENCES"] != nil))
+  func checkStemOrder() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["SHED_STEM_REFERENCES"])
+    let folder = URL(fileURLWithPath: path)
+    let files = SegmentPipeline.order.map { folder.appending(path: "\($0.rawValue).wav") }
+    let refs = try files.map(PCM.read)
+    let first = try #require(refs.first)
+    let count = first.left.count
+    try #require(refs.allSatisfy { $0.rate == first.rate && $0.left.count == count })
+    var left = [Float](repeating: 0, count: count)
+    var right = left
+    for ref in refs {
+      vDSP.add(left, ref.left, result: &left)
+      vDSP.add(right, ref.right, result: &right)
+    }
+    let mix = PCM(rate: first.rate, left: left, right: right)
+    let format = try AudioSourceRef(
+      url: files[0], hash: "", rate: mix.rate, frames: Int64(count), tuning: 0)
+    let model = try Model.read(registry, id: .demucs)
+    let demucs = try localDemucs(model)
+    let stems = try await demucs.rawStems(
+      mix, source: format, progress: { _ in }, predictionTime: { _ in })
+    func dot(_ a: PCM, _ b: PCM) -> Float {
+      vDSP.dot(a.left, b.left) + vDSP.dot(a.right, b.right)
+    }
+    try #require(stems.count == refs.count)
+    for (i, stem) in stems.enumerated() {
+      let power = dot(stem, stem)
+      let scores = refs.map { dot(stem, $0) / sqrt(power * dot($0, $0)) }
+      print("Similarity", SegmentPipeline.order[i].rawValue, scores)
+      try #require(scores.allSatisfy { $0.isFinite })
+      #expect(scores.indices.allSatisfy { $0 == i || scores[i] > scores[$0] })
+    }
   }
 }

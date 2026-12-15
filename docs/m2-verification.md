@@ -146,6 +146,59 @@ stereo phrase (3.61% and 2.58%, limit 10%). A separate two-second
 does not guarantee mixture consistency. No residual was redistributed.
 Reconstruction alone cannot establish source identity or separation quality.
 
+## Full songs · 2026-12-15
+
+Mac16,11 (M4 Pro), `hw.memsize` 68,719,476,736 bytes (64 GiB), macOS 27.2.
+Pinned HTDemucs, CPU only, 44.1 kHz stereo. Mean ± sample SD across fresh
+optimized Swift test processes. Split runs from archive read and verification
+through compilation, prediction and overlap blending. Process wall and peak
+RSS (`/usr/bin/time -l`, maximum resident set size) include decoding and
+scoring. Both stop short of residual correction, WAV staging and playback.
+
+| Input | n | Windows | Split (s) | Process wall (s) | Peak RSS (MiB) | Max (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| A · 3:10.3 | 3 | 33 | 10.18 ± 0.50 | 11.12 ± 0.68 | 966.8 ± 4.4 | 971.3 |
+| B · 4:38.5 | 3 | 48 | 13.22 ± 0.26 | 14.31 ± 0.27 | 1100.3 ± 0.6 | 1100.9 |
+| C · 9:06.6 | 3 | 94 | 25.91 ± 1.57 | 27.61 ± 1.57 | 1557.1 ± 5.8 | 1563.6 |
+| C · first 0:30 | 3 | 5 | 2.76 ± 0.24 | 3.35 ± 0.20 | 688.1 ± 3.6 | 691.9 |
+| C · first 6:00 | 3 | 62 | 17.82 ± 1.82 | 19.11 ± 1.84 | 1248.1 ± 3.3 | 1251.8 |
+
+**Order confirmed.** Bass had the highest power share below 250 Hz on A/B/C
+(43/93/98%). Drums led 10 ms onset similarity to the mix only on B (0.80).
+Centered 200–4000 Hz energy overlapped for vocals (79/89/98%) and other
+(92/91/97%). A separate control summed four labeled HTDemucs FT
+estimates in memory. Each raw output best matched its own input by stereo
+cosine similarity. Studio isolation quality remains untested.
+
+| Model pair | Kind | Mixer slot (zero-based) | Match | Best other match |
+|---|---|---:|---:|---:|
+| 1 | drums | 0 | 0.997 | 0.020 |
+| 2 | bass | 1 | 0.997 | 0.032 |
+| 3 | other | 3 | 0.991 | 0.140 |
+| 4 | vocals | 2 | 0.996 | 0.120 |
+
+`SegmentPipeline` already uses 7.8 s windows with 25% overlap. RSS grew
+99 MiB/min from A to C, close to the 101 MiB/min for the mix and eight
+Float32 output channels. Smaller chunks would leave those buffers intact.
+The earlier 6713 MiB mean peak did not recur. Input and staging differed.
+
+**8 GB is a plausible minimum** for six minutes on a lightly loaded Mac.
+Only 64 GiB was tested. Allow for WAV readback and the playback graph's
+copies (606 MiB for five stereo tracks). Under pressure macOS can
+[compress or swap](https://support.apple.com/guide/activity-monitor/view-memory-usage-actmntr1004/mac).
+`Mixer.swift` reports thrown errors and automatic import continues to charting.
+There is no low-memory retry. An allocation failure can terminate the process.
+
+Set `SHED_STEM_PROJECT` to a local project or `SHED_STEM_REFERENCES` to a
+folder of aligned WAVs named by kind. Run each timed command three times
+per song after building. The excerpt runs used a temporary input length cap.
+
+```sh
+swift build --build-system native --build-tests -Xswiftc -O -Xcxx -O3 -debug-info-format none
+/usr/bin/time -l swift test --build-system native --skip-build --disable-xctest --filter measureRawStems
+swift test --build-system native --skip-build --disable-xctest --filter checkStemOrder
+```
+
 ## Connected Mac and hardware gates
 
 1. Check redirects, range responses, weight rights and isolated stem identity
