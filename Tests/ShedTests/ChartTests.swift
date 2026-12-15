@@ -309,6 +309,8 @@ private final class ChartPlayer: Transport {
   s.undo.endUndoGrouping()
   #expect(s.p.chords[1].rootPitchClass == 5)
   s.undo.undo()
+  // Transposing is a practice setting, so undo leaves it where it was put.
+  s.edit { $0.semitones = project.semitones }
   s.beginChordEdit(at: 36000)
   s.editingChord?.text = "Ab"
   s.undo.beginUndoGrouping()

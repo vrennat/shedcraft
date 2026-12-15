@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 
 @main @MainActor final class Application: NSObject, NSApplicationDelegate {
   private var spaceMonitor: Any?
+  private var undoItem: NSMenuItem?
+  private var redoItem: NSMenuItem?
+  private var historyItem: NSMenuItem?
   static func main() {
     let app = NSApplication.shared
     let delegate = Application()
@@ -66,8 +69,15 @@ import UniformTypeIdentifiers
     let edit = menu("Edit")
     edit.addItem(withTitle: "Edit Chord", action: #selector(editChord), keyEquivalent: "k")
       .target = self
-    edit.addItem(withTitle: "Undo", action: #selector(undoEdit), keyEquivalent: "z").target = self
-    edit.addItem(withTitle: "Redo", action: #selector(redoEdit), keyEquivalent: "Z").target = self
+    edit.delegate = self
+    undoItem = edit.addItem(withTitle: "Undo", action: #selector(undoEdit), keyEquivalent: "z")
+    undoItem?.target = self
+    redoItem = edit.addItem(withTitle: "Redo", action: #selector(redoEdit), keyEquivalent: "Z")
+    redoItem?.target = self
+    let history = edit.addItem(withTitle: "Undo History", action: nil, keyEquivalent: "")
+    history.submenu = NSMenu(title: "Undo History")
+    history.submenu?.delegate = self
+    historyItem = history
     for (title, key, selector) in [
       ("Cut", "x", "cut:"), ("Copy", "c", "copy:"), ("Paste", "v", "paste:"),
       ("Select All", "a", "selectAll:"),
@@ -163,6 +173,15 @@ import UniformTypeIdentifiers
   }
   @objc func undoEdit() { if !document.loading { document.session?.undo.undo() } }
   @objc func redoEdit() { if !document.loading { document.session?.undo.redo() } }
+  /// A history row undoes up to and including itself (tag 0 and up) or redoes back to it.
+  @objc func stepHistory(_ item: NSMenuItem) {
+    guard !document.loading, let undo = document.session?.undo else { return }
+    if item.tag >= 0 {
+      for _ in 0...item.tag where undo.canUndo { undo.undo() }
+    } else {
+      for _ in 0..<(-item.tag) where undo.canRedo { undo.redo() }
+    }
+  }
   func application(_ sender: NSApplication, open urls: [URL]) {
     if let url = urls.first { document.load(url) }
   }
@@ -475,9 +494,43 @@ final class PracticeWindow: NSWindow {
   NSHostingController(rootView: Deck(s: session).background(DisplayRefresh(s: session)))
 }
 
+extension Application: NSMenuDelegate {
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    let undo = document.loading ? nil : document.session?.undo
+    if menu === historyItem?.submenu {
+      rebuildHistory(menu)
+    } else {
+      undoItem?.title = undo?.canUndo == true ? undo!.undoMenuItemTitle : "Undo"
+      redoItem?.title = undo?.canRedo == true ? undo!.redoMenuItemTitle : "Redo"
+      historyItem?.isHidden = undo == nil
+    }
+  }
+  private func rebuildHistory(_ menu: NSMenu) {
+    menu.removeAllItems()
+    guard let log = document.session?.history else { return }
+    for (offset, name) in log.past.reversed().prefix(20).enumerated() {
+      let item = menu.addItem(withTitle: name, action: #selector(stepHistory), keyEquivalent: "")
+      item.target = self
+      item.tag = offset
+    }
+    if !log.past.isEmpty && !log.future.isEmpty { menu.addItem(.separator()) }
+    for (offset, name) in log.future.reversed().prefix(20).enumerated() {
+      let item = menu.addItem(
+        withTitle: "Redo " + name, action: #selector(stepHistory), keyEquivalent: "")
+      item.target = self
+      item.tag = -(offset + 1)
+    }
+    if menu.items.isEmpty {
+      menu.addItem(withTitle: "No Changes", action: nil, keyEquivalent: "").isEnabled = false
+    }
+  }
+}
+
 extension Application: NSMenuItemValidation {
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     switch item.action {
+    case #selector(undoEdit): document.session?.undo.canUndo == true && !document.loading
+    case #selector(redoEdit): document.session?.undo.canRedo == true && !document.loading
     case #selector(detectBeats), #selector(analyzeChart), #selector(separateStems):
       analyzable != nil
     default: true

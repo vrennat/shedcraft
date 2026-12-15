@@ -47,7 +47,7 @@ private final class SpyPlayer: Transport {
   }
 }
 
-@Test @MainActor func undoSeek() async throws {
+@Test @MainActor func seekingAndPracticeSettingsStayOutOfUndo() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let url = dir.appendingPathComponent("test.wav")
@@ -56,15 +56,39 @@ private final class SpyPlayer: Transport {
   let session = Session(
     try await Track.open(url), url: url, player: player, recovery: RecoverySnapshot(in: dir))
   session.undo.groupsByEvent = false
+  session.undo.removeAllActions()
+  session.history.reset()
   session.undo.beginUndoGrouping()
   session.seek(4500)
+  session.perform(.loop)
+  session.edit { $0.speedRatio = 0.8 }
+  session.edit { $0.semitones = 2 }
   session.undo.endUndoGrouping()
-  #expect(player.frame == 4500)
+  #expect(session.history.past.isEmpty)
+  #expect(session.undo.levelsOfUndo == 0)
+  #expect(session.p.anchor == 4500 && session.p.speedRatio == 0.8)
+}
+
+@Test @MainActor func undoRestoresTheSongAndKeepsWhereYouAre() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let url = dir.appendingPathComponent("test.wav")
+  try fixture().write(url)
+  let session = Session(
+    try await Track.open(url), url: url, player: SpyPlayer(), recovery: RecoverySnapshot(in: dir))
+  session.undo.groupsByEvent = false
+  session.undo.beginUndoGrouping()
+  session.edit { $0.bpm = 100 }
+  session.undo.endUndoGrouping()
+  session.seek(4500)
+  #expect(session.undo.undoMenuItemTitle == "Undo Tempo")
+  #expect(session.history.past == ["Tempo"])
   session.undo.undo()
-  #expect(session.p.anchor == 0)
-  #expect(player.frame == 0 && session.frame == 0)
+  #expect(session.p.bpm == Project.defaultBPM)
+  #expect(session.p.anchor == 4500)
+  #expect(session.history.past.isEmpty && session.history.future == ["Tempo"])
   session.undo.redo()
-  #expect(player.frame == 4500 && session.frame == 4500)
+  #expect(session.p.bpm == 100 && session.history.past == ["Tempo"])
 }
 
 @Test @MainActor func dragIsOneUndoStep() async throws {
@@ -76,28 +100,38 @@ private final class SpyPlayer: Transport {
     try await Track.open(url), url: url, player: SpyPlayer(), recovery: RecoverySnapshot(in: dir))
   var held = false
   session.holding = { held }
+  session.undo.groupsByEvent = false
+  // One group per pointer event, as the run loop makes in the app.
+  func edit(arriving: Bool = false, _ change: (inout Project) -> Void) {
+    session.undo.beginUndoGrouping()
+    session.edit(arriving: arriving, change)
+    session.undo.endUndoGrouping()
+  }
   // Each pointer movement arrives in its own run loop turn, as in the app.
-  func turn() { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+  func turn() {
+    RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+  }
   func drag(_ speeds: [Double]) {
     held = true
-    for speed in speeds {
-      session.edit { $0.speedRatio = speed }
+    for (index, speed) in speeds.enumerated() {
+      // Only the first movement of a drag records, so only it opens a group.
+      if index == 0 { edit { $0.bpm = speed } } else { session.edit { $0.bpm = speed } }
       turn()
     }
     held = false
     session.flushCheckpoint()
     turn()
   }
-  drag([0.95, 0.9, 0.85])
-  drag([0.8, 0.75])
+  drag([115, 110, 105])
+  drag([100, 95])
   session.undo.undo()
-  #expect(session.p.speedRatio == 0.85)
+  #expect(session.p.bpm == 105)
   session.undo.undo()
-  #expect(session.p.speedRatio == 1)
+  #expect(session.p.bpm == 120)
   session.undo.redo()
-  #expect(session.p.speedRatio == 0.85)
+  #expect(session.p.bpm == 105)
   session.undo.redo()
-  #expect(session.p.speedRatio == 0.75)
+  #expect(session.p.bpm == 95)
 }
 
 @Test @MainActor func resultArrivingMidDragKeepsItsOwnUndoStep() async throws {
@@ -109,23 +143,32 @@ private final class SpyPlayer: Transport {
     try await Track.open(url), url: url, player: SpyPlayer(), recovery: RecoverySnapshot(in: dir))
   var held = false
   session.holding = { held }
-  func turn() { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+  session.undo.groupsByEvent = false
+  // One group per pointer event, as the run loop makes in the app.
+  func edit(arriving: Bool = false, _ change: (inout Project) -> Void) {
+    session.undo.beginUndoGrouping()
+    session.edit(arriving: arriving, change)
+    session.undo.endUndoGrouping()
+  }
+  func turn() {
+    RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+  }
   held = true
-  session.edit { $0.speedRatio = 0.9 }
+  edit { $0.bpm = 90 }
   turn()
-  session.edit(arriving: true) { $0.bpm = 97 }
+  edit(arriving: true) { $0.originalMix = true }
   turn()
-  session.edit { $0.speedRatio = 0.8 }
+  edit { $0.bpm = 80 }
   turn()
   held = false
   session.flushCheckpoint()
   turn()
   session.undo.undo()
-  #expect(session.p.speedRatio == 0.9 && session.p.bpm == 97)
+  #expect(session.p.bpm == 90 && session.p.originalMix)
   session.undo.undo()
-  #expect(session.p.speedRatio == 0.9 && session.p.bpm == 120)
+  #expect(session.p.bpm == 90 && !session.p.originalMix)
   session.undo.undo()
-  #expect(session.p.speedRatio == 1 && session.p.bpm == 120)
+  #expect(session.p.bpm == 120 && !session.p.originalMix)
 }
 
 @Test @MainActor func recoveredCopyAndCleanup() async throws {
