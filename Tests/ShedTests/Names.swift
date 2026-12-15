@@ -122,7 +122,7 @@ func names() throws {
       }
     }
     let features = try BeatFeatures.extract(harmony, grid: grid, tuning: tuning) { _ in }
-    let sections = try SectionSegmenter.segment(features, meter: meter, minimumFrames: 1)
+    let sections = try SectionSegmenter.segment(features, minimumFrames: 1)
     let voiced = try BeatFeatures.extract(voice, grid: grid, tuning: tuning) { _ in }
     let melodies = SectionVoice.melodies(sections, voice: voiced)
     let mix = PCM(
