@@ -59,7 +59,6 @@ struct Deck: View {
         Color.primary.opacity(0.04).frame(height: 24).accessibilityHidden(true)
       }
       Wave(s: s, overview: true).frame(height: detailed ? 30 : 54)
-        .overlay { BeatScan(s: s) }
         .overlay { TimelineInput(s: s, lane: .overview) }
         .tip("Song overview", "Drag the box to pan or its edges to resize. Click to seek.")
       LoopBar(s: s)
@@ -84,7 +83,6 @@ struct Deck: View {
           BarRuler(s: s)
         }.background(Color.console)
         Wave(s: s, overview: false)
-          .overlay { BeatScan(s: s) }
           .overlay { TimelineInput(s: s, lane: .waveform) }
           .padding(.leading, detailed ? PianoRoll.gutter : 0)
           .frame(
