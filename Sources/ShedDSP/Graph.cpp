@@ -203,6 +203,7 @@ struct Command {
   int playing;
   Coefficients eq[ShedBandCount][ShedStageCount];
   BeatTable *beats = nullptr;
+  uint64_t serial = 0;
 };
 } // namespace
 
@@ -239,6 +240,8 @@ struct AudioTransportGraph {
   double fraction = 0, speed = 1, countdown = 0, beatLength = 0, phase = 0,
          toneGain = 0;
   bool playing = false, paused = false;
+  uint64_t serial = 0; // render thread
+  uint64_t sent = 0;   // producer thread
   uint64_t wraps = 0;
   AudioTransportGraph(double sr, const float *l, const float *r, int64_t n)
       : rate(sr), length(n), master(std::make_shared<Stereo>(l, r, n)) {
@@ -348,6 +351,8 @@ struct AudioTransportGraph {
     if (current && !wrap) current->reset();
   }
   void apply(Command cmd) {
+    if (cmd.frame >= 0 || cmd.playing >= 0)
+      serial = cmd.serial;
     const auto &s = cmd.settings;
     auto &old = config.settings;
     bool start = cmd.playing == 1;
@@ -450,12 +455,19 @@ struct AudioTransportGraph {
       }
     }
   }
-  void render(float *l, float *r, int remaining) {
+  void render(float *l, float *r, int remaining, double time) {
     Command cmd{};
     for (int i = 0; i < 256 && commands.pop(cmd); i++)
       apply(cmd);
     const auto &s = config.settings;
     listen();
+    ShedStatus status{};
+    status.time = time;
+    status.duration = remaining / rate;
+    status.from = frame + fraction;
+    status.advance = playing && countdown <= 0 ? speed * rate : 0;
+    status.end = s.loop ? s.b : length;
+    status.back = s.loop ? s.a : -1;
     while (remaining > 0) {
       int n = std::min(remaining, 512);
       if (fading)
@@ -596,9 +608,16 @@ struct AudioTransportGraph {
       r += n;
       remaining -= n;
     }
-    statuses.push({frame, speed,
-                   countdown > 0 ? int(ceil(countdown / beatLength)) : 0,
-                   playing, wraps, restarts, listener.attacks >= 2, listener.signalPresent()});
+    status.frame = frame;
+    status.speed = speed;
+    status.count = countdown > 0 ? int(ceil(countdown / beatLength)) : 0;
+    status.playing = playing;
+    status.wraps = wraps;
+    status.restarts = restarts;
+    status.armed = listener.attacks >= 2;
+    status.signalPresent = listener.signalPresent();
+    status.serial = serial;
+    statuses.push(status);
   }
   void beginRestart() {
     releasePrevious();
@@ -687,8 +706,14 @@ bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
   for (int i = 0; i < ShedBandCount; i++)
     for (int j = 0; j < ShedStageCount; j++)
       c.eq[i][j] = Coefficients::of(s.bands[i], g->rate, j);
-  return g->submit(c);
+  const bool moves = frame >= 0 || playing >= 0;
+  c.serial = g->sent + moves;
+  if (!g->submit(c))
+    return false;
+  g->sent = c.serial;
+  return true;
 }
+uint64_t shedSerial(const AudioTransportGraph *g) { return g->sent; }
 bool shedPoll(AudioTransportGraph *g, ShedStatus *status) {
   return g->statuses.pop(*status);
 }
@@ -731,5 +756,11 @@ void shedEqResponse(double rate, const ShedBand *bands, int bandCount,
 __attribute__((nonblocking))
 #endif
 void shedRender(AudioTransportGraph *g, float *l, float *r, int count) {
-  g->render(l, r, count);
+  g->render(l, r, count, 0);
+}
+#if __has_attribute(nonblocking)
+__attribute__((nonblocking))
+#endif
+void shedRenderAt(AudioTransportGraph *g, float *l, float *r, int count, double time) {
+  g->render(l, r, count, time);
 }

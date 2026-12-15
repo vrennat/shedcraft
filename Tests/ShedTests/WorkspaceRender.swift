@@ -10,7 +10,7 @@ import Testing
 
 private struct SilentTransport: Transport {
   var renderFailed: Bool { false }
-  func poll() -> Position? { nil }
+  func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     true
   }
@@ -133,6 +133,14 @@ private struct SilentTransport: Transport {
 @MainActor private func captureWaves(in view: NSView, root: NSView, into bitmap: NSBitmapImageRep)
   throws
 {
+  if let trace = view as? SpectrumTraceView, let layer = trace.layer,
+    let graphics = NSGraphicsContext(bitmapImageRep: bitmap)
+  {
+    var rect = trace.convert(trace.bounds, to: root)
+    if root.isFlipped { rect.origin.y = root.bounds.height - rect.maxY }
+    graphics.cgContext.translateBy(x: rect.minX, y: rect.minY)
+    layer.render(in: graphics.cgContext)
+  }
   guard let wave = view as? WaveView else {
     for child in view.subviews { try captureWaves(in: child, root: root, into: bitmap) }
     return
@@ -164,6 +172,12 @@ private struct SilentTransport: Transport {
   if root.isFlipped { rect.origin.y = root.bounds.height - rect.maxY }
   let graphics = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
   graphics.cgContext.draw(cgImage, in: rect)
+  // The cursor is a view above the Metal layer, which the image above covered.
+  guard !wave.cursor.isHidden else { return }
+  var cursor = wave.cursor.convert(wave.cursor.bounds, to: root)
+  if root.isFlipped { cursor.origin.y = root.bounds.height - cursor.maxY }
+  graphics.cgContext.setFillColor(red: 1, green: 0.59, blue: 0.28, alpha: 1)
+  graphics.cgContext.fill(cursor)
 }
 
 /// Opt in with SHED_UI_RENDERS pointing to an output directory. Never order a window on screen.

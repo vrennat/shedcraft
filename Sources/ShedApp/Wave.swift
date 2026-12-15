@@ -9,6 +9,7 @@ struct Wave: NSViewRepresentable {
   func makeNSView(context: Context) -> WaveView {
     let view = WaveView(frame: .zero, device: MTLCreateSystemDefaultDevice())
     view.configure(s, overview: overview)
+    s.playheads.add(view)
     return view
   }
   func updateNSView(_ view: WaveView, context: Context) {
@@ -27,10 +28,16 @@ struct WaveGeometry: Equatable {
   let grid: BeatGrid?
 }
 
-final class WaveView: MTKView {
+final class WaveView: MTKView, PlayheadFollower {
   private var pcm: PCM?
   private var peaks = [Float]()
-  private static let cursorVertices = 10
+  /// A view over the Metal picture, so moving it draws nothing.
+  let cursor = MarkerView { bounds in
+    NSColor(srgbRed: 0.08, green: 0.10, blue: 0.12, alpha: 1).setFill()
+    bounds.fill()
+    NSColor(srgbRed: 1, green: 0.59, blue: 0.28, alpha: 1).setFill()
+    bounds.insetBy(dx: bounds.width / 5, dy: 0).fill()
+  }
   private var geometry: WaveGeometry?
   private(set) var backgroundBuffer: MTLBuffer?
   private var renderedSize = CGSize.zero
@@ -49,6 +56,7 @@ final class WaveView: MTKView {
     isPaused = true
     enableSetNeedsDisplay = true
     clearColor = MTLClearColorMake(0.042, 0.083, 0.115, 1)
+    addSubview(cursor)
     setAccessibilityElement(true)
     setAccessibilityLabel(overview ? "Song overview" : "Zoomed waveform")
     setAccessibilityHelp(
@@ -69,11 +77,8 @@ final class WaveView: MTKView {
       #include <metal_stdlib>
       using namespace metal;
       struct Point { float4 pos [[position]]; float4 color; };
-      vertex Point wave(uint id [[vertex_id]], const device float4 *data [[buffer(0)]],
-                        constant float &offset [[buffer(1)]]) {
-          float4 pos = data[id*2];
-          pos.x += offset;
-          return {pos, data[id*2+1]};
+      vertex Point wave(uint id [[vertex_id]], const device float4 *data [[buffer(0)]]) {
+          return {data[id*2], data[id*2+1]};
       }
       fragment float4 tint(Point p [[stage_in]]) {return p.color;}
       """
@@ -92,8 +97,33 @@ final class WaveView: MTKView {
       if !overview { page = next.visible }
       backgroundBuffer = nil
     }
-    if backgroundBuffer == nil || self.playhead != playhead { needsDisplay = true }
-    self.playhead = playhead
+    if backgroundBuffer == nil { needsDisplay = true }
+    show(playhead)
+  }
+
+  func show(_ frame: Int64) {
+    playhead = frame
+    placeCursor()
+  }
+
+  private func placeCursor() {
+    let offset = page.metalX(playhead)
+    let hidden = abs(offset) > 1
+    if cursor.isHidden != hidden { cursor.isHidden = hidden }
+    // Five device pixels: orange with a dark edge on each side.
+    let scale = window?.backingScaleFactor ?? 2
+    let size = NSSize(width: 5 / scale, height: bounds.height)
+    if cursor.frame.size != size {
+      cursor.setFrameSize(size)
+      cursor.needsDisplay = true
+    }
+    let pixel = (CGFloat(offset + 1) / 2 * bounds.width * scale).rounded(.down)
+    cursor.setFrameOrigin(NSPoint(x: (pixel - 2) / scale, y: 0))
+  }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    placeCursor()
   }
 
   override func accessibilityValue() -> Any? {
@@ -124,17 +154,8 @@ final class WaveView: MTKView {
     guard let backgroundBuffer else { return }
     encoder.setRenderPipelineState(pipeline)
     encoder.setVertexBuffer(backgroundBuffer, offset: 0, index: 0)
-    // The buffer ends with the cursor centred at zero. Translate just those vertices.
-    let stride = 2 * MemoryLayout<SIMD4<Float>>.stride
-    let count = backgroundBuffer.length / stride - Self.cursorVertices
-    var offset: Float = 0
-    encoder.setVertexBytes(&offset, length: MemoryLayout<Float>.size, index: 1)
+    let count = backgroundBuffer.length / (2 * MemoryLayout<SIMD4<Float>>.stride)
     encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: count)
-    offset = page.metalX(playhead)
-    if abs(offset) <= 1 {
-      encoder.setVertexBytes(&offset, length: MemoryLayout<Float>.size, index: 1)
-      encoder.drawPrimitives(type: .line, vertexStart: count, vertexCount: Self.cursorVertices)
-    }
   }
 
   private func background(_ pcm: PCM, _ geometry: WaveGeometry, _ size: CGSize) -> MTLBuffer? {
@@ -218,10 +239,6 @@ final class WaveView: MTKView {
         }
       }
     }
-    for i in -2...2 {
-      let color: SIMD4<Float> = abs(i) == 2 ? [0.08, 0.10, 0.12, 1] : [1, 0.59, 0.28, 1]
-      line(Float(i * 2) / Float(w), 1, color)
-    }
     return data.withUnsafeBytes {
       device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
     }
@@ -261,24 +278,6 @@ struct SectionStrip: View {
       }.frame(width: width, alignment: .leading)
         .overlay { TimeNeedle(s: s, page: song) }
     }.frame(height: 24)
-  }
-}
-
-private struct TimeNeedle: View {
-  let s: Session
-  let page: TimeWindow
-
-  var body: some View {
-    let frame = s.frame
-    GeometryReader { geo in
-      let x = page.x(frame, geo.size.width)
-      Path { path in
-        path.move(to: CGPoint(x: 0, y: 0))
-        path.addLine(to: CGPoint(x: 10, y: 0))
-        path.addLine(to: CGPoint(x: 5, y: 6))
-        path.closeSubpath()
-      }.fill(Color.signal).frame(width: 10, height: 6).offset(x: x - 5, y: 18)
-    }.clipped().allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 

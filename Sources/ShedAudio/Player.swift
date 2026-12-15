@@ -96,6 +96,9 @@ public final class Player {
   private var stagedGrid: BeatGrid?
   private var loaded = [StemKind: UUID]()
   public var renderFailed: Bool { shedFailed(graph) }
+  private var clock = PlaybackClock()
+  /// Seconds from a block's host time to the speaker.
+  private var latency = 0.0
   private let graph: OpaquePointer
   private let engine = AVAudioEngine()
   private let node: AVAudioSourceNode
@@ -116,6 +119,7 @@ public final class Player {
     engine.connect(node, to: engine.mainMixerNode, format: node.outputFormat(forBus: 0))
     engine.prepare()
     try engine.start()
+    latency = engine.outputNode.presentationLatency
   }
   deinit {
     stopInput()
@@ -132,6 +136,8 @@ public final class Player {
       guard shedStageBeats(graph, frames, Int64(frames.count)) else { return false }
       stagedGrid = timing
     }
+    // The device can change between plays.
+    if frame >= 0 || playing >= 0 { latency = engine.outputNode.presentationLatency }
     return stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
   }
   public func meterLevels() -> Levels {
@@ -142,12 +148,13 @@ public final class Player {
     shedScope(graph, &scope, Int32(scope.count))
     return Levels(stems: stems, output: output, scope: scope)
   }
-  public func poll() -> Position? {
+  /// The transport as heard at `time`, in seconds on the host clock that
+  /// `CACurrentMediaTime` reads. Nil until the audio thread answers the last command.
+  public func poll(at time: Double) -> Position? {
+    clock.expect(shedSerial(graph))
     var s = ShedStatus()
-    guard shedPoll(graph, &s) else { return nil }
-    while shedPoll(graph, &s) {}
-    return Position(armed: s.armed, signalPresent: s.signalPresent, frame: s.frame,
-      playing: s.playing, speed: s.speed, count: Int(s.count))
+    while shedPoll(graph, &s) { clock.add(s) }
+    return clock.position(at: time - latency)
   }
 }
 

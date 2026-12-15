@@ -284,7 +284,7 @@ extension HarmonyTests {
 private final class HarmonyPlayer: Transport {
   var renderFailed = false
   var seeks = 0
-  func poll() -> Position? { nil }
+  func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     if frame >= 0 { seeks += 1 }
     return true

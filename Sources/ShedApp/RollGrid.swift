@@ -215,21 +215,6 @@ private struct NoteBlocks: View {
   }
 }
 
-private struct RollCursor: View {
-  let s: Session
-  let page: TimeWindow
-
-  var body: some View {
-    let frame = s.frame
-    GeometryReader { geo in
-      Rectangle().fill(Color.signal).frame(width: 2)
-        .padding(.horizontal, 1).background(.black.opacity(0.7))
-        .offset(x: page.x(frame, geo.size.width) - 2)
-    }
-    .accessibilityHidden(true)
-  }
-}
-
 /// Build the optional energy layer once per source. Panning and pitch changes only crop it.
 private struct RollSpectrum: View {
   let s: Session
