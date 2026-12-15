@@ -100,6 +100,34 @@ private final class SpyPlayer: Transport {
   #expect(session.p.speedRatio == 0.75)
 }
 
+@Test @MainActor func resultArrivingMidDragKeepsItsOwnUndoStep() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let url = dir.appendingPathComponent("test.wav")
+  try fixture().write(url)
+  let session = Session(
+    try await Track.open(url), url: url, player: SpyPlayer(), recovery: RecoverySnapshot(in: dir))
+  var held = false
+  session.holding = { held }
+  func turn() { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+  held = true
+  session.edit { $0.speedRatio = 0.9 }
+  turn()
+  session.edit(arriving: true) { $0.bpm = 97 }
+  turn()
+  session.edit { $0.speedRatio = 0.8 }
+  turn()
+  held = false
+  session.flushCheckpoint()
+  turn()
+  session.undo.undo()
+  #expect(session.p.speedRatio == 0.9 && session.p.bpm == 97)
+  session.undo.undo()
+  #expect(session.p.speedRatio == 0.9 && session.p.bpm == 120)
+  session.undo.undo()
+  #expect(session.p.speedRatio == 1 && session.p.bpm == 120)
+}
+
 @Test @MainActor func recoveredCopyAndCleanup() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }

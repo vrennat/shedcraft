@@ -139,27 +139,29 @@ private struct TempoControl: View {
   var body: some View {
     let manual = s.timing.generatorID == "manual"
     let bpm = manual ? s.p.bpm : s.timing.typicalBPM(rate: s.rate) ?? s.p.bpm
-    HStack(spacing: 6) {
-      Button {
-        open.toggle()
-      } label: {
-        VStack(spacing: 4) {
+    HStack(spacing: 2) {
+      // Changing a detected tempo would replace the detected bar lines, so
+      // only a manual tempo is dragged and stepped here.
+      Dial(
+        less: manual ? step("Slower tempo", by: -1, from: bpm) : nil,
+        more: manual ? step("Faster tempo", by: 1, from: bpm) : nil
+      ) {
+        number(manual, bpm: bpm)
+      } title: {
+        Button {
+          open.toggle()
+        } label: {
           HStack(spacing: 3) {
             caption("BPM")
             Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(Color.ink)
-          }
-          Text(String(format: "%.1f", bpm * s.speed)).frame(minWidth: 51)
-            .font(.system(size: 17, weight: .semibold).monospacedDigit())
-        }.contentShape(Rectangle())
+          }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel("Tempo settings")
+        .tip("Recording tempo", "Tap tempo, meter and count-in.")
+        .popover(isPresented: $open) { tempoSettings(manual, bpm: bpm) }
+      } footer: {
+        Text("\(s.timing.meter.numerator)/\(s.timing.meter.denominator) · \(manual ? "manual" : "detected")")
       }
-      .buttonStyle(.plain).fixedSize()
-      .accessibilityLabel("Playback tempo")
-      .accessibilityValue(String(format: "%.1f BPM", bpm * s.speed))
-      .tip(
-        "Playback tempo",
-        "Set the recording tempo, meter and count-in. Detected tempo is approximate."
-      )
-      .popover(isPresented: $open) { tempoSettings(manual, bpm: bpm) }
       Toggle(isOn: s.binding(\.metronome)) {
         Group {
           if s.count > 0 {
@@ -171,6 +173,32 @@ private struct TempoControl: View {
       }
       .toggleStyle(DeckToggle(color: .signal)).accessibilityLabel("Click")
       .tip("Metronome", "Clicks on every beat.", keys: ["K"])
+    }
+  }
+
+  private func step(_ title: String, by amount: Double, from bpm: Double) -> Step {
+    let next = min(400, max(20, bpm + amount))
+    return Step(title: title, enabled: next != bpm) { s.setTempo(next, barOne: s.p.grid) }
+  }
+
+  @ViewBuilder private func number(_ manual: Bool, bpm: Double) -> some View {
+    let text = String(format: "%.1f", bpm)
+    if manual {
+      // Resetting to the current value: there is no detected tempo to go back to.
+      ScrubValue.linear(
+        "Recording tempo", text,
+        value: Binding(get: { s.p.bpm }, set: { s.setTempo($0, barOne: s.p.grid) }),
+        range: 20...400, step: 0.1, reset: s.p.bpm, perPoint: 0.5
+      ).prominent()
+    } else {
+      Button {
+        open.toggle()
+      } label: {
+        Text(text).font(.system(size: 17, weight: .semibold).monospacedDigit())
+          .frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle())
+      }
+      .buttonStyle(.plain).accessibilityLabel("Recording tempo").accessibilityValue(text)
+      .tip("Detected tempo", "Click for tap tempo or to set it by hand.")
     }
   }
 
@@ -203,43 +231,62 @@ private struct TempoControl: View {
   }
 }
 
-/// A value between its two step buttons, with its own reset.
-private struct StepGroup<Header: View>: View {
-  let value: ScrubValue
-  let less, more: Step
-  let reset: Step
-  @ViewBuilder let header: Header
+private struct Step {
+  let title: String
+  var detail: String?
+  var keys: [String] = []
+  let enabled: Bool
+  let run: () -> Void
+}
 
-  struct Step {
-    let title: String
-    var detail: String?
-    var keys: [String] = []
-    let enabled: Bool
-    let run: () -> Void
-  }
+/// Tempo, speed and pitch share this shape: a title, a big number with step
+/// buttons that appear on hover, a reset once it has changed, and what results.
+private struct Dial<Value: View, Title: View, Footer: View>: View {
+  var less: Step?
+  var more: Step?
+  var reset: Step?
+  @ViewBuilder let value: Value
+  @ViewBuilder let title: Title
+  @ViewBuilder let footer: Footer
+  @State private var hovered = false
 
   var body: some View {
-    VStack(spacing: 4) {
-      HStack(spacing: 4) { header }.lineLimit(1).frame(height: 16)
-      HStack(spacing: 4) {
-        button(less, "minus")
-        value.prominent().frame(width: 66)
-        button(more, "plus")
-        button(reset, "arrow.counterclockwise", width: 22, filled: false)
+    VStack(spacing: 2) {
+      HStack(spacing: 4) { title }.lineLimit(1).frame(maxWidth: .infinity, minHeight: 16)
+        .overlay(alignment: .trailing) {
+          if let reset, reset.enabled {
+            button(reset, "arrow.counterclockwise", size: CGSize(width: 18, height: 16))
+          }
+        }
+      HStack(spacing: 2) {
+        side(less, "minus")
+        value.frame(width: 70)
+        side(more, "plus")
       }
-    }.frame(width: 152)
+      footer.lineLimit(1).minimumScaleFactor(0.8).frame(height: 14)
+        .font(.caption.bold().monospacedDigit()).foregroundStyle(Color.ink)
+    }
+    .frame(width: 126)
+    .contentShape(Rectangle())
+    .onHover { hovered = $0 }
   }
 
-  private func button(_ step: Step, _ symbol: String, width: CGFloat = 26, filled: Bool = true)
-    -> some View
-  {
+  @ViewBuilder private func side(_ step: Step?, _ symbol: String) -> some View {
+    let size = CGSize(width: 26, height: 30)
+    if let step {
+      button(step, symbol, size: size).opacity(hovered ? (step.enabled ? 1 : 0.35) : 0)
+    } else {
+      Color.clear.frame(width: size.width, height: size.height)
+    }
+  }
+
+  private func button(_ step: Step, _ symbol: String, size: CGSize) -> some View {
     Button(action: step.run) {
-      Image(systemName: symbol).font(.system(size: 12, weight: .bold))
-        .frame(width: width, height: 30)
-        .background(.primary.opacity(filled ? 0.07 : 0), in: .rect(cornerRadius: 5))
+      Image(systemName: symbol).font(.system(size: 11, weight: .bold))
+        .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain).disabled(!step.enabled).opacity(step.enabled ? 1 : 0.35)
+    .buttonStyle(.plain).disabled(!step.enabled)
     .accessibilityLabel(step.title)
     .tip(step.title, step.detail, keys: step.keys)
   }
@@ -253,25 +300,29 @@ private struct SpeedControl: View {
     // The number is the speed you set. The trainer can be playing a faster one.
     let percent = (s.p.speedRatio * 100).rounded()
     let live = (s.speed * 100).rounded()
-    StepGroup(
-      value: ScrubValue.linear(
+    let manual = s.timing.generatorID == "manual"
+    let bpm = manual ? s.p.bpm : s.timing.typicalBPM(rate: s.rate) ?? s.p.bpm
+    Dial(
+      less: Step(
+        title: "Slower", detail: "5% slower. Option-click for 1%.", keys: ["−"],
+        enabled: percent > 25
+      ) { s.perform(.slower, fine: NSEvent.modifierFlags.contains(.option)) },
+      more: Step(
+        title: "Faster", detail: "5% faster. Option-click for 1%.", keys: ["="],
+        enabled: percent < 200
+      ) { s.perform(.faster, fine: NSEvent.modifierFlags.contains(.option)) },
+      reset: Step(title: "Normal speed", keys: ["0"], enabled: percent != 100) {
+        s.perform(.normal)
+      }
+    ) {
+      ScrubValue.linear(
         "Playback speed", "\(Int(percent))%",
         value: Binding(
           get: { percent },
           set: { value in s.edit { $0.speedRatio = value / 100 } }),
-        range: 25...200, step: 1, reset: 100, perPoint: 0.5),
-      less: .init(
-        title: "Slower", detail: "5% slower. Option-click for 1%.", keys: ["−"],
-        enabled: percent > 25
-      ) { s.perform(.slower, fine: NSEvent.modifierFlags.contains(.option)) },
-      more: .init(
-        title: "Faster", detail: "5% faster. Option-click for 1%.", keys: ["="],
-        enabled: percent < 200
-      ) { s.perform(.faster, fine: NSEvent.modifierFlags.contains(.option)) },
-      reset: .init(title: "Normal speed", keys: ["0"], enabled: percent != 100) {
-        s.perform(.normal)
-      }
-    ) {
+        range: 25...200, step: 1, reset: 100, perPoint: 0.5
+      ).prominent()
+    } title: {
       Button {
         trainer.toggle()
       } label: {
@@ -285,9 +336,11 @@ private struct SpeedControl: View {
       }.buttonStyle(.plain).accessibilityLabel("Speed trainer")
         .tip("Speed trainer", "Raise playback speed automatically after repeated loops.")
         .popover(isPresented: $trainer) { SpeedTrainer(s: s) }
+    } footer: {
       if s.p.trainer && live != percent {
-        Text("now \(Int(live))%").font(.caption.bold().monospacedDigit())
-          .foregroundStyle(Color.cue)
+        Text("now \(Int(live))% · \(Int((bpm * s.speed).rounded())) BPM").foregroundStyle(Color.cue)
+      } else {
+        Text("\(Int((bpm * s.speed).rounded())) BPM")
       }
     }
   }
@@ -298,23 +351,24 @@ private struct PitchControl: View {
   @State private var open = false
 
   var body: some View {
-    let value = ScrubValue.integer(
-      "Pitch in semitones", "\(s.p.semitones > 0 ? "+" : "")\(s.p.semitones) st",
-      value: s.binding(\.semitones), range: -12...12, reset: 0)
     let tuned = s.tone || s.p.snap || s.p.cents != 0
-    StepGroup(
-      value: value,
-      less: .init(title: "Pitch down", keys: [";"], enabled: s.p.semitones > -12) {
+    Dial(
+      less: Step(title: "Pitch down", keys: [";"], enabled: s.p.semitones > -12) {
         s.perform(.down)
       },
-      more: .init(title: "Pitch up", keys: ["'"], enabled: s.p.semitones < 12) {
+      more: Step(title: "Pitch up", keys: ["'"], enabled: s.p.semitones < 12) {
         s.perform(.up)
       },
-      reset: .init(
+      reset: Step(
         title: "No transposition", detail: "Fine tuning is kept.",
         enabled: s.p.semitones != 0
       ) { s.edit { $0.semitones = 0 } }
     ) {
+      ScrubValue.integer(
+        "Pitch in semitones", "\(s.p.semitones > 0 ? "+" : "")\(s.p.semitones) st",
+        value: s.binding(\.semitones), range: -12...12, reset: 0
+      ).prominent()
+    } title: {
       Button {
         open.toggle()
       } label: {
@@ -325,6 +379,7 @@ private struct PitchControl: View {
       }.buttonStyle(.plain)
         .tip("Tuning", "Fine pitch, concert pitch correction and reference tone.")
         .popover(isPresented: $open) { tuning }
+    } footer: {
       if !s.p.keys.isEmpty { KeyReadout(s: s) }
     }
   }
@@ -372,7 +427,6 @@ private struct KeyReadout: View {
       let name = ChordSymbol.name(key.tonicPitchClass + s.p.semitones)
         .replacingOccurrences(of: "b", with: "♭").replacingOccurrences(of: "#", with: "♯")
       Text(name + (key.isMinor ? " minor" : " major"))
-        .font(.caption.bold()).foregroundStyle(Color.ink)
     }
   }
 }

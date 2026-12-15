@@ -143,7 +143,9 @@ tempo, or run Detect Beats for a grid that follows tempo changes.
 Open the bottom console with **Stems** or press E to toggle the equalizer.
 Short windows show Stems and EQ as separate tabs. Click the amber channel
 indicator to restore stereo. Drag a number to adjust it, click to type or
-Option-click to reset. Open **Speed** for the loop trainer.
+double-click to reset. Tempo, speed and pitch share that control at the top of
+the window, with step buttons on hover. Click the **Speed** label for the loop
+trainer.
 
 Settings selects the stretch engine for new recordings and for the current
 song, including during a loop. Projects remember the selection.

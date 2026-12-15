@@ -16,6 +16,8 @@ struct ScrubValue: View {
   var height: CGFloat = 22
   @State private var start: Double?
   @State private var typing: String?
+  /// Watches for the second click of a double click, which lands on the text field.
+  @State private var secondClick: Any?
   @FocusState private var focused: Bool
 
   var body: some View {
@@ -27,11 +29,20 @@ struct ScrubValue: View {
           .onSubmit { commit() }
           .onExitCommand { typing = nil }
           .onChange(of: focused) { _, on in if !on { commit() } }
+          .onDisappear { stopWatching() }
       } else {
         Text(text).frame(maxWidth: .infinity)
           .contentShape(Rectangle())
           .gesture(drag)
           .pointerStyle(.frameResize(position: .top))
+          .focusable(interactions: .activate)
+          .onMoveCommand { direction in
+            switch direction {
+            case .up, .right: move(position + step)
+            case .down, .left: move(position - step)
+            @unknown default: break
+            }
+          }
       }
     }
     .font(font)
@@ -41,7 +52,7 @@ struct ScrubValue: View {
     .accessibilityLabel(label)
     .accessibilityValue(text)
     .accessibilityAdjustableAction { move(position + ($0 == .increment ? step : -step)) }
-    .tip(label, "Drag to change, Shift for fine steps. Click to type, Option-click to reset.")
+    .tip(label, "Drag to change, Shift for fine steps. Click to type, double-click to reset.")
   }
 
   /// The size of a headline control, such as the transport's speed and pitch.
@@ -70,8 +81,27 @@ struct ScrubValue: View {
         } else {
           typing = text
           focused = true
+          watchForSecondClick()
         }
       }
+  }
+
+  private func watchForSecondClick() {
+    stopWatching()
+    let deadline = ProcessInfo.processInfo.systemUptime + NSEvent.doubleClickInterval
+    secondClick = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+      let double = event.clickCount > 1 && event.timestamp <= deadline
+      stopWatching()
+      guard double else { return event }
+      typing = nil
+      reset()
+      return nil
+    }
+  }
+
+  private func stopWatching() {
+    if let secondClick { NSEvent.removeMonitor(secondClick) }
+    secondClick = nil
   }
 
   private func commit() {

@@ -270,7 +270,9 @@ extension Player: Transport {
   func binding<T>(_ key: WritableKeyPath<Project, T>) -> Binding<T> {
     Binding(get: { self.p[keyPath: key] }, set: { value in self.edit { $0[keyPath: key] = value } })
   }
-  func edit(_ change: (inout Project) -> Void) {
+  /// `arriving` marks a result that lands on its own, such as analysis finishing.
+  /// It gets its own undo step even if a control is being dragged at the time.
+  func edit(arriving: Bool = false, _ change: (inout Project) -> Void) {
     guard !suspended else { return }
     let old = p
     var next = p
@@ -287,7 +289,7 @@ extension Player: Transport {
     }
     // Only the first change of a drag is recorded, so undo returns to where it started.
     // Undo and redo always record, to build each other's history.
-    let held = holding()
+    let held = !arriving && holding()
     if undo.isUndoing || undo.isRedoing || !(held && dragRecorded) {
       undo.registerUndo(withTarget: self) { target in
         MainActor.assumeIsolated { target.edit { $0 = old } }

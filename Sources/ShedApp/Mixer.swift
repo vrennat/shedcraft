@@ -60,7 +60,7 @@ extension Session {
     try Task.checkCancellation()
     guard !suspended else { return }
     let next = try result.applying(to: p)
-    edit { $0 = next }
+    edit(arriving: true) { $0 = next }
     // The chart is where chords appear, so show it.
     if reveal && !rollVisible { chartVisible = true }
     let found =
@@ -259,7 +259,7 @@ extension Session {
     let detected = try BeatGrid.detected(
       prediction.beats, downbeats: prediction.downbeats,
       generator: ModelID.beats.rawValue, source: p.primarySource)
-    edit { project in
+    edit(arriving: true) { project in
       do {
         try project.replaceGrid(detected)
         message =
@@ -273,7 +273,7 @@ extension Session {
   private func install(_ additions: [StemAsset]) {
     guard !suspended else { return }
     for asset in additions { assets[asset.track.id] = asset }
-    edit { project in
+    edit(arriving: true) { project in
       let wasComplete = project.stems.count == StemKind.allCases.count
       defer {
         // A lone imported part would play without the rest of the song.
