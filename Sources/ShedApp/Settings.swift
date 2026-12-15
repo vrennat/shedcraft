@@ -66,7 +66,7 @@ struct SettingsView: View {
       Toggle("Allow development telemetry", isOn: $enabled)
         .onChange(of: enabled) { diagnostics.enabled = enabled }
       Text(
-        "This build has no telemetry sender. Turning this off stops diagnostics and discards pending payloads."
+        "Diagnostics stay on this Mac for now and nothing is sent. Turning this off stops them and discards what is pending."
       ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Text("Install ID").font(.headline)
       Text(id.uuidString).font(.system(.body, design: .monospaced)).textSelection(.enabled)
