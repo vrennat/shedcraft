@@ -77,7 +77,7 @@ struct Deck: View {
     VSplitView {
       VStack(spacing: 0) {
         HStack(spacing: 0) {
-          if s.rollVisible {
+          if detailed {
             Text("Bar").font(.caption.bold()).foregroundStyle(Color.ink).frame(
               width: PianoRoll.gutter)
           }
@@ -86,7 +86,7 @@ struct Deck: View {
         Wave(s: s, overview: false)
           .overlay { BeatScan(s: s) }
           .overlay { TimelineInput(s: s, lane: .waveform) }
-          .padding(.leading, s.rollVisible ? PianoRoll.gutter : 0)
+          .padding(.leading, detailed ? PianoRoll.gutter : 0)
           .frame(
             minHeight: 56, idealHeight: min(maxWave, 110), maxHeight: detailed ? maxWave : .infinity
           )
@@ -138,6 +138,7 @@ private struct ViewBar: View {
         .tip("Piano roll", "Show or hide detected notes.", keys: ["P"])
       Spacer(minLength: 4)
       if s.chartVisible && !s.p.chords.isEmpty { ChartOptions(s: s) }
+      if s.rollVisible { RollOptions(s: s) }
     }
     .controlSize(.small).toggleStyle(DeckToggle(color: Color(red: 0.77, green: 0.81, blue: 0.87)))
     .padding(.horizontal, 14).frame(height: 40).background(Color.console)

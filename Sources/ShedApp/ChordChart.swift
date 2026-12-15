@@ -252,9 +252,10 @@ struct ChordChart: View {
   }
 }
 
-private enum ChartMetrics {
-  /// The margin holding the number of the line's first bar.
-  static let gutter: CGFloat = 30
+@MainActor private enum ChartMetrics {
+  /// The margin holding the number of the line's first bar, as wide as the piano
+  /// keys so both views start under the same edge of the waveform.
+  static let gutter = PianoRoll.gutter
   static let bar: CGFloat = 48
   static let line: CGFloat = 52
 }
@@ -271,7 +272,7 @@ private struct LineNumber: View {
     // A pickup is bar 0 and goes unnumbered.
     Text(bar == 0 ? "" : String(bar))
       .font(.system(size: 11).monospacedDigit()).foregroundStyle(Color.ink)
-      .frame(width: ChartMetrics.gutter, alignment: .leading)
+      .padding(.leading, 14).frame(width: ChartMetrics.gutter, alignment: .leading)
       .accessibilityHidden(true)
   }
 }
@@ -293,7 +294,7 @@ private struct ChartBody: View {
             LeadLine(s: s, line: line) { clicked = line.id }.id(line.id)
           }
         }
-        .padding(.horizontal, 18).padding(.vertical, 6)
+        .padding(.trailing, 14).padding(.vertical, 6)
       }
       .onGeometryChange(for: CGFloat.self) {
         $0.size.height

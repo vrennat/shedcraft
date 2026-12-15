@@ -33,17 +33,15 @@ struct KeyRange: Equatable {
 
 struct RollGrid: View {
   let s: Session
-  @Binding var manual: KeyRange?
-  let showSpectrum: Bool
 
   var body: some View {
     let page = s.timeline.visible
     let notes = s.currentNotes.filter { $0.start < page.end && $0.end > page.start }
-    let keys = manual ?? KeyRange.fitting(notes, bass: s.rollInput.kind == .bass)
+    let keys = s.rollKeys ?? KeyRange.fitting(notes, bass: s.rollInput.kind == .bass)
     HStack(spacing: 0) {
-      Keyboard(keys: keys, manual: $manual).frame(width: PianoRoll.gutter)
+      Keyboard(keys: keys, manual: Bindable(s).rollKeys).frame(width: PianoRoll.gutter)
       ZStack {
-        if showSpectrum { RollSpectrum(s: s, keys: keys, page: page) }
+        if s.rollSpectrum { RollSpectrum(s: s, keys: keys, page: page) }
         NoteBlocks(
           page: page, keys: keys, notes: notes, grid: s.timing, loop: s.loopBounds,
           markers: s.timelineMarkers)

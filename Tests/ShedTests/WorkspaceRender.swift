@@ -244,7 +244,10 @@ private struct SilentTransport: Transport {
     session, 1240, 860, light: false, to: folder.appendingPathComponent("loading-3-ready.png"))
   session.rollCache.close()
 
-  // The chart at full height, then the screen an empty window shows.
+  // The piano roll and the chart, then the screen an empty window shows.
+  session.rollVisible = true
+  try await render(
+    session, 1240, 860, light: false, to: folder.appendingPathComponent("roll.png"))
   session.chartVisible = true
   session.rollVisible = false
   try await render(
