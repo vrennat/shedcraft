@@ -16,10 +16,6 @@ public struct Demucs: Sendable {
     self.archive = archive
   }
 
-  static func unpack(_ data: Data, in directory: URL) throws -> URL {
-    try ModelID.demucs.unpack(data, in: directory)
-  }
-
   public func split(_ pcm: PCM, source: AudioSourceRef, progress: ProgressHandler) async throws
     -> [StemAsset]
   {
@@ -42,7 +38,7 @@ public struct Demucs: Sendable {
     try Task.checkCancellation()
     let staging = try StagingDirectory()
     defer { withExtendedLifetime(staging) {} }
-    let package = try Self.unpack(archive, in: staging.url)
+    let package = try variant.modelID.unpack(archive, in: staging.url)
     let compiled = try await MLModel.compileModel(at: package)
     defer { try? FileManager.default.removeItem(at: compiled) }
     try Task.checkCancellation()

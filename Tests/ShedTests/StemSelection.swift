@@ -1,0 +1,107 @@
+import Foundation
+import ShedCore
+import Testing
+
+@testable import ShedAnalysis
+@testable import ShedApp
+@testable import ShedAudio
+
+private final class MixerTransport: Transport {
+  var renderFailed = false
+  var accept = true
+  func poll(at time: Double) -> Position? { nil }
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
+    accept && p.stems.allSatisfy { audio[$0.id] != nil }
+  }
+}
+
+@Test func separatorRegistry() async throws {
+  let registry = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent().appending(path: "Models/registry.json")
+  for variant in SeparationModel.allCases {
+    let model = try Model.read(registry, id: variant.modelID)
+    #expect(model.id == variant.rawValue)
+    #expect(HTTPS.allowed(model.url))
+    #expect(throws: DownloadError.self) { try Demucs(model: model, archive: Data()) }
+  }
+  let six = try Model.read(registry, id: .demucs6)
+  #expect(six.sizeBytes == 66_097_287 && six.url.lastPathComponent == "HTDemucs6.mlpackage.zip")
+  if six.url.pathComponents.contains("PLACEHOLDER") {
+    await #expect(throws: DownloadError.self) { try await HTTPS.fetch(six, 0..<1) }
+  }
+  #expect(HTTPS.allowed(URL(string: "https://release-assets.githubusercontent.com/file")))
+  #expect(!HTTPS.allowed(URL(string: "https://release-assets.githubusercontent.com.example.org/file")))
+}
+
+@Test @MainActor func switchStemSets() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "source.wav")
+  try fixture(0.25).write(file)
+  let track = try await Track.open(file)
+  let source = track.project.primarySource
+  let transport = MixerTransport()
+  let s = Session(
+    track, url: file, player: transport, recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  defer { s.close() }
+  s.undo.groupsByEvent = false
+  func step(_ work: () throws -> Void) rethrows {
+    s.undo.beginUndoGrouping()
+    defer { s.undo.endUndoGrouping() }
+    try work()
+  }
+  func generated(_ model: SeparationModel) throws -> [StemAsset] {
+    try model.sources.map {
+      try StemAsset(track.pcm, kind: $0, generator: model.rawValue, source: source)
+    }
+  }
+  #expect(s.p.separationModel == .four)
+  try step { try s.install(generated(.four), replacingWith: .four) }
+  #expect(s.hasStems && !s.p.originalMix && s.audio.count == 4)
+  step {
+    s.change(.bass) { $0.gainDB = -4 }
+    s.edit { $0.changeBand(2, stem: .bass) { $0.gain = 5 } }
+  }
+  let original = s.p
+  let six = try generated(.six)
+  #expect(throws: Error.self) { try s.install(Array(six.dropLast()), replacingWith: .six) }
+  transport.accept = false
+  #expect(throws: Error.self) { try s.install(six, replacingWith: .six) }
+  #expect(s.p == original && s.assets.count == 4)
+  transport.accept = true
+  try step { try s.install(six, replacingWith: .six) }
+  #expect(s.p.stems.map(\.kind) == SeparationModel.six.slots && s.audio.count == 6)
+  #expect(s.p.stems[1].gainDB == -4 && s.p[equalizer: .bass].bands[2].gain == 5)
+  var invalid = s.p
+  invalid.separationModel = .four
+  #expect(throws: Error.self) { try invalid.validate() }
+  let external = try StemAsset(
+    track.pcm, kind: .guitar, generator: "external", source: source, external: source)
+  try step { try s.install([external], replacingWith: nil) }
+  #expect(s.p.stems[4].id == external.track.id && s.p.stems.count == 6)
+  step {
+    s.edit {
+      $0.practice = PracticeConfig()
+      $0.practice?.target = .piano
+    }
+  }
+  s.editEQ(of: .piano)
+  let saved = s.p
+  let root = dir.appending(path: "Six.shed")
+  try track.save(saved, to: root, assets: s.assets)
+  let reopened = try await Track.open(root)
+  #expect(reopened.project == saved && reopened.assets.count == 6)
+  #expect(reopened.project.settings().targetStem == 6)
+  try step { try s.install(generated(.four), replacingWith: .four) }
+  #expect(s.p.stems.map(\.kind) == SeparationModel.four.slots && s.audio.count == 4)
+  #expect(s.p.practice?.target == nil && s.eqStem == nil && s.p.separationModel == .four)
+  s.undo.undo()
+  #expect(s.p.stems == saved.stems && s.p.separationModel == .six && s.hasStems)
+  #expect(s.undo.canRedo)
+  s.edit { $0.practice?.target = .guitar }
+  #expect(s.undo.canRedo)
+  s.undo.redo()
+  #expect(s.p.separationModel == .four)
+  #expect(s.p.practice?.target == nil)
+  #expect(s.hasStems)
+}

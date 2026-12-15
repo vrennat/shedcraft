@@ -19,14 +19,19 @@ extension Session {
   var monitor: Project {
     var result = p
     result.beatGrid = timing
-    if missingStems { result.stems = [] }
+    if missingStems {
+      result.stems = []
+      result.clearMissingTarget()
+    }
     return result
   }
   var missingStems: Bool { p.stems.contains { assets[$0.id] == nil } }
   var hasStems: Bool { !p.stems.isEmpty && !missingStems }
-  var audio: StemAudio {
+  var audio: StemAudio { audio(for: p) }
+
+  func audio(for project: Project) -> StemAudio {
     var current = StemAudio()
-    for stem in p.stems { current[stem.id] = assets[stem.id]?.pcm }
+    for stem in project.stems { current[stem.id] = assets[stem.id]?.pcm }
     return current
   }
 
@@ -42,7 +47,9 @@ extension Session {
     }
   }
 
-  func separate() { runModel(.demucs) }
+  func separate(_ model: SeparationModel? = nil) {
+    runModel((model ?? p.separationModel).modelID)
+  }
   func detectBeats() { runModel(.beats) }
 
   func analyze() {
@@ -85,7 +92,7 @@ extension Session {
         switch id {
         case .pitch:
           session.rollCache.use(manager.model, archive)
-        case .demucs:
+        case .demucs, .demucs6:
           try await session.splitStems(manager.model, archive)
         case .beats:
           let prediction = try await session.predictBeats(manager.model, archive)
@@ -105,7 +112,10 @@ extension Session {
     let result = try await separator.split(
       track.pcm, source: p.primarySource, progress: report("Separating stems"))
     try Task.checkCancellation()
-    install(result)
+    guard let variant = SeparationModel(rawValue: model.id) else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    try install(result, replacingWith: variant)
   }
 
   private func predictBeats(_ model: Model, _ archive: Data) async throws -> BeatPrediction {
@@ -185,7 +195,10 @@ extension Session {
       let pitch = try await session.importModel(.pitch, index: 0)
       if let pitch { session.rollCache.use(pitch.model, pitch.archive) }
       let beats = keepTiming ? nil : try await session.importModel(.beats, index: 1)
-      let demucs = try await session.importModel(.demucs, index: 2)
+      // Resuming an interrupted import must not replace parts the musician supplied.
+      let hasImports = before.stems.contains { $0.external != nil }
+      let demucs = hasImports ? nil
+        : try await session.importModel(before.separationModel.modelID, index: 2)
 
       if let beats {
         try await session.stage(.beats) {
@@ -283,34 +296,55 @@ extension Session {
     }
   }
 
-  private func install(_ additions: [StemAsset]) {
+  // A fresh split owns every slot, including previously imported replacements.
+  // Only a single external file merges into the current set. Undo retains the old assets.
+  func install(_ additions: [StemAsset], replacingWith model: SeparationModel?) throws {
+    try Task.checkCancellation()
     guard !suspended else { return }
-    for asset in additions { assets[asset.track.id] = asset }
-    edit(arriving: true) { project in
-      let wasComplete = project.stems.count == SeparationModel.four.sources.count
-      defer {
-        // A lone imported part would play without the rest of the song.
-        if !wasComplete { project.originalMix = project.stems.count < SeparationModel.four.sources.count }
+    var next = p
+    let complete = next.stems.count == next.separationModel.sources.count
+    if let model {
+      guard additions.map(\.track.kind) == model.sources,
+        additions.allSatisfy({ $0.track.generatorID == model.rawValue && $0.track.external == nil })
+      else { throw CocoaError(.fileReadCorruptFile) }
+      next.separationModel = model
+      next.stems = []
+    } else {
+      guard additions.count == 1, let part = additions.first?.track, part.external != nil else {
+        throw CocoaError(.fileReadCorruptFile)
       }
-      for asset in additions {
-        var next = asset.track
-        if let old = project.stems.first(where: { $0.kind == next.kind }) {
-          next.gainDB = old.gainDB
-          next.isMuted = old.isMuted
-          next.isSoloed = old.isSoloed
-          next.followsGlobalPitch = old.followsGlobalPitch
-          next.octaveUpMonitor = old.octaveUpMonitor
-          next.equalizer = old.equalizer
-          if old.external?.sha256 == next.external?.sha256 {
-            next.alignmentOffsetFrames = old.alignmentOffsetFrames
-          }
+      if !next.separationModel.sources.contains(part.kind) { next.separationModel = .six }
+      next.stems.removeAll { $0.kind == part.kind }
+    }
+    for asset in additions {
+      var part = asset.track
+      if let old = p.stems.first(where: { $0.kind == part.kind }) {
+        part.gainDB = old.gainDB
+        part.isMuted = old.isMuted
+        part.isSoloed = old.isSoloed
+        part.followsGlobalPitch = old.followsGlobalPitch
+        part.octaveUpMonitor = old.octaveUpMonitor
+        part.equalizer = old.equalizer
+        if old.external?.sha256 == part.external?.sha256 {
+          part.alignmentOffsetFrames = old.alignmentOffsetFrames
         }
-        project.stems.removeAll { $0.kind == next.kind }
-        project.stems.append(next)
       }
-      project.stems.sort { $0.kind.slot < $1.kind.slot }
+      next.stems.append(part)
+    }
+    next.stems.sort { $0.kind.slot < $1.kind.slot }
+    next.clearMissingTarget()
+    if !complete || (model == nil && next.separationModel != p.separationModel) {
+      next.originalMix = next.stems.count < next.separationModel.sources.count
+    }
+    try next.validate()
+    for asset in additions { assets[asset.track.id] = asset }
+    edit(arriving: true) { $0 = next }
+    if p != next {
+      for asset in additions { assets[asset.track.id] = nil }
+      throw CocoaError(.featureUnsupported)
     }
   }
+
   func importFile(_ kind: StemKind) {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.audio, .movie]
@@ -318,7 +352,7 @@ extension Session {
     run("Importing \(kind.rawValue)") { session in
       let asset = try await ExternalStem.load(file, kind: kind, source: session.p.primarySource)
       try Task.checkCancellation()
-      session.install([asset])
+      try session.install([asset], replacingWith: nil)
     }
   }
   func align(_ stem: StemTrack) {

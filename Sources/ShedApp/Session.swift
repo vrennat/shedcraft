@@ -167,7 +167,10 @@ extension Player: Transport {
     if oldValue.a != p.a || oldValue.b != p.b || oldValue.loop != p.loop {
       timelineLoop = p.loop ? p.a...p.b : nil
     }
-    if !rollSources.isEmpty && oldValue.stems != p.stems { refreshRollSources() }
+    if oldValue.stems != p.stems {
+      if let eqStem, !p.stems.contains(where: { $0.kind == eqStem }) { self.eqStem = nil }
+      if !rollSources.isEmpty { refreshRollSources() }
+    }
   }
   private(set) var timelineAnchor: Int64
   private(set) var timelineSections: [SongSection]
@@ -435,11 +438,18 @@ extension Player: Transport {
     var next = p
     change(&next)
     guard old != next, (try? next.validate()) != nil else { return }
-    if old.engine != next.engine {
+    let reconfigure = old.engine != next.engine || old.stems.map(\.id) != next.stems.map(\.id)
+    if reconfigure {
       var candidate = next
-      if missingStems { candidate.stems = [] }
-      guard player.send(candidate, audio: audio, tone: tone, frame: -1, playing: -1) else {
-        engineFailure = "\(next.engine.rawValue) unavailable. Keeping \(old.engine.rawValue)."
+      if candidate.stems.contains(where: { assets[$0.id] == nil }) {
+        candidate.stems = []
+        candidate.clearMissingTarget()
+      }
+      let parts = audio(for: candidate)
+      guard player.send(candidate, audio: parts, tone: tone, frame: -1, playing: -1) else {
+        engineFailure = old.engine == next.engine
+          ? "Could not switch stems. Kept the current mix."
+          : "\(next.engine.rawValue) unavailable. Keeping \(old.engine.rawValue)."
         return
       }
       engineFailure = ""
@@ -465,7 +475,7 @@ extension Player: Transport {
     p = next
     let restore = (undo.isUndoing || undo.isRedoing) && old.anchor != p.anchor
     if restore { frame = p.anchor }
-    if old.engine == next.engine || restore { send(frame: restore ? p.anchor : -1) }
+    if !reconfigure || restore { send(frame: restore ? p.anchor : -1) }
     checkpointDue = true
     flushCheckpoint()
     autosave?.cancel()

@@ -40,6 +40,7 @@ private func sixStems(_ dir: URL) async throws -> StemSong {
   let sum = (0..<count).map { i in parts.reduce(0) { $0 + $1[i] } }
   let pcm = PCM(rate: 48000, left: sum, right: sum)
   var p = try await makeProject(dir, pcm)
+  p.separationModel = .six
   var audio = StemAudio()
   var assets = [UUID: StemAsset]()
   for kind in StemKind.allCases {
@@ -208,6 +209,7 @@ private func render(_ song: StemSong, _ p: Project) throws -> [Float] {
     for (id, asset) in song.assets { session.assets[id] = asset }
     step {
       session.edit {
+        $0.separationModel = .six
         $0.stems = song.project.stems
         $0.originalMix = true
       }

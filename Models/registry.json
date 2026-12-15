@@ -10,6 +10,15 @@
     "weightsLicenseSummary": "The conversion is labeled MIT. Upstream weight rights are unclear. Training includes MUSDB18-HQ with research and noncommercial restrictions. Download only for personal research if permitted. No audio is uploaded.",
     "upstreamURL": "https://github.com/adefossez/demucs"
   }, {
+    "id": "htdemucs_v4_6stem",
+    "displayName": "HTDemucs v4 · 6 stems",
+    "url": "https://github.com/vrennat/shedcraft/releases/download/PLACEHOLDER/HTDemucs6.mlpackage.zip",
+    "sha256": "81f74eda978a5f586a81c5945b4b5b7bee96496df8b4f0c071a704f1ebe65b05",
+    "sizeBytes": 66097287,
+    "codeLicense": "MIT",
+    "weightsLicenseSummary": "The Demucs maintainer says the htdemucs_6s weight license is unclear. The code license covers the code only.",
+    "upstreamURL": "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th"
+  }, {
     "id": "beat_this_final0",
     "displayName": "Beat This! · beats and downbeats",
     "url": "https://huggingface.co/jessengatai/supracut-beat-this/resolve/33fe1a5a3edb44f6063d71e549d8ea774a41eaa1/BeatThis.mlmodelc.zip",

@@ -428,7 +428,7 @@ extension StemTests {
     let mil = try Data(contentsOf: beatBundle.appendingPathComponent("model.mil"))
     #expect(mil == Data("BeatThis.mlmodelc/model.mil".utf8))
     #expect(!FileManager.default.fileExists(atPath: beatBundle.appendingPathComponent("unexpected.txt").path))
-    let package = try Demucs.unpack(archive, in: stage)
+    let package = try ModelID.demucs.unpack(archive, in: stage)
     let bytes = try Data(
       contentsOf: package.appendingPathComponent("Data/com.apple.CoreML/weights/weight.bin"))
     #expect(bytes == Data(members[2].utf8))
@@ -471,12 +471,14 @@ private func localDemucs(_ model: Model) throws -> Demucs {
 }
 
 // Read the original via its project bookmark. Opening the package as a Track could
-// rebuild caches, and finishing the normal split would stage four WAVs.
+// rebuild caches, and finishing the normal split would stage WAVs.
 extension StemTests {
   @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_STEM_PROJECT"] != nil))
   func measureRawStems() async throws {
     let path = try #require(ProcessInfo.processInfo.environment["SHED_STEM_PROJECT"])
-    let source = try PackageStore.read(URL(fileURLWithPath: path)).primarySource
+    struct Recording: Decodable { let primarySource: AudioSourceRef }
+    let json = URL(fileURLWithPath: path).appending(path: "project.json")
+    let source = try JSONDecoder().decode(Recording.self, from: Data(contentsOf: json)).primarySource
     var stale = false
     let url = try URL(
       resolvingBookmarkData: source.bookmark,
@@ -487,28 +489,43 @@ extension StemTests {
     }
     let song = try await PCM.decode(url)
     try #require(song.rate == source.sampleRate && song.left.count == source.frameCount)
-    let model = try Model.read(registry, id: .demucs)
+    let archive = ProcessInfo.processInfo.environment["SHED_SIX_ARCHIVE"]
+    let variant: SeparationModel = archive == nil ? .four : .six
+    let model = try Model.read(registry, id: variant.modelID)
     let start = ProcessInfo.processInfo.systemUptime
-    let demucs = try localDemucs(model)
-    var windows = 0
-    let stems = try await demucs.rawStems(song, source: source, progress: { _ in }) { _ in
+    let demucs = try archive.map {
+      try Demucs(model: model, archive: Data(contentsOf: URL(fileURLWithPath: $0)))
+    } ?? localDemucs(model)
+    var windows = 0, inference = 0.0
+    let stems = try await demucs.rawStems(song, source: source, progress: { _ in }) { seconds in
       windows += 1
+      inference += seconds
     }
     let elapsed = ProcessInfo.processInfo.systemUptime - start
     var usage = rusage()
     try #require(getrusage(RUSAGE_SELF, &usage) == 0)
     print("Split", Double(song.left.count) / song.rate, song.rate, windows, elapsed, usage.ru_maxrss)
-    try #require(stems.count == 4)
-    #expect(SeparationModel.four.sources == [.drums, .bass, .other, .vocals])
-    #expect(SeparationModel.four.sources.map(\.slot) == [0, 1, 3, 2])
+    print("Prediction seconds", inference)
+    try #require(stems.count == variant.sources.count)
+    let balanced = SegmentPipeline.balanced(stems, against: song, order: variant.sources)
+    let slots = zip(variant.sources, balanced).sorted { $0.0.slot < $1.0.slot }
+    for key in [\PCM.left, \PCM.right] {
+      var sum = [Float](repeating: 0, count: song.left.count)
+      for (_, part) in slots { vDSP.add(sum, part[keyPath: key], result: &sum) }
+      let original = song[keyPath: key]
+      let error = vDSP.subtract(sum, original)
+      let relative = vDSP.rootMeanSquare(error) / vDSP.rootMeanSquare(original)
+      print("Unity relative RMS", relative, "peak", vDSP.maximumMagnitude(error))
+      #expect(relative < 0.00001)
+    }
     let attacks = onsets(song)
-    for (kind, stem) in zip(SeparationModel.four.sources, stems) {
+    for (kind, stem) in zip(variant.sources, stems) {
       let bands = try energyShares(stem)
       let rises = onsets(stem)
       let similarity = vDSP.dot(rises, attacks)
         / sqrt(vDSP.sumOfSquares(rises) * vDSP.sumOfSquares(attacks))
       try #require(similarity.isFinite)
-      print("Output", kind.rawValue, bands.low, bands.center, bands.side, similarity)
+      print("Output", kind.rawValue, bands.low, bands.mid, bands.high, bands.center, bands.side, similarity)
     }
   }
 }
@@ -525,9 +542,9 @@ private func onsets(_ pcm: PCM) -> [Float] {
   }
 }
 
-// Fractions of stereo power below 250 Hz, in the centered 200–4000 Hz band,
+// Fractions of stereo power below 250 Hz, 250–4000 Hz, above 4000 Hz, in the centered 200–4000 Hz band,
 // and in the stereo difference. The bands deliberately overlap.
-private func energyShares(_ pcm: PCM) throws -> (low: Double, center: Double, side: Double) {
+private func energyShares(_ pcm: PCM) throws -> (low: Double, mid: Double, high: Double, center: Double, side: Double) {
   let n = 2048
   let fft = try #require(vDSP_DFT_zop_CreateSetup(nil, vDSP_Length(n), .FORWARD))
   defer { vDSP_DFT_DestroySetup(fft) }
@@ -535,7 +552,7 @@ private func energyShares(_ pcm: PCM) throws -> (low: Double, center: Double, si
     ofType: Float.self, usingSequence: .hanningDenormalized, count: n, isHalfWindow: false)
   let zero = [Float](repeating: 0, count: n)
   var x = zero, real = zero, imag = zero
-  var total = 0.0, low = 0.0, center = 0.0, side = 0.0
+  var total = 0.0, low = 0.0, mid = 0.0, high = 0.0, center = 0.0, side = 0.0
   for start in stride(from: 0, through: pcm.left.count - n, by: n / 2) {
     for sign: Float in [1, -1] {
       for i in 0..<n {
@@ -547,13 +564,15 @@ private func energyShares(_ pcm: PCM) throws -> (low: Double, center: Double, si
         let power = Double(real[k] * real[k] + imag[k] * imag[k])
         total += power
         if hz < 250 { low += power }
+        else if hz <= 4000 { mid += power }
+        else { high += power }
         if sign == 1 && (200...4000).contains(hz) { center += power }
         if sign == -1 { side += power }
       }
     }
   }
   try #require(total > 0)
-  return (low / total, center / total, side / total)
+  return (low / total, mid / total, high / total, center / total, side / total)
 }
 
 // Four aligned, labeled WAVs are a stronger order check than band energy alone.
