@@ -375,10 +375,14 @@ final class PracticeWindow: NSWindow {
     if panel.runModal() == .OK, let url = panel.url { load(url) }
   }
   /// Waits for any song being opened or closed, so its prompts come first.
-  func offerRecovery() {
+  func offerRecovery(in folder: URL = RecoverySnapshot.folder) {
+    // Finder may send its open event before the first queued task runs.
+    // Leave the document available when there is nothing to recover.
+    let pending = Result { try RecoverySnapshot.pending(in: folder) }
+    if case .success(let items) = pending, items.isEmpty { return }
     changes.run { [self] in
       do {
-        for var item in try RecoverySnapshot.pending() {
+        for var item in try pending.get() {
           guard let state = item.state else { continue }
           let prompt = NSAlert()
           prompt.messageText = "Recover edits to “\(state.primarySource.name)”?"

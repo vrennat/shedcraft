@@ -354,6 +354,17 @@ private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
   return (session, shelf)
 }
 
+@Test @MainActor func emptyRecoveryDoesNotBlockOpeningALaunchFile() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let document = PracticeDocument(shelf: Shelf(Library(folder: dir)), youtube: YouTubeImport())
+  document.window.isReleasedWhenClosed = false
+  document.offerRecovery(in: dir)
+  // Finder can deliver the URL in the same run-loop turn, before any task runs.
+  #expect(!document.loading)
+  _ = await document.quit().value
+}
+
 @Test @MainActor func songChangesRunOneAtATime() async {
   let changes = SongChanges()
   var log = [String]()
