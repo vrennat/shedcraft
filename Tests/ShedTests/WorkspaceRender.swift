@@ -173,6 +173,10 @@ struct SilentTransport: Transport {
   try await render(six, 1440, 900, light: false, to: folder.appending(path: "six-wide.png"))
   try await renderPanels(six, to: folder.appending(path: "six-panels.png"))
   six.rollCache.close()
+  let detailed = try rehearsal(URL(fileURLWithPath: #filePath), model: .detailed)
+  try await renderPanels(detailed, to: folder.appending(path: "detailed-panels.png"))
+  try await renderPanels(detailed, to: folder.appending(path: "detailed-light.png"), light: true)
+  detailed.rollCache.close()
   let session = try rehearsal(URL(fileURLWithPath: #filePath))
   let cases: [(Int, Int, Bool, Bool)] = [
     (1240, 1330, false, true), (1000, 860, true, true),
@@ -436,14 +440,14 @@ struct SilentTransport: Transport {
   return shelf
 }
 
-@MainActor private func renderPanels(_ session: Session, to url: URL) async throws {
+@MainActor private func renderPanels(_ session: Session, to url: URL, light: Bool = false) async throws {
   let view = NSHostingView(
     rootView: HStack(alignment: .top, spacing: 20) {
       SourcePanel(s: session) {}
       ForEach(session.mix.stems.prefix(2)) { StemPanel(s: session, stem: $0) {} }
     }.padding(20).background(Color(nsColor: .windowBackgroundColor)))
   view.frame = NSRect(x: 0, y: 0, width: 840, height: 310)
-  view.appearance = NSAppearance(named: .darkAqua)
+  view.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
   let window = NSWindow(
     contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
   window.appearance = view.appearance

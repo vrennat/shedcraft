@@ -80,6 +80,12 @@ Code license MIT. The Demucs maintainer says the htdemucs_6s weight license is u
 
 [Archive](https://github.com/vrennat/shedcraft/releases/download/models-htdemucs-6s-v1/HTDemucs6.mlpackage.zip) · SHA-256 `81f74eda978a5f586a81c5945b4b5b7bee96496df8b4f0c071a704f1ebe65b05`
 
+### [BS RoFormer SW Fixed · 6 stems](https://huggingface.co/jarredou/BS-ROFO-SW-Fixed)
+
+Code license MIT (Jon Kubis’s conversion and driver code only). No license has been verified for jarredou’s model weights. Download only if permitted. Shedcraft extracts only the Core ML package and runs no code from the archive.
+
+[Archive](https://github.com/jonkubis/BS-ROFO-SW-Fixed-CoreML/releases/download/v0.1.0/BS-ROFO-SW-Fixed-CoreML-v0.1.0.zip) · SHA-256 `eb420c4fc20175fbfe9a7f32b8fef3ab1dd3a814915ae5db4b4ca29238519794`
+
 ### [Beat This! · beats and downbeats](https://github.com/CPJKU/beat_this)
 
 Code license MIT. Beat This! final0 weights and the third-party Core ML conversion by jessengatai are MIT licensed. Some training recordings are copyrighted or have limited Creative Commons licenses. Assess whether this affects your use. No audio is uploaded.

@@ -22,7 +22,11 @@ private final class MixerTransport: Transport {
     let model = try Model.read(registry, id: variant.modelID)
     #expect(model.id == variant.rawValue)
     #expect(HTTPS.allowed(model.url))
-    #expect(throws: DownloadError.self) { try Demucs(model: model, archive: Data()) }
+    if variant == .detailed {
+      #expect(throws: DownloadError.self) { try RoFormer(model: model, archive: Data()) }
+    } else {
+      #expect(throws: DownloadError.self) { try Demucs(model: model, archive: Data()) }
+    }
   }
   let six = try Model.read(registry, id: .demucs6)
   #expect(six.sizeBytes == 66_097_287 && six.url.lastPathComponent == "HTDemucs6.mlpackage.zip")
@@ -140,6 +144,21 @@ private final class MixerTransport: Transport {
   let reopened = try await Track.open(root)
   #expect(reopened.project == saved && reopened.assets.count == 6)
   #expect(reopened.project.settings().targetStem == 6)
+  let detailed = try generated(.detailed)
+  #expect(SeparationModel.detailed.sources == [.bass, .drums, .other, .vocals, .guitar, .piano])
+  #expect(throws: Error.self) { try s.install(six, replacingWith: .detailed) }
+  try step { try s.install(detailed, replacingWith: .detailed) }
+  #expect(s.p.separationModel == .detailed)
+  #expect(s.p.stems.map(\.kind) == StemKind.allCases)
+  #expect(s.p.stems[0].id == detailed[1].track.id && s.p.stems[1].id == detailed[0].track.id)
+  #expect(s.p.stems[4].isSoloed && s.p.stems[5].isMuted)
+  #expect(s.p.noteParts == saved.noteParts && s.p.practice?.target == .piano)
+  let detailedFile = dir.appending(path: "Detailed.shed")
+  try track.save(s.p, to: detailedFile, assets: s.assets)
+  let detailCopy = try await Track.open(detailedFile)
+  #expect(detailCopy.project == s.p && detailCopy.assets.count == 6)
+  s.undo.undo()
+  #expect(s.p == saved)
   try step { try s.install(generated(.four), replacingWith: .four) }
   #expect(s.p.stems.map(\.kind) == SeparationModel.four.slots && s.audio.count == 4)
   #expect(s.p.practice?.target == nil && s.eqStem == nil && s.p.separationModel == .four)

@@ -5,12 +5,19 @@ import ShedCore
 public enum ModelID: String, CaseIterable, Sendable {
   case demucs = "htdemucs_v4_4stem"
   case demucs6 = "htdemucs_v4_6stem"
+  case roformer = "bs_roformer_sw_6stem"
   case pitch = "basic_pitch_0_4_0"
   case beats = "beat_this_final0"
 }
 
 extension SeparationModel {
-  public var modelID: ModelID { self == .six ? .demucs6 : .demucs }
+  public var modelID: ModelID {
+    switch self {
+    case .four: .demucs
+    case .six: .demucs6
+    case .detailed: .roformer
+    }
+  }
 }
 
 public struct Model: Decodable, Sendable {
@@ -26,24 +33,32 @@ public struct Model: Decodable, Sendable {
       Set(list.models.map(\.id)) == Set(ModelID.allCases.map(\.rawValue)),
       list.models.allSatisfy({ model in
         model.url.scheme == "https"
-          && model.hasExpectedOrigin
+          && model.matchesSource
           && model.url.user == nil && model.url.password == nil && model.url.port == nil
           && model.sha256.utf8.count == 64 && model.sha256.allSatisfy(\.isHexDigit)
-          && (1...200_000_000).contains(model.sizeBytes)
       }), let model = list.models.first(where: { $0.id == id.rawValue })
     else { throw CocoaError(.fileReadCorruptFile) }
     return model
   }
 
-  private var hasExpectedOrigin: Bool {
-    switch ModelID(rawValue: id) {
+  private var matchesSource: Bool {
+    guard let model = ModelID(rawValue: id),
+      model == .roformer || (1...200_000_000).contains(sizeBytes)
+    else { return false }
+    return switch model {
+    case .roformer:
+      sizeBytes == 327_642_134
+        && sha256 == "eb420c4fc20175fbfe9a7f32b8fef3ab1dd3a814915ae5db4b4ca29238519794"
+        && url.absoluteString
+          == "https://github.com/jonkubis/BS-ROFO-SW-Fixed-CoreML/releases/download/v0.1.0/BS-ROFO-SW-Fixed-CoreML-v0.1.0.zip"
     case .demucs6:
-      url.host == "github.com" && url.path(percentEncoded: true).wholeMatch(
-        of: #//vrennat/shedcraft/releases/download/[A-Za-z0-9_-][A-Za-z0-9._-]*/HTDemucs6\.mlpackage\.zip/#
-      ) != nil
+      url.host == "github.com"
+        && url.path(percentEncoded: true).wholeMatch(
+          of:
+            #//vrennat/shedcraft/releases/download/[A-Za-z0-9_-][A-Za-z0-9._-]*/HTDemucs6\.mlpackage\.zip/#
+        ) != nil
     case .pitch: url.host == "files.pythonhosted.org"
     case .beats, .demucs: url.host == "huggingface.co"
-    case nil: false
     }
   }
 
@@ -230,9 +245,10 @@ extension ModelID {
   // The only input is the verified archive snapshot. Stream individual
   // members to fixed names, never extract archive-supplied paths or links.
   func unpack(_ data: Data, in directory: URL) throws -> URL {
+    try Task.checkCancellation()
     let zip = directory.appendingPathComponent("source.zip")
     try data.write(to: zip, options: .withoutOverwriting)
-    func unzip(_ arguments: [String], limit: Int) throws -> Data {
+    func unzip(_ arguments: [String], limit: Int, consume: (Data) throws -> Void) throws {
       let process = Process()
       let pipe = Pipe()
       process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
@@ -242,22 +258,32 @@ extension ModelID {
       process.standardError = FileHandle.nullDevice
       try process.run()
       defer { if process.isRunning { process.terminate() } }
-      var result = Data()
+      var count = 0
       while let block = try pipe.fileHandleForReading.read(upToCount: 1 << 20), !block.isEmpty {
         try Task.checkCancellation()
-        guard result.count + block.count <= limit else { throw CocoaError(.fileReadTooLarge) }
-        result.append(block)
+        count += block.count
+        guard count <= limit else { throw CocoaError(.fileReadTooLarge) }
+        try consume(block)
       }
       process.waitUntilExit()
       guard process.terminationStatus == 0 else { throw CocoaError(.fileReadCorruptFile) }
-      return result
     }
-    let names = String(decoding: try unzip(["-Z1", zip.path], limit: 65536), as: UTF8.self)
+    var listing = Data()
+    try unzip(["-Z1", zip.path], limit: 65536) { listing.append($0) }
+    let names = String(decoding: listing, as: UTF8.self)
       .split(separator: "\n").map(String.init)
     let prefix: String
     let package: URL
     let members: [String]
+    let coreMLMembers = [
+      "Manifest.json", "Data/com.apple.CoreML/model.mlmodel",
+      "Data/com.apple.CoreML/weights/weight.bin",
+    ]
     switch self {
+    case .roformer:
+      prefix = "bs_roformer_6stem.mlpackage/"
+      package = directory.appendingPathComponent("bs_roformer_6stem.mlpackage")
+      members = coreMLMembers
     case .demucs, .demucs6:
       let manifests = names.filter {
         $0.hasSuffix(".mlpackage/Manifest.json") && !$0.hasPrefix("__MACOSX/")
@@ -267,17 +293,11 @@ extension ModelID {
       else { throw CocoaError(.fileReadCorruptFile) }
       prefix = String(manifest.dropLast("Manifest.json".count))
       package = directory.appendingPathComponent("HTDemucs.mlpackage")
-      members = [
-        "Manifest.json", "Data/com.apple.CoreML/model.mlmodel",
-        "Data/com.apple.CoreML/weights/weight.bin",
-      ]
+      members = coreMLMembers
     case .pitch:
       prefix = "basic_pitch/saved_models/icassp_2022/nmp.mlpackage/"
       package = directory.appendingPathComponent("BasicPitch.mlpackage")
-      members = [
-        "Manifest.json", "Data/com.apple.CoreML/model.mlmodel",
-        "Data/com.apple.CoreML/weights/weight.bin",
-      ]
+      members = coreMLMembers
     case .beats:
       prefix = "BeatThis.mlmodelc/"
       package = directory.appendingPathComponent("BeatThis.mlmodelc")
@@ -293,8 +313,15 @@ extension ModelID {
       let dest = package.appendingPathComponent(member)
       try FileManager.default.createDirectory(
         at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-      let bytes = try unzip(["-p", zip.path, prefix + member], limit: 256 << 20)
-      try bytes.write(to: dest, options: .withoutOverwriting)
+      // Stream large weights directly to a new file in the private staging directory.
+      let limit =
+        self == .roformer && member == "Data/com.apple.CoreML/weights/weight.bin"
+        ? 349_522_704 : 256 << 20
+      let fd = open(dest.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+      guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+      let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      try unzip(["-p", zip.path, prefix + member], limit: limit) { try file.write(contentsOf: $0) }
+      try file.close()
     }
     return package
   }

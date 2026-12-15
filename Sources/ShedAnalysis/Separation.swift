@@ -143,6 +143,23 @@ public enum ExternalStem {
   }
 }
 
+public protocol StemSeparator: Sendable {
+  func split(_ pcm: PCM, source: AudioSourceRef, progress: ProgressHandler) async throws -> [StemAsset]
+}
+
+extension Demucs: StemSeparator {}
+extension RoFormer: StemSeparator {}
+
+extension Model {
+  public func separator(archive: Data) throws -> any StemSeparator {
+    switch SeparationModel(rawValue: id) {
+    case .four, .six: try Demucs(model: self, archive: archive)
+    case .detailed: try RoFormer(model: self, archive: archive)
+    case nil: throw CocoaError(.fileReadCorruptFile)
+    }
+  }
+}
+
 enum SegmentPipeline {
   static let length = 343980
 
@@ -165,7 +182,8 @@ enum SegmentPipeline {
 
   static func rawStems(
     _ pcm: PCM, source: AudioSourceRef, model: SeparationModel,
-    progress: ProgressHandler, predict: ([Float]) throws -> [[Float]]
+    progress: ProgressHandler, length: Int = SegmentPipeline.length, fade: [Float]? = nil,
+    predict: ([Float]) throws -> [[Float]]
   ) throws -> [PCM] {
     try Task.checkCancellation()
     guard pcm.rate == source.sampleRate, pcm.left.count == source.frameCount else {
@@ -174,7 +192,8 @@ enum SegmentPipeline {
     let order = model.sources
     let input = try pcm.converted(to: 44100)
     let n = input.left.count
-    let overlap = length / 4
+    let overlap = fade?.count ?? length / 4
+    guard length > 0, overlap < length else { throw CocoaError(.fileReadCorruptFile) }
     var planes = Array(repeating: Array(repeating: Float.zero, count: n), count: order.count * 2)
     var start = 0
     while true {
@@ -191,7 +210,7 @@ enum SegmentPipeline {
         try Task.checkCancellation()
         let blend = start == 0 ? 0 : min(size, overlap)
         for j in 0..<blend {
-          let x = Float(j) / Float(overlap)
+          let x = fade?[j] ?? Float(j) / Float(overlap)
           planes[c][start + j] = planes[c][start + j] * (1 - x) + result[c][j] * x
         }
         planes[c].replaceSubrange(start + blend..<start + size, with: result[c][blend..<size])

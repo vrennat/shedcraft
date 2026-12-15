@@ -81,7 +81,7 @@ struct ConsoleView: View {
 
   private var twoRows: Bool {
     if s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
-      return s.p.separationModel == .six
+      return s.p.separationModel.sources.count > 4
     }
     return s.hasStems && s.p.stems.count > 4
   }

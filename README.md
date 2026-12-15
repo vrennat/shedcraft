@@ -219,6 +219,10 @@ includes the difference left over after separation.
 - Open **Mix** (or **Original**) at the bottom of the window to switch
   between **Stems** and **Original**, or change channels. Click the amber
   channel indicator to restore stereo.
+- If Piano is faint or choppy, try **6 · Detailed** and **Separate Again…**.
+  This downloads a 328 MB model on first use. It can still pick up synths.
+  Use **File → Save a Copy…** first if you need to keep a project for
+  Shedcraft 0.1.0, which cannot open projects saved with Detailed.
 - For a four-part mix, choose **4 stems** and **Separate Again…**. This
   downloads a separate model (79 MB) on first use and groups guitar and
   piano into Other. Choose **6 stems** to split them out again.

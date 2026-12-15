@@ -6,7 +6,7 @@ struct StemPlaceholders: View {
   let s: Session
   var body: some View {
     let model = s.p.separationModel
-    let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: model == .six ? 3 : 4)
+    let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: model.sources.count > 4 ? 3 : 4)
     LazyVGrid(columns: columns, spacing: 4) {
       ForEach(model.slots, id: \.self) { StemPlaceholder(s: s, kind: $0) }
     }

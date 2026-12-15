@@ -17,7 +17,58 @@ both mixes. If separation fails, the previous mix stays in place. **Replace
 a stem with a file** changes only the chosen part. A generated four-stem mix
 offers four replacement slots because Other already includes guitar and piano.
 
-## Artifact and provenance
+## Detailed separation
+
+If Piano is faint, choose **6 · Detailed** in **Mix** and click **Separate
+Again…**. This runs [BS-RoFormer SW](https://github.com/jonkubis/BS-ROFO-SW-Fixed-CoreML/releases/tag/v0.1.0)
+on all six parts. New imports still use HTDemucs. The first explicit split
+downloads 327,642,134 bytes. The model stays on this Mac. Projects saved
+with the new separator ID require a build that recognizes it. Keep a
+separate copy before switching if you also use 0.1.0.
+
+The app verifies the archive against the registry, extracts just the three
+Core ML files and runs inference with CPU and GPU. The network predicts
+bass, drums, other, vocals, guitar and piano in that order. Each 130,560-frame
+stereo segment uses a centered 2,048-point Hann transform at 44.1 kHz with a
+512-frame hop. Adjacent segments crossfade over half their length. The
+[port's MIT license](https://github.com/jonkubis/BS-ROFO-SW-Fixed-CoreML#credits--licensing)
+covers conversion and driver code. We have not verified a license for the
+[underlying weights](https://huggingface.co/jarredou/BS-ROFO-SW-Fixed).
+The app bundles neither weights nor the upstream driver.
+
+### Piano check
+
+A local development test used 12 sets of Apple Loops, six with acoustic
+piano and six with electric piano. Each backing combined a guitar, bass,
+beat and synth pad. The first three and piano were matched by stereo RMS,
+with the pad at 60% of that level. We repeated each 130,560-frame excerpt
+three times and scored the middle copy, then repeated the test with piano
+at 40% level and with piano removed. The resulting 36 segments ran as a
+single 319.74-second recording through each native separator.
+
+| Piano condition | 6 stems | 6 · Detailed |
+| --- | ---: | ---: |
+| Matched level, higher is better | 4.42 ± 3.57 dB | 14.84 ± 4.32 dB |
+| Quiet, higher is better | 1.85 ± 1.93 dB | 9.64 ± 4.53 dB |
+| Absent, lower is better | −61.70 ± 3.87 dB | −87.28 ± 21.92 dB |
+
+Values are means ± sample standard deviations across 12 clips per row.
+The first two rows measure the ratio of reference piano energy to squared
+error, without gain or timing correction. The last measures energy in the
+Piano stem relative to the input. Detailed improved 11 of 12 clips in each
+row. One synth pad leaked strongly into Piano (−18.14 dB relative to the
+mix with piano absent). These constructed mixtures cannot establish
+isolation quality on a particular commercial recording.
+
+One optimized run per model took 32.2 s for HTDemucs and 68.6 s for
+Detailed on that fixture, including model loading and stem creation.
+Timing variance is unknown. To verify a fresh download and a short split
+in temporary storage, run
+`SHED_VERIFY_DETAILED_DOWNLOAD=1 swift test --filter publishedDetailedModel`.
+For offline inference, set `SHED_ROFORMER_ARCHIVE` to the verified ZIP and
+run `swift test --filter RoFormerTests`.
+
+## HTDemucs artifact and provenance
 
 The project stores the successful separator ID in `separationModel` (schema 2).
 Demucs code is MIT licensed. Its

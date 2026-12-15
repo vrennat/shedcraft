@@ -96,7 +96,9 @@ public actor AnalysisActor {
 
   /// The instruments above a slash bass. Imported parts may be offset or incomplete.
   static func upperHarmony(_ stems: [StemAsset], source: AudioSourceRef) -> PCM? {
-    let six = stems.contains { $0.track.generatorID == SeparationModel.six.rawValue }
+    let six = stems.contains {
+      SeparationModel(rawValue: $0.track.generatorID)?.sources.contains(.piano) == true
+    }
     let kinds: [StemKind] = six ? [.other, .guitar, .piano] : [.other]
     let parts = kinds.compactMap { stem($0, in: stems, source: source) }
     guard parts.count == kinds.count else { return nil }

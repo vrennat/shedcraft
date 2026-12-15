@@ -17,8 +17,14 @@ struct StemChoices: View {
     Picker("Separation", selection: $selection) {
       Text("4 stems").tag(SeparationModel.four)
       Text("6 stems").tag(SeparationModel.six)
+      Text("6 · Detailed").tag(SeparationModel.detailed)
     }
     .labelsHidden().pickerStyle(.segmented)
+    if selection == .detailed {
+      Text("Isolate quiet piano · 328 MB model")
+        .font(.caption).foregroundStyle(.secondary)
+        .help("BS-RoFormer separates all six parts. The model downloads on first use.")
+    }
     Button {
       close()
       s.separate(selection)

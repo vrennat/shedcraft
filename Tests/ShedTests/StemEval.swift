@@ -6,16 +6,23 @@ import Testing
 
 /// How far stem playback at default settings is from the recording.
 /// SHED_STEM_EVAL=<folder of recordings> swift test --filter stemReconstruction
-/// Needs the separation model installed. Isolation quality needs true multitracks and is not scored.
+/// SHED_STEMS=4, 6 (default), or detailed. Needs the separation model installed.
+/// Isolation quality needs true multitracks and is not scored.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_STEM_EVAL"] != nil))
 func stemReconstruction() async throws {
   let folder = URL(
     fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_STEM_EVAL"]))
   let registry = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .appending(path: "../../Models/registry.json").standardized
-  let variant: SeparationModel = ProcessInfo.processInfo.environment["SHED_STEMS"] == "4" ? .four : .six
+  let variant: SeparationModel
+  switch ProcessInfo.processInfo.environment["SHED_STEMS"] ?? "6" {
+  case "4": variant = .four
+  case "6": variant = .six
+  case "detailed": variant = .detailed
+  default: throw CocoaError(.featureUnsupported)
+  }
   let manager = try ModelDownloadManager(registry: registry, id: variant.modelID)
-  let model = try Demucs(model: manager.model, archive: try #require(try manager.installed()))
+  let model = try manager.model.separator(archive: #require(try manager.installed()))
   let files = try FileManager.default.contentsOfDirectory(
     at: folder, includingPropertiesForKeys: nil
   ).filter { ["wav", "m4a", "mp3", "flac", "aif"].contains($0.pathExtension.lowercased()) }

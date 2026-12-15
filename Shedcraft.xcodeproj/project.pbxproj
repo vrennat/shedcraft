@@ -69,6 +69,7 @@
 		A34C424E5534D671ED493C00 /* PackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF970F5CCCAF24391AE34772 /* PackageStore.swift */; };
 		A88662162E8B174BCB3414D0 /* Cache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B1CC717EC3A23F074C28D85 /* Cache.swift */; };
 		AB96667441BF98E8F4962EC2 /* NoteMIDI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DAE04AB2B0A584F7ED5DA2 /* NoteMIDI.swift */; };
+		ACAFCC251A6E54E670243E07 /* RoFormer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD1078A85753696BA20D6ED /* RoFormer.swift */; };
 		ACC0F009AF8F76DD6D43087B /* UpdateCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4536C7CBCB60D819E961515 /* UpdateCheck.swift */; };
 		AF6D503FEECA8C66B8240799 /* Graph.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A306FC3128DE829B48AA1AFC /* Graph.cpp */; };
 		B0EF4B7DC06A35DD6403E7DF /* ChartPrint.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6388FA92D04A31B74E6768 /* ChartPrint.swift */; };
@@ -247,6 +248,7 @@
 		A02597C647A956CB8C13FD56 /* libShedDSP.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedDSP.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		A306FC3128DE829B48AA1AFC /* Graph.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Graph.cpp; sourceTree = "<group>"; };
 		AA095A2ABA42CCC12D6BFC55 /* RollGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RollGrid.swift; sourceTree = "<group>"; };
+		ABD1078A85753696BA20D6ED /* RoFormer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoFormer.swift; sourceTree = "<group>"; };
 		B1D2AE2AEF31D59CC6B95EA8 /* ScrubValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrubValue.swift; sourceTree = "<group>"; };
 		B4536C7CBCB60D819E961515 /* UpdateCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCheck.swift; sourceTree = "<group>"; };
 		B5F82EB50A4DDF66742283AE /* Progression.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Progression.swift; sourceTree = "<group>"; };
@@ -334,6 +336,7 @@
 				C412F0932B7AD53457385097 /* KeyChanges.swift */,
 				503E40FA23261A06F722F4EF /* Models.swift */,
 				F8DAE04AB2B0A584F7ED5DA2 /* NoteMIDI.swift */,
+				ABD1078A85753696BA20D6ED /* RoFormer.swift */,
 				9871DA380362DFFAC5F70B66 /* SectionNames.swift */,
 				97F58191BD1EE145DE255FC8 /* Sections.swift */,
 				B63819DCEBE8F9F108989278 /* SectionVoice.swift */,
@@ -697,6 +700,7 @@
 				CB51B471381A4073EDC69F3F /* KeyChanges.swift in Sources */,
 				55FE69B107E675564F2E2990 /* Models.swift in Sources */,
 				AB96667441BF98E8F4962EC2 /* NoteMIDI.swift in Sources */,
+				ACAFCC251A6E54E670243E07 /* RoFormer.swift in Sources */,
 				E57B9EC70109980179A1EF5D /* SectionNames.swift in Sources */,
 				F53098BC770710C67FCF2463 /* SectionVoice.swift in Sources */,
 				1207D0A26537CB7B1E231C69 /* Sections.swift in Sources */,

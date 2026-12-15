@@ -65,19 +65,28 @@ private func checkReconstruction(_ song: PCM, _ assets: [StemAsset]) {
 extension StemTests {
   @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_VERIFY_SIX_DOWNLOAD"] == "1"))
   func publishedSixStemModel() async throws {
+    try await verifyPublished(.six)
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_VERIFY_DETAILED_DOWNLOAD"] == "1"))
+  func publishedDetailedModel() async throws {
+    try await verifyPublished(.detailed)
+  }
+
+  private func verifyPublished(_ variant: SeparationModel) async throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let model = try Model.read(registry, id: .demucs6)
+    let model = try Model.read(registry, id: variant.modelID)
     let manager = ModelDownloadManager(model, support: dir, block: 4 << 20, fetch: HTTPS.fetch)
     try #require(try manager.installed() == nil)
     let data = try await manager.download { _ in }
     try #require(try manager.installed() == data)
     print("Verified", data.count, "bytes, SHA-256", model.sha256)
-    let separator = try Demucs(model: model, archive: data)
+    let separator = try model.separator(archive: data)
     let song = fixture(0.5)
     let source = try await makeProject(dir, song).primarySource
     let assets = try await separator.split(song, source: source) { _ in }
-    try #require(assets.map(\.track.kind) == SeparationModel.six.sources)
+    try #require(assets.map(\.track.kind) == variant.sources)
     #expect(assets.allSatisfy { $0.pcm.left.count == song.left.count })
     checkReconstruction(song, assets)
   }

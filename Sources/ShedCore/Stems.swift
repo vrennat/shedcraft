@@ -8,12 +8,14 @@ public enum StemKind: String, Codable, CaseIterable, Sendable {
 public enum SeparationModel: String, Codable, CaseIterable, Sendable {
   case four = "htdemucs_v4_4stem"
   case six = "htdemucs_v4_6stem"
+  case detailed = "bs_roformer_sw_6stem"
 
   /// Output order in the checkpoint, independent of mixer slots and shortcuts.
   public var sources: [StemKind] {
     switch self {
     case .four: [.drums, .bass, .other, .vocals]
     case .six: [.drums, .bass, .other, .vocals, .guitar, .piano]
+    case .detailed: [.bass, .drums, .other, .vocals, .guitar, .piano]
     }
   }
 

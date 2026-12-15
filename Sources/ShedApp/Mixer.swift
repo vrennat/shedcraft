@@ -82,7 +82,7 @@ extension Session {
         switch id {
         case .pitch:
           session.rollCache.use(manager.model, archive)
-        case .demucs, .demucs6:
+        case .demucs, .demucs6, .roformer:
           try await session.splitStems(manager.model, archive)
         case .beats:
           let prediction = try await session.predictBeats(manager.model, archive)
@@ -93,17 +93,17 @@ extension Session {
   }
 
   private func splitStems(_ model: Model, _ archive: Data) async throws {
-    phase = "Preparing HTDemucs"
+    guard let variant = SeparationModel(rawValue: model.id) else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    phase = "Preparing stems"
     let separator = try await Task.detached(priority: .utility) {
-      try Demucs(model: model, archive: archive)
+      try model.separator(archive: archive)
     }.value
     try Task.checkCancellation()
     let result = try await separator.split(
       track.pcm, source: p.primarySource, progress: report("Separating stems"))
     try Task.checkCancellation()
-    guard let variant = SeparationModel(rawValue: model.id) else {
-      throw CocoaError(.fileReadCorruptFile)
-    }
     try install(result, replacingWith: variant)
   }
 
@@ -188,7 +188,7 @@ extension Session {
       let beats = keepTiming || before.beatGrid != nil ? nil : try await session.importModel(.beats, index: 1)
       // Resuming an interrupted import must not replace parts the musician supplied.
       let hasImports = before.stems.contains { $0.external != nil }
-      let demucs = hasImports ? nil
+      let separator = hasImports ? nil
         : try await session.importModel(before.separationModel.modelID, index: 2)
 
       if let beats {
@@ -200,9 +200,9 @@ extension Session {
           }
         }
       }
-      if let demucs {
+      if let separator {
         try await session.stage(.stems) {
-          try await session.splitStems(demucs.model, demucs.archive)
+          try await session.splitStems(separator.model, separator.archive)
         }
       }
       // The DSP chart works without stems, and on an estimated or hand-edited grid.
@@ -223,6 +223,8 @@ extension Session {
     phase = "Checking models"
     fraction = 0
     do {
+      // Only an explicit split may fetch the larger, optional piano model.
+      if id == .roformer { return try await downloaded(id) }
       return try await fetch(id)
     } catch {
       try Task.checkCancellation()
