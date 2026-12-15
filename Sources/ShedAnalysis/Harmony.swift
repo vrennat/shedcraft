@@ -186,8 +186,12 @@ enum KeyEstimator {
   ]
 
   // The degrees a key uses, as semitones above its tonic with a minor third or
-  // not. Minor keys borrow the raised sixth and seventh freely.
-  private static let major: [Int: Bool] = [0: false, 2: true, 4: true, 5: false, 7: false, 9: true]
+  // not. Each mode borrows freely from a second set: major keys the flat
+  // seventh, minor keys the raised sixth and seventh.
+  private static let major: [[Int: Bool]] = [
+    [0: false, 2: true, 4: true, 5: false, 7: false, 9: true],
+    [10: false],
+  ]
   private static let minor: [[Int: Bool]] = [
     [0: true, 3: false, 5: true, 7: true, 8: false, 10: false],
     [5: false, 7: false],
@@ -198,7 +202,7 @@ enum KeyEstimator {
   static func fits(root: Int, quality: String, tonic: Int, isMinor: Bool) -> Bool {
     let degree = (root - tonic + 12) % 12
     let third = third(quality)
-    return (isMinor ? minor : [major]).contains {
+    return (isMinor ? minor : major).contains {
       $0[degree] != nil && (third == nil || $0[degree] == third)
     }
   }
@@ -259,7 +263,7 @@ enum KeyEstimator {
         // Songs tend to begin and, more often, end at home.
         let edges = (played.first == tonic ? 0.5 : 0) + (played.last == tonic ? 1.0 : 0)
         let score =
-          correlation / (norm * spread) + chords.diatonic + 0.5 * chords.home
+          correlation / (norm * spread) + chords.diatonic + 0.8 * chords.home
           + 0.3 * chords.bass + 0.05 * edges
         if score > best {
           best = score
