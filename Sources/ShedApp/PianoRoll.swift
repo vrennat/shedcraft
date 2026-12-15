@@ -78,7 +78,7 @@ struct RollOptions: View {
         .foregroundStyle(Color.ink).monospacedDigit()
     } else if s.rollCache.missingModel {
       Button("Download Basic Pitch…") { s.runModel(.pitch) }.disabled(s.job != nil)
-        .tip("Detect notes", "Review the model license and download once for local note detection.")
+        .tip("Detect notes", "Download once for local note detection.")
     } else {
       Text("Detecting notes…").foregroundStyle(Color.ink)
     }

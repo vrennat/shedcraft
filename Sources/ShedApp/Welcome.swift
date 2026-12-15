@@ -94,18 +94,16 @@ private struct SongList: View {
   let open: (URL, Bool) -> Void
 
   var body: some View {
-    if !shelf.entries.isEmpty {
-      VStack(alignment: .leading, spacing: 6) {
-        Text("Recent songs").font(.system(size: 13, weight: .medium))
-          .foregroundStyle(Color.ink).padding(.horizontal, 10)
-        ScrollView {
-          LazyVStack(spacing: 2) {
-            ForEach(shelf.entries) { entry in
-              SongRow(entry: entry, open: open) { shelf.remove(entry) }
-            }
+    VStack(alignment: .leading, spacing: 6) {
+      Text("Recent songs").font(.system(size: 13, weight: .medium))
+        .foregroundStyle(Color.ink).padding(.horizontal, 10)
+      ScrollView {
+        LazyVStack(spacing: 2) {
+          ForEach(shelf.entries) { entry in
+            SongRow(entry: entry, open: open) { shelf.remove(entry) }
           }
-        }.scrollIndicators(.automatic)
-      }
+        }
+      }.scrollIndicators(.automatic)
     }
   }
 }
@@ -168,7 +166,8 @@ private struct SongName: View {
     }
   }
 
-  static func relative(_ date: Date, now: Date = Date()) -> String {
+  static func relative(_ date: Date) -> String {
+    let now = Date()
     if now.timeIntervalSince(date) < 60 { return "just now" }
     let format = RelativeDateTimeFormatter()
     format.dateTimeStyle = .named

@@ -57,12 +57,11 @@ extension Session {
   }
 }
 
-struct ChartRow: Identifiable {
+struct ChartRow {
   let bar: Int
   var cells: [ChartScore.Cell]
-  var id: SourceFrame { cells[0].start }
   var section: SongSection? { cells[0].section }
-  func contains(_ frame: SourceFrame) -> Bool { id <= frame && frame < cells.last!.end }
+  func contains(_ frame: SourceFrame) -> Bool { cells[0].start <= frame && frame < cells.last!.end }
 
   func layout(in width: CGFloat, spacing: CGFloat = 0) -> [(cell: ChartScore.Cell, width: CGFloat)]
   {

@@ -179,8 +179,6 @@ private struct Strip: View, @MainActor Equatable {
   private var title: String { stem.kind.rawValue.capitalized }
   private var slot: Int { stem.kind.slot }
   private var level: String { stem.gainDB <= -96 ? "Off" : String(format: "%+.1f", stem.gainDB) }
-  /// Marked while the stem moves with the song's transposition.
-  private var unusualPitch: Bool { stem.followsGlobalPitch }
 
   var body: some View {
     HStack(spacing: 3) {
@@ -201,7 +199,7 @@ private struct Strip: View, @MainActor Equatable {
     HStack(spacing: 3) {
       Text(title).font(.system(size: 11, weight: .bold))
       if stem.octaveUpMonitor { tag("8va") }
-      if unusualPitch { tag("♯♭") }
+      if stem.followsGlobalPitch { tag("♯♭") }
       if let equalizer = stem.equalizer, equalizer.shapesSound {
         tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
       }

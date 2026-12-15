@@ -576,7 +576,7 @@ private struct EqualizerCurve: View {
     }
   }
 
-  /// Scrolling over a point changes its width. Elsewhere the sidebar scrolls as usual.
+  /// Scrolling over a point changes its width. Elsewhere scroll events pass through as usual.
   private func watchScroll(_ size: CGSize) {
     guard scroll == nil else { return }
     scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
