@@ -554,9 +554,12 @@ private struct ChordEditor: View {
   @FocusState private var focused: Bool
 
   private var variants: [String] {
-    guard let draft = s.editingChord else { return [] }
-    let root = splitChord(s.chart.project.chordLabel(draft.original, mode: .concert)).root
-    return ["", "m", "7", "m7", "sus4"].map { root + $0 }.filter { ChordSymbol($0) != nil }
+    guard let draft = s.editingChord, let symbol = ChordSymbol(draft.text),
+      let root = symbol.root else { return [] }
+    let bass = symbol.bass.map { "/" + ChordSymbol.name($0) } ?? ""
+    return ChordQuality.all.map {
+      ChordSymbol.name(root) + ($0.name == "maj" ? "" : $0.name) + bass
+    }
   }
 
   var body: some View {
@@ -575,18 +578,18 @@ private struct ChordEditor: View {
         .overlay(
           RoundedRectangle(cornerRadius: 5).stroke(
             ChordSymbol(text.wrappedValue) == nil ? .red : .clear))
-      HStack(spacing: 4) {
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3)) {
         ForEach(variants, id: \.self) { symbol in
           Button {
             s.editingChord?.text = symbol
             _ = s.commitChord()
           } label: {
-            chordText(symbol, size: 14).frame(minWidth: 28)
+            chordText(symbol, size: 14).frame(maxWidth: .infinity)
           }
         }
       }
     }
-    .padding(10).frame(minWidth: 220)
+    .padding(10).frame(width: 310)
   }
 }
 

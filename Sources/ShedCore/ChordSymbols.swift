@@ -31,10 +31,7 @@ public struct ChordSymbol: Equatable, Sendable {
     guard (1...2).contains(parts.count), let pitch = note(&parts[0]) else { return nil }
     root = pitch
     quality = parts[0].isEmpty ? "maj" : String(parts[0])
-    guard
-      ["maj", "m", "7", "maj7", "m7", "dim", "dim7", "m7b5", "sus2", "sus4", "aug"].contains(
-        quality)
-    else { return nil }
+    guard ChordQuality.named[quality] != nil else { return nil }
     if parts.count == 2 {
       guard let low = note(&parts[1]), parts[1].isEmpty else { return nil }
       bass = low
@@ -77,7 +74,7 @@ extension ChordEvent {
     if mode == .nashville { return degree(rootPitchClass, roman: false) + suffix + bass }
     let numeral = degree(rootPitchClass, roman: true)
     switch quality {
-    case "m", "m7": return numeral.lowercased() + String(suffix.dropFirst()) + bass
+    case "m", "m7", "m6", "m9": return numeral.lowercased() + String(suffix.dropFirst()) + bass
     case "dim", "dim7": return numeral.lowercased() + "°" + String(suffix.dropFirst(3)) + bass
     case "m7b5": return numeral.lowercased() + "ø7" + bass
     default: return numeral + suffix + bass

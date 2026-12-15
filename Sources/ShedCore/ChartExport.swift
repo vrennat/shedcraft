@@ -1,14 +1,5 @@
 import Foundation
 
-private let qualities: [String: (kind: String, notes: [Int])] = [
-  "maj": ("major", [0, 4, 7]), "m": ("minor", [0, 3, 7]),
-  "7": ("dominant", [0, 4, 7, 10]), "maj7": ("major-seventh", [0, 4, 7, 11]),
-  "m7": ("minor-seventh", [0, 3, 7, 10]), "m7b5": ("half-diminished", [0, 3, 6, 10]),
-  "dim": ("diminished", [0, 3, 6]), "dim7": ("diminished-seventh", [0, 3, 6, 9]),
-  "sus2": ("suspended-second", [0, 2, 7]), "sus4": ("suspended-fourth", [0, 5, 7]),
-  "aug": ("augmented", [0, 4, 8]),
-]
-
 private func escaped(_ text: String) -> String {
   let valid = text.unicodeScalars.filter {
     [9, 10, 13].contains($0.value) || ($0.value >= 32 && $0.value != 0xfffe && $0.value != 0xffff)
@@ -28,9 +19,14 @@ extension ChartScore {
       return
         #"<harmony><root><root-step text="">C</root-step></root><kind text="N.C.">none</kind></harmony>"#
     }
-    guard let quality = qualities[chord.quality] else { throw CocoaError(.featureUnsupported) }
+    guard let quality = ChordQuality.named[chord.quality] else { throw CocoaError(.featureUnsupported) }
     let bass = chord.bassPitchClass.map { pitch("bass", $0) } ?? ""
-    return "<harmony>\(pitch("root", root))<kind>\(quality.kind)</kind>\(bass)</harmony>"
+    // MusicXML adds a seventh relative to a minor seventh (alter 0).
+    let degree = quality.addedDegree.map {
+      "<degree><degree-value>\($0)</degree-value><degree-alter>0</degree-alter>"
+        + "<degree-type>add</degree-type></degree>"
+    } ?? ""
+    return "<harmony>\(pitch("root", root))<kind>\(quality.kind)</kind>\(bass)\(degree)</harmony>"
   }
 
   public func musicXML() throws -> Data {
@@ -154,8 +150,15 @@ extension ChartScore {
           track.append(contentsOf: section.label.utf8)
         }
         guard let chord = cell.chord else { continue }
+        if chord.startFrame == cell.start {
+          // A text event preserves the spelling even for enharmonic voicings like C6 and Am7/C.
+          let symbol = project.chordLabel(chord, mode: .concert)
+          try event(tick, [0xff, 0x01])
+          try variable(symbol.utf8.count)
+          track.append(contentsOf: symbol.utf8)
+        }
         if let root = chord.rootPitchClass, chord.startFrame == cell.start {
-          guard let quality = qualities[chord.quality] else {
+          guard let quality = ChordQuality.named[chord.quality] else {
             throw CocoaError(.featureUnsupported)
           }
           let pitch = (root + project.semitones + 12) % 12

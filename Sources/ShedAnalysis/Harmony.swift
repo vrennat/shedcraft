@@ -9,6 +9,7 @@ struct BeatFeatures: Sendable {
   let downbeat: Bool
   /// Root mean square of the audio.
   let level: Double
+  var isolatedBass = false
 
   static func extract(_ pcm: PCM, grid: BeatGrid, tuning: Double, progress: ProgressHandler) throws
     -> [BeatFeatures]
@@ -87,16 +88,11 @@ struct ChordViterbiDSP: Sendable {
   }
 
   private static let templates: [Template] = {
-    let shapes = [
-      ("maj", [0, 4, 7]), ("m", [0, 3, 7]), ("7", [0, 4, 7, 10]), ("m7", [0, 3, 7, 10]),
-      ("maj7", [0, 4, 7, 11]), ("dim", [0, 3, 6]), ("m7b5", [0, 3, 6, 10]),
-      ("sus4", [0, 5, 7]), ("sus2", [0, 2, 7]), ("aug", [0, 4, 8]), ("dim7", [0, 3, 6, 9]),
-    ]
-    return (0..<12).flatMap { root in
-      shapes.map { quality, offsets in
+    (0..<12).flatMap { root in
+      ChordQuality.all.map { shape in
         Template(
-          root: root, quality: quality, notes: offsets.map { (root + $0) % 12 },
-          scale: 1 / sqrt(Double(offsets.count)))
+          root: root, quality: shape.name, notes: shape.notes.map { (root + $0) % 12 },
+          scale: 1 / sqrt(Double(shape.notes.count)))
       }
     }
   }()
@@ -113,7 +109,13 @@ struct ChordViterbiDSP: Sendable {
     guard !beats.isEmpty else { return [] }
     let priors = Self.templates.map { t -> Double in
       // Spread-out chroma flatters unusual shapes.
-      let rare = ["dim", "m7b5", "sus4", "sus2", "aug", "dim7"].contains(t.quality) ? 0.09 : 0
+      let rare: Double
+      switch t.quality {
+      case "maj", "m", "7", "m7", "maj7": rare = 0
+      // C6 and Am7 share notes. Leave room for a clear root in the bass to decide.
+      case "6", "m6", "add9", "7sus4": rare = 0.065
+      default: rare = 0.09
+      }
       let fits =
         key.map {
           KeyEstimator.fits(
@@ -161,7 +163,9 @@ struct ChordViterbiDSP: Sendable {
       let beat = beats[i]
       let t = best == none ? nil : Self.templates[best]
       var bass: Int?
-      if let t, let low = t.notes.first(where: { beat.bass[$0] > 0.85 }), low != t.root {
+      if let t, let low = beat.bass.firstIndex(where: { $0 > 0.85 }), low != t.root,
+        beat.isolatedBass || t.notes.contains(low)
+      {
         bass = low
       }
       chords.append(
@@ -196,17 +200,13 @@ enum KeyEstimator {
   /// Whether the key's scale has this chord. Shapes without a third fit on
   /// their root alone.
   static func fits(root: Int, quality: String, tonic: Int, isMinor: Bool) -> Bool {
-    fits(degree: (root - tonic + 12) % 12, third: third(quality), isMinor: isMinor)
+    fits(degree: (root - tonic + 12) % 12, third: ChordQuality.minorThird(quality), isMinor: isMinor)
   }
 
   private static func fits(degree: Int, third: Bool?, isMinor: Bool) -> Bool {
     (isMinor ? minor : major).contains {
       $0[degree] != nil && (third == nil || $0[degree] == third)
     }
-  }
-
-  private static func third(_ quality: String) -> Bool? {
-    ["maj", "7", "maj7"].contains(quality) ? false : ["m", "m7"].contains(quality) ? true : nil
   }
 
   // Weights of a softmax over the 24 keys, fitted on composed and rendered test
@@ -270,7 +270,7 @@ enum KeyEstimator {
       guard let root = chord.rootPitchClass else { continue }
       let length = Double(beat.end - beat.start)
       time += length
-      let kind = third(chord.quality).map { $0 ? 1 : 0 } ?? 2
+      let kind = ChordQuality.minorThird(chord.quality).map { $0 ? 1 : 0 } ?? 2
       sounds[root * 3 + kind, default: 0] += length
       for i in 0..<12 {
         histogram[i] += beat.chroma[i] * length

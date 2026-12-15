@@ -11,6 +11,7 @@
 		039A627FD35A2DF138E08C68 /* Pedals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 445F8F2415318F0517DD2ADE /* Pedals.swift */; };
 		08E029241D7BF12817FA61CA /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C72A14F22A86D271685E47 /* App.swift */; };
 		09EAD01AA1EB7AE9CD335816 /* Tuning.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */; };
+		0C4DADB9AB8E1FF52A530529 /* ChordQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FB75BFB5964C6F867DEB364 /* ChordQuality.swift */; };
 		0E21BEBCE7CAD0364A23CD57 /* registry.json in Resources */ = {isa = PBXBuildFile; fileRef = F06AED759DAE0F952EA503EB /* registry.json */; };
 		101A46C512EE97A3A70DD64F /* Shelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = C340CBDDAC34957E98811E73 /* Shelf.swift */; };
 		1024FB48B5CD25928FC9D511 /* PlaybackClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0C386806E5E126E2271DDE /* PlaybackClock.swift */; };
@@ -255,6 +256,7 @@
 		97F58191BD1EE145DE255FC8 /* Sections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sections.swift; sourceTree = "<group>"; };
 		9871DA380362DFFAC5F70B66 /* SectionNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionNames.swift; sourceTree = "<group>"; };
 		9BFF798DB38F8D7D4EA9BD07 /* Feedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Feedback.swift; sourceTree = "<group>"; };
+		9FB75BFB5964C6F867DEB364 /* ChordQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordQuality.swift; sourceTree = "<group>"; };
 		A02597C647A956CB8C13FD56 /* libShedDSP.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libShedDSP.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		A306FC3128DE829B48AA1AFC /* Graph.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Graph.cpp; sourceTree = "<group>"; };
 		AA095A2ABA42CCC12D6BFC55 /* RollGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RollGrid.swift; sourceTree = "<group>"; };
@@ -495,6 +497,7 @@
 				4D7061A568A7C24E0A243217 /* Chart.swift */,
 				8F32E328A55C79B5DABF8931 /* ChartExport.swift */,
 				7510ABAB469535AFBA894494 /* ChartScore.swift */,
+				9FB75BFB5964C6F867DEB364 /* ChordQuality.swift */,
 				88D8E4F40CEB7870E24270BC /* ChordSymbols.swift */,
 				93D63A76A39B3AB281195096 /* EQBand.swift */,
 				9BFF798DB38F8D7D4EA9BD07 /* Feedback.swift */,
@@ -817,6 +820,7 @@
 				E898573887E3B552B929BCCF /* Chart.swift in Sources */,
 				71D6C5D9004DD9F71F4AAC9A /* ChartExport.swift in Sources */,
 				327B312588BA42299678CEDC /* ChartScore.swift in Sources */,
+				0C4DADB9AB8E1FF52A530529 /* ChordQuality.swift in Sources */,
 				59077E16F226D1348A06F586 /* ChordSymbols.swift in Sources */,
 				4B75DE8950B5F6D65266509C /* EQBand.swift in Sources */,
 				3D0AEB9F2045A01EAF0CF4E7 /* Feedback.swift in Sources */,

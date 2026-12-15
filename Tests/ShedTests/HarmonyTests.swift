@@ -386,3 +386,58 @@ extension HarmonyTests {
       result.sections.map(\.endFrame) == [starts[12], starts[24], p.primarySource.frameCount])
   }
 }
+
+extension HarmonyTests {
+  @Test func extensionsAndBass() throws {
+    let cases = [
+      ("6", [0, 4, 7, 9]), ("m6", [0, 3, 7, 9]), ("add9", [0, 2, 4, 7]),
+      ("9", [0, 2, 4, 7, 10]), ("maj9", [0, 2, 4, 7, 11]), ("m9", [0, 2, 3, 7, 10]),
+      ("7sus4", [0, 5, 7, 10]),
+    ]
+    let engine = ChordViterbiDSP()
+    func feature(_ pcs: [Int], bass: Int = 0, strength: Double = 1) -> BeatFeatures {
+      BeatFeatures(
+        start: 0, end: 1, chroma: (0..<12).map { pcs.contains($0) ? 1 / sqrt(Double(pcs.count)) : 0 },
+        bass: (0..<12).map { $0 == bass ? strength : 0 }, downbeat: true, level: 1,
+        isolatedBass: true)
+    }
+    let key = KeySegment(startFrame: 0, endFrame: 1, tonicPitchClass: 0, isMinor: false)
+    for (name, pcs) in cases {
+      let found = try #require(engine.recognize([feature(pcs)]).first)
+      #expect(found.label(.concert, key: nil, semitones: 0) == "C" + name)
+      var chord = found
+      let symbol = try #require(ChordSymbol("C" + name + "/Gb"))
+      chord.edit(symbol)
+      #expect(ChordSymbol(chord.label(.concert, key: nil, semitones: 0)) == symbol)
+      let roman = ["m6", "m9"].contains(name) ? "i" + name.dropFirst() : "I" + name
+      #expect(chord.label(.roman, key: key, semitones: 3) == roman + "/b5")
+      #expect(chord.label(.nashville, key: key, semitones: 3) == "1" + name + "/b5")
+      let shifted = try #require(ChordSymbol(chord.label(.concert, key: nil, semitones: -2)))
+      chord.edit(shifted, semitones: -2)
+      #expect(chord.label(.concert, key: nil, semitones: 0) == "C" + name + "/Gb")
+    }
+    for low in 1..<12 {
+      let strong = feature([0, 4, 7], bass: low)
+      #expect(try engine.recognize([strong]).first?.bassPitchClass == low)
+      let weak = feature([0, 4, 7], bass: low, strength: 0.7)
+      #expect(try engine.recognize([weak]).first?.bassPitchClass == nil)
+    }
+    #expect(ChordSymbol("Bdim")?.quality == "dim")
+  }
+
+  @Test func separatedPedal() async throws {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    func part(_ notes: [Int]) -> PCM {
+      render([("", notes)], lengths: [8000], rate: 16000, cents: 0)
+    }
+    let pcm = part([38, 60, 64, 67])
+    let project = try await makeProject(dir, pcm)
+    let assets = try [
+      StemAsset(part([38]), kind: .bass, generator: "test", source: project.primarySource),
+      StemAsset(part([60, 64, 67]), kind: .other, generator: "test", source: project.primarySource),
+    ]
+    let chart = try await AnalysisActor().analyze(pcm, project: project, stems: assets) { _ in }
+    #expect(chart.chords.first?.label(.concert, key: nil, semitones: 0) == "C/D")
+  }
+}
