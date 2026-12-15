@@ -18,7 +18,15 @@ extension StemKind {
     case .bass: .bass
     case .vocals: .vocals
     case .other: .other
+    case .guitar: Color(red: 0.84, green: 0.37, blue: 0)
+    case .piano: Color(red: 0.38, green: 0.42, blue: 0.86)
     }
+  }
+}
+
+extension StemTrack {
+  var experimentalPiano: Bool {
+    kind == .piano && external == nil && generatorID == SeparationModel.six.rawValue
   }
 }
 
@@ -69,7 +77,7 @@ struct Chip: View {
   }
 }
 
-/// The mixer is one row. The equalizer opens above it.
+/// Keep three full-width faders per row for the six-part mix.
 struct ConsoleView: View {
   let s: Session
   let equalizer: CGFloat
@@ -77,13 +85,20 @@ struct ConsoleView: View {
   let resize: (CGFloat) -> Void
   @State private var choosingSource = false
 
+  private var twoRows: Bool {
+    if s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
+      return s.p.separationModel == .six
+    }
+    return s.hasStems && s.p.stems.count > 4
+  }
+
   var body: some View {
     VStack(spacing: 5) {
       if s.eqOpen { Equalizer(s: s).frame(height: equalizer) }
       HStack(spacing: 10) {
         source.fixedSize()
         if s.p.mode != .stereo { channelAlert.fixedSize() }
-        strips
+        strips.frame(maxWidth: .infinity)
         OutputMeter(meters: s.meters).frame(width: 74)
         Button {
           s.toggleEQ()
@@ -91,7 +106,7 @@ struct ConsoleView: View {
           Label("EQ", systemImage: s.eqOpen ? "chevron.down" : "chevron.up")
         }.accessibilityLabel(s.eqOpen ? "Close equalizer" : "Open equalizer")
           .tip("Equalizer", "Show the spectrum and edit bands.", keys: ["E"])
-      }.frame(height: 28)
+      }.frame(height: twoRows ? 60 : 28)
     }
     .padding(.horizontal, 12).padding(.vertical, 5)
     .background(Color.console).controlSize(.small)
@@ -149,14 +164,26 @@ private struct Strips: View {
   let s: Session
 
   var body: some View {
+    let stems = s.mix.stems
+    if stems.count > 4 {
+      VStack(spacing: 4) {
+        row(stems.prefix(3))
+        row(stems.dropFirst(3))
+      }
+    } else {
+      row(stems[...])
+    }
+  }
+
+  private func row(_ stems: ArraySlice<StemTrack>) -> some View {
     HStack(spacing: 10) {
-      ForEach(s.mix.stems) { stem in
+      ForEach(stems) { stem in
         Strip(s: s, stem: stem)
           .equatable()
           .modifier(
             ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
           )
-          .frame(maxWidth: .infinity)
+          .frame(maxWidth: .infinity).frame(height: 28)
       }
     }
   }
@@ -199,11 +226,16 @@ private struct Strip: View, @MainActor Equatable {
   }
 
   private var name: some View {
-    HStack(spacing: 3) {
-      Text(title).font(.system(size: 11, weight: .bold))
-      if stem.octaveUpMonitor { tag("8va") }
-      if let equalizer = stem.equalizer, equalizer.shapesSound {
-        tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 3) {
+        Text(title).font(.system(size: 11, weight: .bold))
+        if stem.octaveUpMonitor { tag("8va") }
+        if let equalizer = stem.equalizer, equalizer.shapesSound {
+          tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+        }
+      }
+      if stem.experimentalPiano {
+        Text("experimental").font(.system(size: 9)).foregroundStyle(Color.ink)
       }
     }
     .shadow(color: .console, radius: 2)
@@ -246,7 +278,7 @@ private struct Strip: View, @MainActor Equatable {
     .tip("\(title) level", "Drag to set the volume. Double-click for 0 dB.") {
       AnyView(StemReadout(meters: meters, slot: slot, gain: gain))
     }
-    .accessibilityLabel("\(title) gain")
+    .accessibilityLabel(stem.experimentalPiano ? "Piano gain, experimental" : "\(title) gain")
     .accessibilityValue(String(format: "%.1f decibels", stem.gainDB))
   }
 
@@ -301,23 +333,7 @@ struct SourcePanel: View {
         }
       }
       Divider()
-      Text("Replace a stem with a file").foregroundStyle(Color.ink)
-      HStack(spacing: 4) {
-        ForEach(StemKind.allCases, id: \.self) { kind in
-          Button {
-            close()
-            s.importFile(kind)
-          } label: {
-            Text(kind.rawValue.capitalized).frame(maxWidth: .infinity)
-          }
-        }
-      }.disabled(s.job != nil)
-      Button {
-        close()
-        s.separate()
-      } label: {
-        Text(s.p.stems.isEmpty ? "Separate Stems…" : "Separate Again…").frame(maxWidth: .infinity)
-      }.disabled(s.job != nil)
+      StemChoices(s: s, close: close).disabled(s.job != nil)
     }
   }
 }

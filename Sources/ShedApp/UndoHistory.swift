@@ -21,6 +21,7 @@ extension Project {
     kept.passes = other.passes
     kept.target = other.target
     kept.practice = other.practice
+    kept.clearMissingTarget()
     kept.chordDisplayMode = other.chordDisplayMode
     return kept
   }

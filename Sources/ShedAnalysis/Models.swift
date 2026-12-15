@@ -1,10 +1,16 @@
 import CryptoKit
 import Foundation
+import ShedCore
 
 public enum ModelID: String, CaseIterable, Sendable {
   case demucs = "htdemucs_v4_4stem"
+  case demucs6 = "htdemucs_v4_6stem"
   case pitch = "basic_pitch_0_4_0"
   case beats = "beat_this_final0"
+}
+
+extension SeparationModel {
+  public var modelID: ModelID { self == .six ? .demucs6 : .demucs }
 }
 
 public struct Model: Decodable, Sendable {
@@ -20,14 +26,25 @@ public struct Model: Decodable, Sendable {
       Set(list.models.map(\.id)) == Set(ModelID.allCases.map(\.rawValue)),
       list.models.allSatisfy({ model in
         model.url.scheme == "https"
-          && model.url.host
-            == (model.id == ModelID.pitch.rawValue ? "files.pythonhosted.org" : "huggingface.co")
+          && model.hasExpectedOrigin
           && model.url.user == nil && model.url.password == nil && model.url.port == nil
           && model.sha256.utf8.count == 64 && model.sha256.allSatisfy(\.isHexDigit)
           && (1...200_000_000).contains(model.sizeBytes)
       }), let model = list.models.first(where: { $0.id == id.rawValue })
     else { throw CocoaError(.fileReadCorruptFile) }
     return model
+  }
+
+  private var hasExpectedOrigin: Bool {
+    switch ModelID(rawValue: id) {
+    case .demucs6:
+      url.host == "github.com" && url.path(percentEncoded: true).wholeMatch(
+        of: #//vrennat/shedcraft/releases/download/[A-Za-z0-9_-][A-Za-z0-9._-]*/HTDemucs6\.mlpackage\.zip/#
+      ) != nil
+    case .pitch: url.host == "files.pythonhosted.org"
+    case .beats, .demucs: url.host == "huggingface.co"
+    case nil: false
+    }
   }
 
   func verify(_ data: Data) throws {
@@ -53,6 +70,7 @@ final class HTTPS: NSObject, URLSessionTaskDelegate {
       url.port == nil || url.port == 443, let host = url.host?.lowercased()
     else { return false }
     return host == "files.pythonhosted.org" || host == "huggingface.co"
+      || host == "github.com" || host == "release-assets.githubusercontent.com"
       || host.hasSuffix(".huggingface.co") || host.hasSuffix(".hf.co")
   }
 
@@ -241,7 +259,7 @@ extension ModelID {
     let package: URL
     let members: [String]
     switch self {
-    case .demucs:
+    case .demucs, .demucs6:
       let manifests = names.filter {
         $0.hasSuffix(".mlpackage/Manifest.json") && !$0.hasPrefix("__MACOSX/")
       }

@@ -93,7 +93,7 @@ public struct PracticeConfig: Codable, Equatable, Sendable {
 }
 
 public struct Project: Codable, Equatable, Sendable {
-  public var schemaVersion = 1
+  public var schemaVersion = 2
   public var id = UUID()
   public var primarySource: AudioSourceRef
   public static let defaultBPM = 120.0
@@ -112,6 +112,7 @@ public struct Project: Codable, Equatable, Sendable {
   }
   /// The recording itself plays until a stem control is used.
   public var originalMix = false
+  public var separationModel = SeparationModel.four
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var bands = EQBand.defaults
@@ -139,13 +140,26 @@ public struct Project: Codable, Equatable, Sendable {
   public func validLoop(_ a: Int64, _ b: Int64) -> Bool {
     a >= 0 && b > a && b <= primarySource.frameCount && b - a >= minimumLoopFrames
   }
+  public mutating func clearMissingTarget() {
+    if let target = practice?.target, !stems.contains(where: { $0.kind == target }) {
+      practice?.target = nil
+    }
+  }
+
   public func validate() throws {
     let n = primarySource.frameCount
     func valid(_ start: Int64, _ end: Int64) -> Bool { start >= 0 && start < end && end <= n }
-    guard schemaVersion == 1, (8000...384000).contains(primarySource.sampleRate),
+    let kinds = Set(stems.map(\.kind))
+    let generated = stems.filter { SeparationModel(rawValue: $0.generatorID) != nil }
+    guard schemaVersion == 2,
+      kinds.isSubset(of: separationModel.sources),
+      generated.isEmpty || (kinds == Set(separationModel.sources)
+        && generated.allSatisfy { $0.generatorID == separationModel.rawValue && $0.external == nil }),
+      practice?.target.map(kinds.contains) != false,
+      (8000...384000).contains(primarySource.sampleRate),
       n > 0, !primarySource.bookmark.isEmpty, primarySource.sha256.count == 64,
       primarySource.sha256.allSatisfy({ $0.isHexDigit }),
-      Set(stems.map(\.kind)).count == stems.count, Set(stems.map(\.id)).count == stems.count,
+      kinds.count == stems.count, Set(stems.map(\.id)).count == stems.count,
       stems.allSatisfy({
         (-96...12).contains($0.gainDB) && (-n...n).contains($0.alignmentOffsetFrames)
           && $0.sourceSHA256 == primarySource.sha256 && $0.wavSHA256.count == 64

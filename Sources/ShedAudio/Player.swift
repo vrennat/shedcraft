@@ -6,7 +6,7 @@ extension Project {
   func settings(tone: Bool = false) -> ShedSettings {
     var s = ShedSettings()
     let solo = stems.contains(where: \.isSoloed)
-    var voices = Array(repeating: ShedVoice(), count: 4)
+    var voices = Array(repeating: ShedVoice(), count: Int(ShedStemCount))
     let config = resolvedPractice
     s.holdBeats = config.holdBeats
     s.restartBeats = Int32(config.countIn)
@@ -21,7 +21,7 @@ extension Project {
         voices[i].gain = Float(pow(10, stem.gainDB / 20))
       }
     }
-    s.voices = (voices[0], voices[1], voices[2], voices[3])
+    s.voices = (voices[0], voices[1], voices[2], voices[3], voices[4], voices[5])
     s.speed = speedRatio
     s.pitch = pitch
     s.bpm = bpm
@@ -52,6 +52,10 @@ private func stage(
   _ graph: OpaquePointer, _ project: Project, _ audio: StemAudio,
   _ loaded: inout [StemKind: UUID]
 ) -> Bool {
+  for kind in loaded.keys where !project.stems.contains(where: { $0.kind == kind }) {
+    shedUnstage(graph, Int32(kind.slot))
+    loaded[kind] = nil
+  }
   for stem in project.stems where loaded[stem.kind] != stem.id {
     guard let pcm = audio[stem.id], pcm.rate == project.primarySource.sampleRate,
       shedStage(graph, Int32(stem.kind.slot), pcm.left, pcm.right, Int64(pcm.left.count))
@@ -171,7 +175,7 @@ public final class Player {
     return stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
   }
   public func meterLevels() -> Levels {
-    var stems = [Float](repeating: 0, count: 4)
+    var stems = [Float](repeating: 0, count: Int(ShedStemCount))
     var output = [Float](repeating: 0, count: 2)
     var scope = [Float](repeating: 0, count: Int(ShedScopeSize))
     shedMeters(graph, &stems, &output)

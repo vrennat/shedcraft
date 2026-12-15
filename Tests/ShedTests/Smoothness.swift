@@ -49,7 +49,7 @@ func playbackSmoothness() async throws {
   ]
   p.setKey(tonic: 7, minor: true)
   var assets = [UUID: StemAsset]()
-  for kind in StemKind.allCases {
+  for kind in SeparationModel.four.slots {
     let asset = try StemAsset(pcm, kind: kind, generator: "profile", source: p.primarySource)
     assets[asset.track.id] = asset
     p.stems.append(asset.track)

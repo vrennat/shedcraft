@@ -47,7 +47,7 @@ struct LevelMeter: Equatable {
     followers.add(follower)
     follower.show(self)
   }
-  private(set) var stems = [LevelMeter](repeating: LevelMeter(), count: 4)
+  private(set) var stems = [LevelMeter](repeating: LevelMeter(), count: StemKind.allCases.count)
   private(set) var output = [LevelMeter](repeating: LevelMeter(), count: 2)
   private(set) var spectrum = [Float]()
   /// Whose sound `spectrum` shows: nil for the output, otherwise that stem after its own equalizer.
@@ -56,7 +56,10 @@ struct LevelMeter: Equatable {
 
   func update(_ levels: Levels, rate: Double, elapsed: Double) {
     var next = stems
-    for i in next.indices { next[i].update(levels.stems[i], elapsed: elapsed) }
+    for i in next.indices {
+      let peak = levels.stems.indices.contains(i) ? levels.stems[i] : 0
+      next[i].update(peak, elapsed: elapsed)
+    }
     if next != stems { stems = next }
     var out = output
     for i in out.indices { out[i].update(levels.output[i], elapsed: elapsed) }

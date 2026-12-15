@@ -246,7 +246,7 @@ final class PracticeWindow: NSWindow {
         default: break
         }
       }
-      let numbers: [UInt16] = [18, 19, 20, 21]
+      let numbers: [UInt16] = [18, 19, 20, 21, 23, 22]
       if let slot = numbers.firstIndex(of: event.keyCode), mods == .command || mods == .option {
         session.perform(mods == .command ? Action.solos[slot] : Action.mutes[slot])
         return

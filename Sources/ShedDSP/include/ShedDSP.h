@@ -17,6 +17,7 @@ enum {
   ShedBandHighCut,
   ShedBandNotch
 };
+enum { ShedStemCount = 6 };
 // A cut can stack up to four second-order sections.
 enum { ShedBandCount = 16, ShedStageCount = 4 };
 typedef struct {
@@ -31,14 +32,14 @@ typedef struct {
 } ShedVoice;
 typedef struct {
   int mask;
-  ShedVoice voices[4];
+  ShedVoice voices[ShedStemCount];
   double speed, pitch, bpm, step, target;
   int64_t a, b, grid;
   int passes, mode, countIn;
   ShedBand bands[16]; // indexed by the band's stable slot
   // Each stem's own bands, applied before the stems are summed. Ignored while
   // the original recording plays.
-  ShedBand stemBands[4][16];
+  ShedBand stemBands[ShedStemCount][16];
   bool loop, click, tone;
   int targetStem; // 0 for whole loop, otherwise slot + 1
   double holdBeats;
@@ -70,6 +71,8 @@ AVAudioSourceNode *shedSourceNode(AudioTransportGraph *, AVAudioFormat *)
 #endif
 // Stage a copy on the producer thread. The next send publishes all changes.
 bool shedStage(AudioTransportGraph *, int slot, const float *l, const float *r, int64_t n);
+// Drop a producer-side slot. Banks already playing retain their own references.
+void shedUnstage(AudioTransportGraph *, int slot);
 // On the producer, stage strictly increasing source positions for the next
 // successful send. An empty table restores the constant tempo fallback.
 bool shedStageBeats(AudioTransportGraph *, const int64_t *frames, int64_t count);
@@ -87,7 +90,7 @@ bool shedPoll(AudioTransportGraph *, ShedStatus *);
 uint64_t shedSerial(const AudioTransportGraph *);
 // Linear peaks since the previous call. Stems are after their equalizers and
 // faders, the output is what reaches the device.
-void shedMeters(AudioTransportGraph *, float stems[4], float output[2]);
+void shedMeters(AudioTransportGraph *, float stems[ShedStemCount], float output[2]);
 enum { ShedScopeSize = 4096 };
 // What shedScope reads: 0 for the output after the equalizer, without click or
 // tone, or a stem's slot + 1 for that stem after its own equalizer and before

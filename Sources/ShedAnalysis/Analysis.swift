@@ -17,8 +17,9 @@ public actor AnalysisActor {
     }
     let grid = project.resolvedGrid
     let bass = Self.stem(.bass, in: stems, source: source)
+    let instruments = Self.upperHarmony(stems, source: source)
     let beats = try BeatFeatures.extract(
-      Self.harmony(stems, source: source) ?? pcm, grid: grid,
+      Self.harmony(bass: bass, instruments: instruments) ?? pcm, grid: grid,
       tuning: source.detectedTuningCents
     ) { progress(bass == nil ? $0 : $0 / 3) }
     var harmony = beats
@@ -27,8 +28,8 @@ public actor AnalysisActor {
       let lows = try BeatFeatures.extract(bass, grid: grid, tuning: source.detectedTuningCents) {
         progress((0.8 + $0) / 3)
       }
-      let upper = try Self.stem(.other, in: stems, source: source).map { other in
-        try BeatFeatures.extract(other, grid: grid, tuning: source.detectedTuningCents) {
+      let upper = try instruments.map { part in
+        try BeatFeatures.extract(part, grid: grid, tuning: source.detectedTuningCents) {
           progress((1.6 + $0) / 3)
         }
       }
@@ -82,14 +83,27 @@ public actor AnalysisActor {
     return Double(vDSP.rootMeanSquare(pcm.left[range]) + vDSP.rootMeanSquare(pcm.right[range])) / 2
   }
 
-  /// Bass plus instruments, without the drums and voice that blur chords.
-  /// Only separated stems qualify: imported ones may be offset or partial.
   static func harmony(_ stems: [StemAsset], source: AudioSourceRef) -> PCM? {
-    let parts = [StemKind.bass, .other].compactMap { stem($0, in: stems, source: source) }
-    guard parts.count == 2 else { return nil }
-    return PCM(
-      rate: source.sampleRate, left: vDSP.add(parts[0].left, parts[1].left),
-      right: vDSP.add(parts[0].right, parts[1].right))
+    harmony(bass: stem(.bass, in: stems, source: source),
+            instruments: upperHarmony(stems, source: source))
+  }
+
+  private static func harmony(bass: PCM?, instruments: PCM?) -> PCM? {
+    guard let bass, let instruments else { return nil }
+    return PCM(rate: bass.rate, left: vDSP.add(bass.left, instruments.left),
+               right: vDSP.add(bass.right, instruments.right))
+  }
+
+  /// The instruments above a slash bass. Imported parts may be offset or incomplete.
+  static func upperHarmony(_ stems: [StemAsset], source: AudioSourceRef) -> PCM? {
+    let six = stems.contains { $0.track.generatorID == SeparationModel.six.rawValue }
+    let kinds: [StemKind] = six ? [.other, .guitar, .piano] : [.other]
+    let parts = kinds.compactMap { stem($0, in: stems, source: source) }
+    guard parts.count == kinds.count else { return nil }
+    return parts.dropFirst().reduce(parts[0]) { mix, part in
+      PCM(rate: source.sampleRate, left: vDSP.add(mix.left, part.left),
+          right: vDSP.add(mix.right, part.right))
+    }
   }
 }
 

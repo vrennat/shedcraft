@@ -145,11 +145,10 @@ public enum ExternalStem {
 
 enum SegmentPipeline {
   static let length = 343980
-  static let order: [StemKind] = [.drums, .bass, .other, .vocals]
 
   /// The model's stems don't add up to the recording. Whatever it lost goes into "other",
-  /// so that playing all four at unity is the recording again.
-  private static func balanced(_ stems: [PCM], against mix: PCM) -> [PCM] {
+  /// so that playing all stems at unity is the recording again.
+  static func balanced(_ stems: [PCM], against mix: PCM, order: [StemKind]) -> [PCM] {
     guard let other = order.firstIndex(of: .other) else { return stems }
     var left = mix.left
     var right = mix.right
@@ -165,14 +164,18 @@ enum SegmentPipeline {
   }
 
   static func rawStems(
-    _ pcm: PCM, source: AudioSourceRef,
+    _ pcm: PCM, source: AudioSourceRef, model: SeparationModel,
     progress: ProgressHandler, predict: ([Float]) throws -> [[Float]]
   ) throws -> [PCM] {
     try Task.checkCancellation()
+    guard pcm.rate == source.sampleRate, pcm.left.count == source.frameCount else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    let order = model.sources
     let input = try pcm.converted(to: 44100)
     let n = input.left.count
     let overlap = length / 4
-    var planes = Array(repeating: Array(repeating: Float.zero, count: n), count: 8)
+    var planes = Array(repeating: Array(repeating: Float.zero, count: n), count: order.count * 2)
     var start = 0
     while true {
       try Task.checkCancellation()
@@ -181,10 +184,10 @@ enum SegmentPipeline {
       block.replaceSubrange(0..<size, with: input.left[start..<start + size])
       block.replaceSubrange(length..<length + size, with: input.right[start..<start + size])
       let result = try autoreleasepool { try predict(block) }
-      guard result.count == 8, result.allSatisfy({ $0.count == length }) else {
+      guard result.count == planes.count, result.allSatisfy({ $0.count == length }) else {
         throw CocoaError(.fileReadCorruptFile)
       }
-      for c in 0..<8 {
+      for c in planes.indices {
         try Task.checkCancellation()
         let blend = start == 0 ? 0 : min(size, overlap)
         for j in 0..<blend {
@@ -207,21 +210,23 @@ enum SegmentPipeline {
         throw CocoaError(.fileReadCorruptFile)
       }
       audio.append(try raw.converted(to: source.sampleRate, frames: Int(source.frameCount)))
-      progress(0.8 + 0.04 * Double(i + 1))
+      progress(0.8 + 0.16 * Double(i + 1) / Double(order.count))
     }
     try Task.checkCancellation()
     return audio
   }
 
   static func assets(
-    _ raw: [PCM], mix: PCM, source: AudioSourceRef, generator: String, progress: ProgressHandler
+    _ raw: [PCM], mix: PCM, source: AudioSourceRef, model: SeparationModel, progress: ProgressHandler
   ) throws -> [StemAsset] {
-    let audio = balanced(raw, against: mix)
+    let order = model.sources
+    guard raw.count == order.count else { throw CocoaError(.fileReadCorruptFile) }
+    let audio = balanced(raw, against: mix, order: order)
     var assets = [StemAsset]()
     for (i, kind) in order.enumerated() {
       try Task.checkCancellation()
-      assets.append(try StemAsset(audio[i], kind: kind, generator: generator, source: source))
-      progress(0.96 + 0.01 * Double(i + 1))
+      assets.append(try StemAsset(audio[i], kind: kind, generator: model.rawValue, source: source))
+      progress(0.96 + 0.04 * Double(i + 1) / Double(order.count))
     }
     try Task.checkCancellation()
     return assets

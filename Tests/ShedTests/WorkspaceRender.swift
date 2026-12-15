@@ -17,7 +17,7 @@ private struct SilentTransport: Transport {
   }
 }
 
-@MainActor private func rehearsal(_ url: URL) throws -> Session {
+@MainActor private func rehearsal(_ url: URL, model: SeparationModel = .four) throws -> Session {
   let bar: Int64 = 32000
   let count = 100 * bar
   let source = try AudioSourceRef(
@@ -70,11 +70,12 @@ private struct SilentTransport: Transport {
   let samples = [Float](repeating: 0, count: Int(count))
   let pcm = PCM(rate: source.sampleRate, left: samples, right: samples)
   var assets = [UUID: StemAsset]()
-  for kind in StemKind.allCases {
-    let asset = try StemAsset(pcm, kind: kind, generator: "fixture", source: source)
+  p.separationModel = model
+  for kind in model.slots {
+    let asset = try StemAsset(pcm, kind: kind, generator: model.rawValue, source: source)
     assets[asset.track.id] = asset
     var track = asset.track
-    track.gainDB = [-3, 1.5, -12, -4.5][kind.slot]
+    track.gainDB = [-3, 1.5, -12, -4.5, -2, 0][kind.slot]
     p.stems.append(track)
   }
   p.changeBand(1) { $0.gain = -4 }
@@ -137,7 +138,7 @@ private struct SilentTransport: Transport {
     scope.append(Float(0.24 * bass + 0.05 * mid) + (noise() - 0.5) * 0.045)
   }
   session.meters.update(
-    Levels(stems: [0.64, 0.42, 0.09, 0.25], output: [0.74, 0.68], scope: scope),
+    Levels(stems: [0.64, 0.42, 0.09, 0.25, 0.51, 0.19], output: [0.74, 0.68], scope: scope),
     rate: source.sampleRate, elapsed: 1 / 30)
   return session
 }
@@ -149,6 +150,31 @@ private struct SilentTransport: Transport {
   let folder = URL(
     fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_UI_RENDERS"]))
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let six = try rehearsal(URL(fileURLWithPath: #filePath), model: .six)
+  six.eqOpen = true
+  six.eqStem = .piano
+  six.p.changeBand(1, stem: .piano) { $0.gain = -4 }
+  six.p.mode = .side
+  for light in [false, true] {
+    let style = light ? "light" : "dark"
+    try await render(six, 1000, 660, light: light, to: folder.appending(path: "six-\(style).png"))
+  }
+  six.notationVisible = true
+  six.rollShown = [.guitar, .piano]
+  six.p.noteParts[.guitar] = six.rollCache.entries[RollInput()]?.notes
+  six.p.noteParts[.piano] = six.p.noteParts[.guitar]?.map {
+    PitchNote(key: $0.key - 12, start: $0.start, end: $0.end)
+  }
+  for light in [false, true] {
+    let style = light ? "light" : "dark"
+    try await render(six, 1000, 660, light: light, to: folder.appending(path: "six-notation-\(style).png"))
+  }
+  six.rollVisible = true
+  six.eqOpen = false
+  six.p.mode = .stereo
+  try await render(six, 1440, 900, light: false, to: folder.appending(path: "six-wide.png"))
+  try await renderPanels(six, to: folder.appending(path: "six-panels.png"))
+  six.rollCache.close()
   let session = try rehearsal(URL(fileURLWithPath: #filePath))
   let cases: [(Int, Int, Bool, Bool)] = [
     (1240, 1330, false, true), (1000, 860, true, true),
@@ -185,13 +211,13 @@ private struct SilentTransport: Transport {
   session.eqStem = .bass
   session.eqOpen = true
   session.meters.update(
-    Levels(stems: [0.64, 0.42, 0.09, 0.25], output: [0.74, 0.68], scope: bassScope, scoped: .bass),
+    Levels(stems: [0.64, 0.42, 0.09, 0.25, 0.51, 0.19], output: [0.74, 0.68], scope: bassScope, scoped: .bass),
     rate: 16000, elapsed: 1)
   try await render(
     session, 1000, 660, light: false, to: folder.appendingPathComponent("1000x660-eq-bass.png"))
   session.eqStem = nil
   session.meters.update(
-    Levels(stems: [0.64, 0.42, 0.09, 0.25], output: [0.74, 0.68], scope: bassScope),
+    Levels(stems: [0.64, 0.42, 0.09, 0.25, 0.51, 0.19], output: [0.74, 0.68], scope: bassScope),
     rate: 16000, elapsed: 1)
 
   session.eqOpen = false
@@ -417,7 +443,7 @@ private struct SilentTransport: Transport {
       SourcePanel(s: session) {}
       ForEach(session.mix.stems.prefix(2)) { StemPanel(s: session, stem: $0) {} }
     }.padding(20).background(Color(nsColor: .windowBackgroundColor)))
-  view.frame = NSRect(x: 0, y: 0, width: 840, height: 260)
+  view.frame = NSRect(x: 0, y: 0, width: 840, height: 310)
   view.appearance = NSAppearance(named: .darkAqua)
   let window = NSWindow(
     contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -466,7 +492,12 @@ private struct SilentTransport: Transport {
 
 @MainActor private func checkTimeSurfaces(_ root: NSView, roll: Bool) throws {
   var areas = [TimelineInput.Lane: CGRect]()
+  // A collapsed mixer still produces a PNG, with names painted over gain controls.
+  func checkMeter(_ view: LevelView) {
+    #expect(view.bounds.width >= 40)
+  }
   func visit(_ view: NSView) {
+    if let meter = view as? LevelView { checkMeter(meter) }
     if let input = view as? TimelineInputView {
       let rect = input.convert(input.bounds, to: root)
       areas[input.lane] = rect

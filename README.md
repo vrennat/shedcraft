@@ -113,8 +113,8 @@ Use `[` and `]` to step by bar.
 Importing a song finds its beats, chords, sections and stems. The **Analyze**
 menu runs any of these again. **Analyze Chords & Sections** charts the song on
 the current grid.
-It reads the separated bass and Other stems when both exist, which gives better
-chords than the original mix. This works offline with a manual grid. Run it
+Chord analysis uses Bass and Other, plus Guitar and Piano for six-part mixes.
+It falls back to the recording when a required part is missing or imported. This works offline with a manual grid. Run it
 again after changing the timing. Click a section above the overview to loop it. `Option+[` and `Option+]`
 move the loop between sections.
 
@@ -196,7 +196,7 @@ tempo, or run Detect Beats for a grid that follows tempo changes.
 
 ## Stems and pitch
 
-The mixer is one row at the bottom of the window. Each stem's bar is its level
+The mixer sits at the bottom of the window. Each stem's bar is its level
 meter and fader, and the … button beside M and S opens pitch following, octave up, its
 equalizer and file replacement. **Mix** switches between stems and the original and sets the
 channel mode. Click the amber channel indicator to restore stereo. Press E or
@@ -221,11 +221,14 @@ Shedcraft uses Apple’s AUTimePitch for playback and export. Each stem follows
 the song’s speed. **Follow Global Pitch** starts off for drums and on for the
 other stems, so you can change keys without transposing the drums.
 
-Open **Mix** (or **Original**) beside the stem strips and pick Drums, Bass, Vocals
-or Other under **Replace a stem with a file** to load each part.
+New songs use four stems. In **Mix** (or **Original**), choose **6 stems** and
+run separation to add Guitar and Piano. The [six-stem download](docs/six-stem.md)
+is 66 MB. A new split replaces all parts, including imported files.
+Undo restores the previous set. To replace just one, pick it under
+**Replace a stem with a file**.
 Auto-align searches two seconds either side of the original timing.
 Click the arrows beside an imported part and enter an offset in source frames to adjust it manually. Positive values
-delay the stem. Separated stems play by default. With all four at unity and their equalizers flat they add up to the
+delay the stem. Separated stems play by default. With all parts at unity and their equalizers flat they add up to the
 recording, because whatever the model loses goes into Other. **Original mix**
 bypasses the mixer. Exports follow
 the selected mix, including the bass octave and pitch locks.
@@ -237,8 +240,8 @@ memory use. No weights ship in the app. Imported parts and the practice player w
 
 | Shortcut | Action |
 |---|---|
-| Command-1 through 4 | Solo drums, bass, vocals or other |
-| Option-1 through 4 | Mute the corresponding part |
+| Command-1 through 6 | Solo drums, bass, vocals, other, guitar or piano |
+| Option-1 through 6 | Mute the corresponding part |
 | Command-Shift-D | Toggle Follow Global Pitch for drums, initially off |
 | Command-8 | Toggle bass up one octave |
 

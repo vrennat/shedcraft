@@ -281,7 +281,7 @@ private struct StemSketch: View {
       let lane = (size.height - 3 * 8) / 4
       let loop = CGRect(x: size.width * 0.42, y: 0, width: size.width * 0.2, height: size.height)
       context.fill(Path(roundedRect: loop, cornerRadius: 6), with: .color(Color.loopInk.opacity(0.14)))
-      for (row, kind) in StemKind.allCases.enumerated() {
+      for (row, kind) in SeparationModel.four.slots.enumerated() {
         let mid = CGFloat(row) * (lane + 8) + lane / 2
         let bars = Int(size.width / 4)
         for i in 0..<bars {
@@ -316,7 +316,7 @@ private struct StemSketch: View {
     case .vocals:
       let phrase = sin(t * .pi * 7) > -0.2 ? 1.0 : 0.0
       return CGFloat(phrase * (0.25 + 0.6 * noise(i, 3)) * swell)
-    case .other: return CGFloat((0.3 + 0.55 * noise(i, 5)) * swell)
+    case .other, .guitar, .piano: return CGFloat((0.3 + 0.55 * noise(i, 5)) * swell)
     }
   }
 }

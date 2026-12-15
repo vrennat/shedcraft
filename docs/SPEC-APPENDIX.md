@@ -13,12 +13,13 @@ Keep domain types flat, `Codable`, `Sendable`, and anchored exclusively in prima
 import Foundation
 
 public struct Project: Codable, Sendable, Identifiable {
-    public var schemaVersion: Int = 1
+    public var schemaVersion: Int = 2
     public var id: UUID
     public var title: String
     public var createdAt: Date
     public var updatedAt: Date
     public var primarySource: AudioSourceRef
+    public var separationModel = SeparationModel.four
     public var stems: [StemTrack] = []
     public var transport: TransportState = .init()
     public var conditioning: ConditioningState = .init()
@@ -69,7 +70,7 @@ public struct ConditioningState: Codable, Sendable {
 }
 
 public struct StemTrack: Codable, Sendable, Identifiable {
-    public enum Kind: String, Codable, Sendable { case drums, bass, vocals, other, external }
+    public enum Kind: String, Codable, Sendable { case drums, bass, vocals, other, guitar, piano }
     public var id: UUID
     public var kind: Kind
     public var label: String
@@ -175,8 +176,8 @@ Single shortcut specification for Shedcraft v1 (zero duplicate bindings). Single
 | Pitch `-1 st` / `+1 st` (`Option` for `±5¢`) | `;` / `'` (`Option+;` / `Option+'`) | — |
 | Reset Pitch to `0 st, 0¢` | `\` | — |
 | Toggle `Drums` Follow-Pitch Lock | `Cmd+Shift+D` | — |
-| Solo Stem `1..4` (`Drums`, `Bass`, `Vocals`, `Other`) | `Cmd+1` .. `Cmd+4` | Bindable via MIDI Learn |
-| Mute Stem `1..4` (`Drums`, `Bass`, `Vocals`, `Other`) | `Option+1` .. `Option+4` | Bindable via MIDI Learn |
+| Solo Stem `1..6` (`Drums`, `Bass`, `Vocals`, `Other`, `Guitar`, `Piano`) | `Cmd+1` .. `Cmd+6` | Bindable via MIDI Learn |
+| Mute Stem `1..6` (`Drums`, `Bass`, `Vocals`, `Other`, `Guitar`, `Piano`) | `Option+1` .. `Option+6` | Bindable via MIDI Learn |
 | Toggle `+8va` Bass Audition | `Cmd+8` | — |
 | Drop / Tap Measure Marker | `M` | — |
 | Drop / Tap Beat Marker | `B` | — |
@@ -200,7 +201,7 @@ Single shortcut specification for Shedcraft v1 (zero duplicate bindings). Single
 1. Persisted positions (`BeatAnchor`, `SongSection`, `ChordEvent`, `Marker`, `SavedLoop`) are primary-source sample frames (`Int64`), never stretched seconds.
 2. Source audio opens read-only (`O_RDONLY`) via security-scoped bookmarks + `SHA-256`; Shedcraft never mutates user audio files.
 3. VBR formats (`MP3`, `M4A`) decode to sample-indexed PCM on open so seeking to `sourceFrame` is exact.
-4. Projects are macOS directory packages (`Song.shed/`) holding `project.json` (`schemaVersion: 1`) and recomputable `cache/` (`NSURLIsExcludedFromBackupKey = true`).
+4. Projects are macOS directory packages (`Song.shed/`) holding `project.json` (`schemaVersion: 2`) and recomputable `cache/` (`NSURLIsExcludedFromBackupKey = true`).
 5. Saves use atomic temp-file write + `FileManager.replaceItemAt`, debounced autosave (`3 s` idle), and `UndoManager` (`Cmd+Z`); no WAL or schema migrator until schema v2.
 6. Cached stem WAVs (`cache/stems/*.wav`) match exact `primarySource.frameCount` and `sampleRate`.
 7. Cached analysis outputs record `generatorID` and input `SHA-256`; user-edited chords, sections, and locked barlines (`isUserEdited` / `isUserLocked`) survive re-analysis.
@@ -214,7 +215,7 @@ Single shortcut specification for Shedcraft v1 (zero duplicate bindings). Single
 
 ```text
 SongName.shed/
-├── project.json                 # Canonical JSON state (schemaVersion: 1); written atomically
+├── project.json                 # Canonical JSON state (schemaVersion: 2); written atomically
 └── cache/                       # NSURLIsExcludedFromBackupKey = true; safe to delete & rebuild
     ├── peaks.bin                # Multi-resolution float16 min/max waveform peaks
     ├── cqt.bin                  # Cached CQT frames for M5 piano roll (created on demand)
@@ -223,6 +224,8 @@ SongName.shed/
         ├── bass.wav
         ├── vocals.wav
         ├── other.wav
+        ├── guitar.wav           # Optional six-part mix
+        ├── piano.wav            # Optional six-part mix
         └── envelopes.bin        # 50 Hz float32 RMS curves per stem for M4 Expected-Activity Mask
 ```
 
@@ -258,7 +261,6 @@ SongName.shed/
 | `v1.x` | `SP-03` | Narrowband band-pass scrub | `Option`-drag pitch band in Piano Roll to solo a frequency register on dense voicings. |
 | `v1.x` | `LF-03` | Transcribe! `.xsc` read-only importer | Migrate markers, saved loops, tuning offset, and text blocks from `.xsc` files. |
 | `v1.x` | `LF-04` | External user-installed `yt-dlp` helper | Invoke user `/opt/homebrew/bin/yt-dlp` via explicit `argv` (zero bundled downloader code). |
-| `v1.x` | `ST-03` | 6-stem separation (`+ guitar, piano`) | Optional `htdemucs_6s` download once 4-stem artifacts and runtime choice are validated. |
 | `v1.x` | `PR-07` | Rolling practice take ring buffer & A/B | Pre-allocated 3-pass mic buffer to audition last pass vs target stem; Sparkle 2 updater. |
 | `v1.x` | `NT-04` | Timed lyric / text blocks | Bar-anchored text/lyric lane imported or typed alongside chord blocks. |
 | `v2` | `NT-03` | Integrated notation & guitar tab editor | Step-time/MIDI entry, key-aware enharmonics, fretboard solver, blended synth ([DECISIONS.md](DECISIONS.md#L10)). |
@@ -295,6 +297,7 @@ SongName.shed/
 | First-Party DSP MIR | A440, `ChordViterbiDSP`, Krumhansl key, chroma SSM + Foote sections | `Apache-2.0` | Calibrated on `CC0` McGill Billboard + synthetic audio | **Bundled** offline chords, key, and `A/B/C` sections (`0` downloads). |
 | `Beat This!` (`small0`) | Variable-tempo beat & downbeat tracking (no DBN) | `MIT` | **Explicit `MIT` grant** (CPJKU copyrighted-audio disclaimer) | **Bundled** (`~8.1 MB` FP32 to Core ML via `Scripts/convert-beat-this.py`); include notice. |
 | `Basic Pitch` | Polyphonic note + pitch-bend contour detection (`SP-01`) | `Apache-2.0` | **Explicit `Apache-2.0` grant** (trained partly on `NC` MAESTRO/MedleyDB) | **Bundled** (`~742 KB` official Core ML `.mlpackage` from `spotify/basic-pitch`). |
+| `HTDemucs v4` (`htdemucs_6s`) | 6 stems including guitar and piano | MIT | Unclear per maintainer | [Optional download](six-stem.md). |
 | `HTDemucs v4` (`htdemucs`) | 4-stem separation (`drums`, `bass`, `vocals`, `other`) | `MIT` | **Unclear** (README "not clear"; `MUSDB18-HQ` research-only/`NC`) | **1-Click Optional Download ONLY** (`~85 MB`); show personal/research-use sheet. |
 | `BTC` (`BTC-ISMIR19`) | Optional large-vocabulary transformer chords (`AN-02`) | `MIT` | **Unstated** (`CC BY-NC-SA` Isophonics + UsPop/RWC labels) | **1-Click Optional Download ONLY**; verify vs Python reference before registry entry. |
 
