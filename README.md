@@ -14,6 +14,9 @@ Open the disk image and drag Shedcraft to Applications. Or install with Homebrew
 brew install --cask vrennat/tap/shedcraft
 ```
 
+If Homebrew asks for approval, review the [Shedcraft cask](https://github.com/vrennat/homebrew-tap/blob/main/Casks/shedcraft.rb).
+To trust just this cask, run `brew trust --cask vrennat/tap/shedcraft`, then retry the install.
+
 ## First use
 
 Open a recording with Command-O or drop it on the welcome window. The first
