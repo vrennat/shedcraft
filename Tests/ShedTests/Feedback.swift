@@ -115,7 +115,7 @@ private let example = FeedbackMetadata(
 
 @Test func theHardwareModelFitsWhatTheServerAccepts() {
   let model = FeedbackContext.hardwareModel()
-  #expect(model.wholeMatch(of: /(?:Mac|MacBookAir|MacBookPro|Macmini|MacPro|iMac)\d{1,2},\d{1,2}/) != nil)
+  #expect(model.wholeMatch(of: /(?:Virtual)?(?:Mac|MacBookAir|MacBookPro|Macmini|MacPro|iMac)\d{1,2},\d{1,2}/) != nil)
 }
 
 @Test func statusCodesMapToPlainMessages() {

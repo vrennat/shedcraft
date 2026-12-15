@@ -114,6 +114,11 @@ it("rejects unknown keys, wrong types and bad metadata", async () => {
   expect(await rows()).toEqual([]);
 });
 
+it("accepts a virtual Mac model", async () => {
+  const v = valid();
+  expect((await post({ ...v, metadata: { ...v.metadata, hardwareModel: "VirtualMac2,1" } })).status).toBe(204);
+});
+
 it("checks the screenshot bytes against the declared type and size", async () => {
   expect((await post({ ...valid(), screenshot: { type: "image/png", data: jpeg() } })).status).toBe(400);
   expect((await post({ ...valid(), screenshot: { type: "image/jpeg", data: png() } })).status).toBe(400);

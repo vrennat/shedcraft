@@ -43,7 +43,7 @@ export const feedback = z.strictObject({
     appVersion: z.string().regex(/^0\.\d{1,4}(?:\.\d{1,4})?$/),
     build: z.string().regex(/^\d{1,9}$/),
     osVersion: z.string().regex(/^\d{1,2}\.\d{1,2}(?:\.\d{1,2})?$/),
-    hardwareModel: z.string().regex(/^(?:Mac|MacBookAir|MacBookPro|Macmini|MacPro|iMac)\d{1,2},\d{1,2}$/),
+    hardwareModel: z.string().regex(/^(?:Virtual)?(?:Mac|MacBookAir|MacBookPro|Macmini|MacPro|iMac)\d{1,2},\d{1,2}$/),
     screen: z.enum(["home", "song", "chart", "piano_roll"]),
     song: song.nullable(),
   }),
