@@ -39,7 +39,7 @@ extension ChartScore {
           previous = group.key
         }
         if let chord = group.chord { xml += try harmony(chord, transpose: 0) }
-        xml += group.musicXML(index: index)
+        xml += group.musicXML(index: index, bar: bar)
       }
       xml += "</measure>"
     }
@@ -48,7 +48,7 @@ extension ChartScore {
 }
 
 extension NoteScore.Group {
-  fileprivate func musicXML(index: Int) -> String {
+  fileprivate func musicXML(index: Int, bar: NoteScore.Bar) -> String {
     let type: String
     switch slots.count {
     case 16: type = "whole"
@@ -82,6 +82,19 @@ extension NoteScore.Group {
         let state =
           index == beam.lowerBound ? "begin" : index == beam.upperBound - 1 ? "end" : "continue"
         result += "<beam number=\"1\">\(state)</beam>"
+        if flags == 2 {
+          let left = index > beam.lowerBound && bar.groups[index - 1].flags == 2
+          let right = index + 1 < beam.upperBound && bar.groups[index + 1].flags == 2
+          let secondary: String
+          if left {
+            secondary = right ? "continue" : "end"
+          } else if right {
+            secondary = "begin"
+          } else {
+            secondary = index == beam.lowerBound ? "forward hook" : "backward hook"
+          }
+          result += "<beam number=\"2\">\(secondary)</beam>"
+        }
       }
       if !ties.isEmpty {
         result += "<notations>"

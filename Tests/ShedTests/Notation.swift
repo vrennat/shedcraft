@@ -131,3 +131,24 @@ import Testing
   paper.show(24000)
   #expect(paper.page == start)
 }
+
+@Test func tiesKeepSpellingAcrossKeyChanges() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await makeProject(dir, fixture(4))
+  p.bpm = 120
+  p.setKey(tonic: 7, minor: false)
+  p.setKey(tonic: 5, minor: false, in: 96000..<192000)
+  let notes = [
+    PitchNote(key: 66, start: 90000, end: 108000),
+    PitchNote(key: 66, start: 108000, end: 114000),
+    PitchNote(key: 67, start: 114000, end: 120000),
+  ]
+  let xml = try ChartScore(p).musicXML(notes: notes, range: 0..<192000)
+  let doc = try XMLDocument(data: xml)
+  let steps = try doc.nodes(forXPath: "//pitch/step").compactMap(\.stringValue)
+  #expect(steps == ["F", "F", "G", "G"])
+  let beams = try doc.nodes(forXPath: "//beam[@number='2']").compactMap(\.stringValue)
+  #expect(beams == ["begin", "end"])
+  #expect(try validateXML(xml, in: dir) == 0)
+}

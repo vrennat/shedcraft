@@ -102,6 +102,7 @@ public struct NoteScore: Sendable {
     cuts.formUnion(keys.keys.filter { $0 > first && $0 < limit })
     let stops = cuts.sorted()
     var active = [Int: Int]()
+    var onsetFifths = [Int: Int]()
     var key = project.key(at: range.lowerBound)
     var memory = [Int: Int]()
     var groups = [Group]()
@@ -119,14 +120,18 @@ public struct NoteScore: Sendable {
       }
       let attacks = starts[start] ?? [:]
       active = active.filter { $0.value > start }
-      for (pitch, release) in attacks { active[pitch] = max(active[pitch] ?? 0, release) }
+      for (pitch, release) in attacks {
+        active[pitch] = max(active[pitch] ?? 0, release)
+        // A tie continues the same written pitch through a change of key.
+        onsetFifths[pitch] = StaffPitch.fifths(key)
+      }
       var i = start
       while i < end {
         let value = [16, 12, 8, 6, 4, 3, 2, 1].first { $0 <= end - i }!
         let next = i + value
         let pitches = active.keys.sorted().map { pitch in
           StaffPitch(
-            pitch, fifths: StaffPitch.fifths(key), memory: &memory,
+            pitch, fifths: onsetFifths[pitch]!, memory: &memory,
             tieIn: i != start || attacks[pitch] == nil,
             tieOut: active[pitch]! > next && starts[next]?[pitch] == nil)
         }
