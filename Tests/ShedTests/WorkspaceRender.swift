@@ -130,57 +130,6 @@ private struct SilentTransport: Transport {
   return session
 }
 
-// cacheDisplay omits CAMetalLayers. Reuse the live encoder with a texture target.
-@MainActor private func captureWaves(in view: NSView, root: NSView, into bitmap: NSBitmapImageRep)
-  throws
-{
-  if let trace = view as? SpectrumTraceView, let layer = trace.layer,
-    let graphics = NSGraphicsContext(bitmapImageRep: bitmap)
-  {
-    var rect = trace.convert(trace.bounds, to: root)
-    if root.isFlipped { rect.origin.y = root.bounds.height - rect.maxY }
-    graphics.cgContext.translateBy(x: rect.minX, y: rect.minY)
-    layer.render(in: graphics.cgContext)
-  }
-  guard let wave = view as? WaveView else {
-    for child in view.subviews { try captureWaves(in: child, root: root, into: bitmap) }
-    return
-  }
-  let device = try #require(wave.device)
-  let size = wave.bounds.size
-  let desc = MTLTextureDescriptor.texture2DDescriptor(
-    pixelFormat: wave.colorPixelFormat,
-    width: Int(size.width), height: Int(size.height), mipmapped: false)
-  desc.usage = [.renderTarget, .shaderRead]
-  let texture = try #require(device.makeTexture(descriptor: desc))
-  let pass = MTLRenderPassDescriptor()
-  pass.colorAttachments[0].texture = texture
-  pass.colorAttachments[0].clearColor = wave.clearColor
-  pass.colorAttachments[0].loadAction = .clear
-  pass.colorAttachments[0].storeAction = .store
-  let command = try #require(device.makeCommandQueue()?.makeCommandBuffer())
-  let encoder = try #require(command.makeRenderCommandEncoder(descriptor: pass))
-  wave.encode(encoder, size: size)
-  encoder.endEncoding()
-  command.commit()
-  command.waitUntilCompleted()
-  try #require(command.status == .completed)
-  let image = try #require(
-    CIImage(mtlTexture: texture, options: [.colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!]))
-  let context = CIContext(mtlDevice: device)
-  let cgImage = try #require(context.createCGImage(image, from: image.extent))
-  var rect = wave.convert(wave.bounds, to: root)
-  if root.isFlipped { rect.origin.y = root.bounds.height - rect.maxY }
-  let graphics = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
-  graphics.cgContext.draw(cgImage, in: rect)
-  // The cursor is a view above the Metal layer, which the image above covered.
-  guard !wave.cursor.isHidden else { return }
-  var cursor = wave.cursor.convert(wave.cursor.bounds, to: root)
-  if root.isFlipped { cursor.origin.y = root.bounds.height - cursor.maxY }
-  graphics.cgContext.setFillColor(red: 1, green: 0.59, blue: 0.28, alpha: 1)
-  graphics.cgContext.fill(cursor)
-}
-
 /// Opt in with SHED_UI_RENDERS pointing to an output directory. Never order a window on screen.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))
 @MainActor func workspaceRender() async throws {

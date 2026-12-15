@@ -30,6 +30,7 @@ export async function start(token?: string, key?: string) {
         env: {
           [quota.name]: { type: "durable-object", worker: config.name, exportName: quota.class_name },
           [config.d1_databases[0].binding]: { type: "d1", id: "test" },
+          [config.r2_buckets[0].binding]: { type: "r2", name: "test-screenshots" },
           ...(key !== undefined ? { INSTALL_HMAC_KEY: { type: "text", value: key } } : {}),
           ...(token ? { SUMMARY_TOKEN: { type: "text", value: token } } : {}),
         },

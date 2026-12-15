@@ -1,3 +1,4 @@
+import { maxFeedbackBody, parseFeedback, type Feedback } from "./feedback";
 import { batch, installId, type Batch } from "./schema";
 
 export { DailyQuota } from "./quota";
@@ -6,13 +7,17 @@ const maxBytes = 65_536;
 const windowSeconds = 300;
 const batchLimit = 3;
 const retentionSeconds = 90 * 86_400;
+const feedbackWindowSeconds = 3_600;
+const feedbackLimit = 5;
 
 function empty(status: number) {
   return new Response(null, { status });
 }
 
-async function readBatch(request: Request): Promise<Batch | Response> {
-  if (Number(request.headers.get("Content-Length")) > maxBytes) return empty(413);
+async function readJson<T>(
+  request: Request, limit: number, parse: (value: unknown) => T | null,
+): Promise<T | Response> {
+  if (Number(request.headers.get("Content-Length")) > limit) return empty(413);
   if (request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
     return empty(415);
   }
@@ -20,13 +25,13 @@ async function readBatch(request: Request): Promise<Batch | Response> {
 
   // Enforce the byte limit even for streams with no Content-Length.
   const reader = request.body.getReader();
-  const buffer = new Uint8Array(maxBytes);
+  const buffer = new Uint8Array(limit);
   let length = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (length + value.byteLength > maxBytes) {
+      if (length + value.byteLength > limit) {
         await reader.cancel();
         return empty(413);
       }
@@ -34,8 +39,7 @@ async function readBatch(request: Request): Promise<Batch | Response> {
       length += value.byteLength;
     }
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(buffer.subarray(0, length));
-    const parsed = batch.safeParse(JSON.parse(text));
-    return parsed.success ? parsed.data : empty(400);
+    return parse(JSON.parse(text)) ?? empty(400);
   } catch {
     return empty(400);
   }
@@ -55,7 +59,10 @@ async function installTag(uuid: string, env: Env): Promise<string> {
 }
 
 async function ingest(request: Request, env: Env): Promise<Response> {
-  const data = await readBatch(request);
+  const data = await readJson<Batch>(request, maxBytes, value => {
+    const parsed = batch.safeParse(value);
+    return parsed.success ? parsed.data : null;
+  });
   if (data instanceof Response) return data;
 
   const tag = await installTag(data.installId, env);
@@ -79,6 +86,37 @@ async function ingest(request: Request, env: Env): Promise<Response> {
     events, windowSeconds, batchLimit, day,
   ).run();
   return result.meta.changes === 1 ? empty(204) : empty(429);
+}
+
+async function submitFeedback(request: Request, env: Env): Promise<Response> {
+  const data = await readJson<Feedback>(request, maxFeedbackBody, parseFeedback);
+  if (data instanceof Response) return data;
+
+  const tag = await installTag(data.installId, env);
+  const image = data.screenshot;
+  const bytes = 16 + new TextEncoder().encode(tag + data.text + JSON.stringify(data.metadata)).byteLength
+    + (image?.bytes.byteLength ?? 0);
+  const day = await env.QUOTA.getByName("global").reserveFeedback(bytes);
+  if (day === null) return empty(429);
+
+  const key = image ? `feedback/${crypto.randomUUID()}.${image.type === "image/png" ? "png" : "jpg"}` : null;
+  if (image && key) await env.SCREENSHOTS.put(key, image.bytes, { httpMetadata: { contentType: image.type } });
+
+  const m = data.metadata;
+  const result = await env.DB.prepare(`
+    INSERT INTO feedback (install_id, received_at, schema_version, message, app_version, build, os_version,
+      hardware_model, screen, song_open, song_seconds, song_bpm, song_key, screenshot_key, screenshot_type)
+    SELECT ?1, unixepoch(), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
+    WHERE unixepoch() / 86400 = ?17
+      AND (SELECT count(*) FROM feedback WHERE install_id = ?1 AND received_at > unixepoch() - ?15) < ?16
+  `).bind(
+    tag, 1, data.text, m.appVersion, m.build, m.osVersion, m.hardwareModel, m.screen,
+    m.song ? 1 : 0, m.song?.seconds ?? null, m.song?.bpm ?? null, m.song?.key ?? null,
+    key, image?.type ?? null, feedbackWindowSeconds, feedbackLimit, day,
+  ).run();
+  if (result.meta.changes === 1) return empty(204);
+  if (key) await env.SCREENSHOTS.delete(key);
+  return empty(429);
 }
 
 async function summary(request: Request, env: Env): Promise<Response> {
@@ -108,12 +146,20 @@ export default {
       if (request.method === "GET" && path === "/v1/health") return Response.json({ ok: true });
       if (request.method === "GET" && path === "/v1/summary") return await summary(request, env);
       if (request.method === "POST" && path === "/v1/events") return await ingest(request, env);
+      if (request.method === "POST" && path === "/v1/feedback") return await submitFeedback(request, env);
       if (request.method === "DELETE" && path.startsWith("/v1/installs/")) {
         const id = installId.safeParse(path.slice("/v1/installs/".length));
         if (!id.success) return empty(400);
         const tag = await installTag(id.data, env);
         if (await env.QUOTA.getByName("global").reserve(null) === null) return empty(429);
-        await env.DB.prepare("DELETE FROM batches WHERE install_id = ?1").bind(tag).run();
+        const { results } = await env.DB.prepare(
+          "SELECT screenshot_key FROM feedback WHERE install_id = ?1 AND screenshot_key IS NOT NULL",
+        ).bind(tag).all<{ screenshot_key: string }>();
+        if (results.length > 0) await env.SCREENSHOTS.delete(results.map(r => r.screenshot_key));
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM batches WHERE install_id = ?1").bind(tag),
+          env.DB.prepare("DELETE FROM feedback WHERE install_id = ?1").bind(tag),
+        ]);
         return empty(204);
       }
       return empty(404);
@@ -134,6 +180,17 @@ export default {
     // More than three full days of admissions per run, with bounded D1 work.
     for (let chunk = 0; chunk < 20; chunk++) {
       if ((await prune.run()).meta.changes < chunkSize) break;
+    }
+    // Screenshots go first, so a failed run leaves rows that still point at them.
+    for (let chunk = 0; chunk < 20; chunk++) {
+      const { results } = await env.DB.prepare(`
+        SELECT rowid, screenshot_key FROM feedback WHERE received_at < ?1 ORDER BY received_at LIMIT ?2
+      `).bind(cutoff, chunkSize).all<{ rowid: number; screenshot_key: string | null }>();
+      if (results.length === 0) break;
+      const keys = results.flatMap(r => (r.screenshot_key ? [r.screenshot_key] : []));
+      if (keys.length > 0) await env.SCREENSHOTS.delete(keys);
+      await env.DB.batch(results.map(r => env.DB.prepare("DELETE FROM feedback WHERE rowid = ?1").bind(r.rowid)));
+      if (results.length < chunkSize) break;
     }
   },
 } satisfies ExportedHandler<Env>;

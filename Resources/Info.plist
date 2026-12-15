@@ -52,6 +52,8 @@
 	<string>Detect pauses in your playing to restart the practice loop. Audio stays on this Mac and is never recorded.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>ShedFeedbackURL</key>
+	<string></string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
