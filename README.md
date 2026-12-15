@@ -227,6 +227,19 @@ See the [M1 results and manual checks](docs/m1-verification.md),
 [M2 results](docs/m2-verification.md), [M3 results](docs/m3-verification.md),
 [M4 results](docs/m4-verification.md), [M5 results](docs/m5-verification.md) and [blind listening protocol](docs/bakeoff.md).
 
+To score tempo, beats, chords, keys and sections against public datasets:
+
+```sh
+scripts/eval-data.py fetch
+scripts/eval-data.py convert
+SHED_EVAL="${SHED_DATA:-/Volumes/thunderbay/datasets/mir}/eval/rwc" swift test -Xswiftc -O -Xcxx -O3 --filter accuracy
+```
+
+Data goes to `$SHED_DATA`, which defaults to `/Volumes/thunderbay/datasets/mir`,
+and the default sets need about 45 GB with archives and unpacked copies. Keep it
+out of the repository. Several licenses forbid commercial use or redistribution;
+see [the manifest](scripts/eval-data.json).
+
 Run `scripts/package-dmg.sh` without release variables for an ad-hoc signed local
 image in .build/distribution. Move an existing image before rerunning. For an
 authorized release, SHED_DEVELOPER_ID selects a Developer ID Application

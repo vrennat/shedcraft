@@ -1,0 +1,142 @@
+{
+  "tiny-aam": {
+    "license": "CC-BY-4.0",
+    "note": "20 synthetic mixes, for checking the pipeline",
+    "default": true,
+    "files": [
+      {
+        "name": "tinyAAM.zip",
+        "url": "https://zenodo.org/records/6771120/files/tinyAAM.zip?download=1",
+        "bytes": 168412253,
+        "md5": "9121d5ae106747e67721bde0d55f9e00"
+      }
+    ]
+  },
+  "aam": {
+    "license": "CC-BY-4.0",
+    "note": "1000 synthetic mixes: chords, beats, downbeats, tempo, key, sections",
+    "default": true,
+    "files": [
+      {
+        "name": "0001-1000-audio-mixes.zip",
+        "url": "https://zenodo.org/records/5794629/files/0001-1000-audio-mixes.zip?download=1",
+        "bytes": 14710551938,
+        "md5": "55feacbd10405191098f1906174c374b"
+      },
+      {
+        "name": "0001-1000-annotations-v1.1.0.zip",
+        "url": "https://zenodo.org/records/5794629/files/0001-1000-annotations-v1.1.0.zip?download=1",
+        "bytes": 8451769,
+        "md5": "fab44c247f53292e7f4c37d4850aed70"
+      }
+    ]
+  },
+  "rwc": {
+    "license": "CC-BY-NC-4.0",
+    "note": "100 real pop songs: chords, beats, downbeats, sections",
+    "default": true,
+    "files": [
+      {
+        "name": "RWC-P.zip",
+        "url": "https://zenodo.org/records/18656623/files/RWC-P.zip?download=1",
+        "bytes": 4071840278,
+        "md5": "960a11a2d7fb603ad0dae8428f53d4f0"
+      },
+      {
+        "name": "rwc-annotations-0a1a6c31dbe73a7f5d44f7caef8cd0999402a4c2.zip",
+        "url": "https://codeload.github.com/rwc-music/rwc-annotations/zip/0a1a6c31dbe73a7f5d44f7caef8cd0999402a4c2"
+      },
+      {
+        "name": "rwc-annotations-archive-994499597853664890b517711f97df9f47c0358a.zip",
+        "url": "https://codeload.github.com/rwc-music/rwc-annotations-archive/zip/994499597853664890b517711f97df9f47c0358a"
+      }
+    ]
+  },
+  "ballroom": {
+    "license": "audio: no license found at source (mirdata states CC-BY-NC-SA-4.0); annotation repo has no license file",
+    "note": "698 dance excerpts: beats, downbeats, tempo",
+    "default": true,
+    "files": [
+      {
+        "name": "data1.tar.gz",
+        "url": "https://mtg.upf.edu/ismir2004/contest/tempoContest/data1.tar.gz",
+        "bytes": 1453888083,
+        "md5": "2872a3e52070bc342a4510a95e2fa0b8"
+      },
+      {
+        "name": "data2.tar.gz",
+        "url": "https://mtg.upf.edu/ismir2004/contest/tempoContest/data2.tar.gz",
+        "bytes": 13563,
+        "md5": "4a0ec5518bbb4dbf3ab02de0383b0994"
+      },
+      {
+        "name": "BallroomAnnotations-1db08914a8ae15edb01f104046e30bad88effe67.zip",
+        "url": "https://codeload.github.com/CPJKU/BallroomAnnotations/zip/1db08914a8ae15edb01f104046e30bad88effe67"
+      }
+    ]
+  },
+  "giantsteps-key": {
+    "license": "CC-BY-SA-4.0 (record); audio is Beatport previews",
+    "note": "600 EDM previews: key",
+    "default": true,
+    "files": [
+      {
+        "name": "audio.zip",
+        "url": "https://zenodo.org/records/4153506/files/audio.zip?download=1",
+        "bytes": 855761126,
+        "md5": "8ec9ade888d5a88ce435d7fda031929b"
+      },
+      {
+        "name": "annotations.zip",
+        "url": "https://zenodo.org/records/4153506/files/annotations.zip?download=1",
+        "bytes": 408580,
+        "md5": "603183d92916313c97dae51edac7655f"
+      }
+    ]
+  },
+  "schubert": {
+    "license": "CC-BY-3.0 record; SC06 audio must not be redistributed modified; HU33 and other sources public domain",
+    "note": "48 voice and piano recordings: chords, keys",
+    "default": true,
+    "files": [
+      {
+        "name": "Schubert_Winterreise_Dataset_v2-1.zip",
+        "url": "https://zenodo.org/records/10839767/files/Schubert_Winterreise_Dataset_v2-1.zip?download=1",
+        "bytes": 517380038,
+        "md5": "591c377c6d3db522fd159b8b70180978"
+      }
+    ]
+  },
+  "guitarset": {
+    "license": "CC-BY-4.0",
+    "note": "guitar note transcription; not scored yet",
+    "default": false,
+    "files": [
+      {
+        "name": "annotation.zip",
+        "url": "https://zenodo.org/records/3371780/files/annotation.zip?download=1",
+        "bytes": 39132574,
+        "md5": "b39b78e63d3446f2e54ddb7a54df9b10"
+      },
+      {
+        "name": "audio_mono-mic.zip",
+        "url": "https://zenodo.org/records/3371780/files/audio_mono-mic.zip?download=1",
+        "bytes": 656927981,
+        "md5": "275966d6610ac34999b58426beb119c3"
+      }
+    ]
+  },
+  "musdb18hq": {
+    "license": "other-nc: educational, non-commercial",
+    "note": "stem separation; not scored yet",
+    "default": false,
+    "files": [
+      {
+        "name": "musdb18hq.zip",
+        "url": "https://zenodo.org/records/3338373/files/musdb18hq.zip?download=1",
+        "bytes": 22656664047,
+        "md5": "12d4f2ecd55245a4688754dd76363103"
+      }
+    ]
+  }
+}
