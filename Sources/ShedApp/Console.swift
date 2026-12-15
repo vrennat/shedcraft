@@ -239,7 +239,7 @@ private struct Strip: View, @MainActor Equatable {
     }
     .buttonStyle(.plain)
     .accessibilityLabel("\(title) options")
-    .tip("\(title) options", "Pitch following, this stem's equalizer and replacing it.")
+    .tip("\(title) options", "Listen then play, pitch, equalizer and file replacement.")
     .popover(isPresented: $open, arrowEdge: .top) {
       StemPanel(s: s, stem: stem) { open = false }
     }
@@ -336,6 +336,19 @@ struct StemPanel: View {
         Circle().fill(stem.kind.color).frame(width: 8, height: 8)
         Text(stem.external?.name ?? stem.kind.rawValue.capitalized)
           .font(.headline).lineLimit(1).truncationMode(.middle)
+      }
+      if s.p.stems.count > 1 {
+        Button {
+          s.alternate(s.alternating == stem.kind ? nil : stem.kind)
+          close()
+        } label: {
+          Text(s.alternating == stem.kind ? "Stop alternating" : "Listen, then play")
+            .frame(maxWidth: .infinity)
+        }
+        .disabled(!s.canAlternate)
+        .tip("Listen, then play", s.canAlternate
+          ? "Hear this part solo, then play it with the rest of the band. Repeats until stopped."
+          : "Loop a phrase and select Stems in Mix first.")
       }
       PanelRow(title: "Follow pitch shift") {
         Toggle("Follow pitch shift", isOn: s.binding(stem, \.followsGlobalPitch))

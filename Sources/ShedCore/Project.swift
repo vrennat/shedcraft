@@ -74,7 +74,10 @@ public struct SavedLoop: Codable, Equatable, Sendable, Identifiable {
   public var id = UUID()
   public var name: String
   public var a, b: SourceFrame
-  public init(_ name: String, _ a: SourceFrame, _ b: SourceFrame) {
+  /// A custom riff can have the exact same endpoints as a section.
+  public internal(set) var fixedRange: Bool?
+  public init(_ name: String, _ a: SourceFrame, _ b: SourceFrame, fixedRange: Bool? = nil) {
+    self.fixedRange = fixedRange
     self.name = name
     self.a = a
     self.b = b
@@ -102,6 +105,8 @@ public struct Project: Codable, Equatable, Sendable {
   public var semitones = 0, countIn = 0
   public var snap = false, metronome = false, loop = false, trainer = false
   public var anchor: SourceFrame = 0, grid: SourceFrame = 0, a: SourceFrame = 0, b: SourceFrame
+  /// Manually selected A–B points stay put. Legacy loops can follow a matching section.
+  public var fixedLoopRange: Bool?
   public var step = 5, passes = 3, target = 100
   public var practice: PracticeConfig?
   public var resolvedPractice: PracticeConfig {
@@ -121,6 +126,8 @@ public struct Project: Codable, Equatable, Sendable {
   public var chartOrigin: ChartOrigin?
   public var beatGrid: BeatGrid?
   public var sections = [SongSection]()
+  /// Structural edits pin the form to the recording. Older projects omit this flag.
+  public internal(set) var manualSectionLayout: Bool?
   public var chords = [ChordEvent]()
   /// Edited parts in source frames. A missing part uses detection, an empty one is silent.
   public var noteParts = [StemKind?: [PitchNote]]()

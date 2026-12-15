@@ -42,7 +42,10 @@ func mainThreadCosts() async throws {
     ChordEvent(
       startFrame: beats[$0], endFrame: beats[$0 + 2], rootPitchClass: $0 % 12, quality: "m7")
   }
-  project.sections = [SongSection(startFrame: 0, endFrame: project.primarySource.frameCount, label: "A")]
+  let starts = [Int64(0)] + stride(from: 32, to: 380, by: 32).map { beats[$0] }
+  project.sections = zip(starts, starts.dropFirst() + [project.primarySource.frameCount]).map {
+    SongSection(startFrame: $0.0, endFrame: $0.1, label: "Verse")
+  }
   project.setKey(tonic: 7, minor: true)
   try project.validate()
   session.p = project
@@ -118,6 +121,30 @@ func mainThreadCosts() async throws {
         Levels(stems: [Float(tick % 7) / 10, 0.2, 0.3, 0.4, 0.5, 0.6], output: [0.5, 0.4], scope: []),
         rate: 48000, elapsed: 1 / 30)
     }
+    func findStrip(_ view: NSView) -> SectionInputView? {
+      if let strip = view as? SectionInputView { return strip }
+      for child in view.subviews {
+        if let found = findStrip(child) { return found }
+      }
+      return nil
+    }
+    let strip = try #require(findStrip(root))
+    let x = session.timeline.song.x(starts[1], strip.bounds.width)
+    func mouse(_ type: NSEvent.EventType, _ offset: CGFloat) throws -> NSEvent {
+      let location = strip.convert(NSPoint(x: x + offset, y: strip.bounds.midY), to: nil)
+      return try #require(NSEvent.mouseEvent(
+        with: type, location: location, modifierFlags: .option, timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    }
+    let drags = try (0..<60).map { try mouse(.leftMouseDragged, CGFloat($0 + 2)) }
+    strip.mouseDown(with: try mouse(.leftMouseDown, 0))
+    var index = 0
+    measure("section drag step") {
+      strip.mouseDragged(with: drags[index % drags.count])
+      index += 1
+    }
+    strip.cancelOperation(nil)
+    #expect(session.p.sections == project.sections)
     session.holding = { true }
     measure("fader drag step") {
       tick += 1

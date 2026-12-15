@@ -87,6 +87,13 @@ file again. Shedcraft verifies its contents and audio format.
 Command-E offers audio, chart and detected-note formats. Export audio to a
 new WAV or M4A file. The click, count-in and reference tone are monitor-only.
 
+To trade passes with the recording, loop a phrase and choose **Stems** in
+**Mix**. Open **…** on the part you want to learn, choose **Listen, then play**,
+and start playback. The first pass solos that part. The next plays the other
+parts so you can take its place. The speed trainer counts each pair as one pass.
+Click **×** beside the part name to return to your mix. Exports use your saved
+mix settings.
+
 ## Hands-free practice
 
 Use headphones or a direct instrument input. Choose the input in macOS Sound
@@ -129,7 +136,15 @@ and Piano for six-part mixes. If a required part is missing or imported, it
 uses the recording. You can do this offline with a manual grid.
 
 Click a section above the overview to loop it. `Option+[` and `Option+]`
-move the loop between sections.
+move the loop between sections. Drag a divider to a barline or hold Option
+while dragging for a free cut. Right-click a section to rename, split, merge
+or delete it. Deleting a section gives its time to a neighbor and keeps all
+the audio. For an exact cut, choose **Markers → Split Section at Playhead**.
+This also works before analysis.
+
+Loops made by clicking a section follow its boundaries, including saved loops.
+A–B ranges you draw yourself stay in place. Command-Z undoes one edit at a time.
+Once you edit the layout, running analysis again keeps your section boundaries.
 
 Press C to show or hide the chart. Choose Concert, Roman or Nashville, and
 use the Key menu to change the current section, key segment or whole song.

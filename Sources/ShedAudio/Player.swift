@@ -4,8 +4,14 @@ import ShedDSP
 import Synchronization
 
 extension Project {
-  func settings(tone: Bool = false) -> ShedSettings {
+  func settings(tone: Bool = false, alternating: StemKind? = nil) -> ShedSettings {
     var s = ShedSettings()
+    if loop, !originalMix, let alternating,
+      stems.contains(where: { $0.kind == alternating }),
+      stems.contains(where: { $0.kind != alternating })
+    {
+      s.alternatingStem = Int32(alternating.slot + 1)
+    }
     let solo = stems.contains(where: \.isSoloed)
     var voices = Array(repeating: ShedVoice(), count: Int(ShedStemCount))
     let config = resolvedPractice
@@ -18,7 +24,7 @@ extension Project {
       voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
       voices[i].offset = stem.alignmentOffsetFrames
       if let equalizer = stem.equalizer { EQ.write(equalizer.applied, to: &s.stemBands, row: i) }
-      if !stem.isMuted && (!solo || stem.isSoloed) {
+      if s.alternatingStem != 0 || (!stem.isMuted && (!solo || stem.isSoloed)) {
         voices[i].gain = Float(pow(10, stem.gainDB / 20))
       }
     }
@@ -45,6 +51,7 @@ extension Project {
 public struct Position: Sendable {
   public let armed, signalPresent: Bool
   public let frame: Int64, playing: Bool, speed: Double, count: Int
+  public var backingPass = false
 }
 
 public typealias StemAudio = [UUID: PCM]
@@ -232,6 +239,11 @@ public final class Player {
   public func send(
     _ p: Project, audio: StemAudio = [:], tone: Bool, frame: Int64 = -1, playing: Int32 = -1
   ) -> Bool {
+    send(p, audio: audio, tone: tone, frame: frame, playing: playing, alternating: nil)
+  }
+  public func send(
+    _ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32, alternating: StemKind?
+  ) -> Bool {
     let timing = p.resolvedGrid
     if timing != stagedGrid {
       let frames = timing.beats.map(\.sourceFrame)
@@ -240,7 +252,8 @@ public final class Player {
     }
     // The device can change between plays.
     if frame >= 0 || playing >= 0 { output.refresh() }
-    return stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
+    return stage(graph, p, audio, &loaded)
+      && shedSend(graph, p.settings(tone: tone, alternating: alternating), frame, playing)
   }
   /// Take the peaks without copying the equalizer's scope samples.
   public func meterPeaks() -> Levels {

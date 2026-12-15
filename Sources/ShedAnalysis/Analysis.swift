@@ -137,11 +137,16 @@ public struct ChartAnalysis: Sendable {
       generatorID: "chord_viterbi_foote_v1", sourceSHA256: source.sha256)
     next.chords = try merge(chords, live.chords)
     next.keys = try merge(keys, live.keys)
-    let cuts = grid.beats.filter {
-      $0.isDownbeat && live.validLoop(0, $0.sourceFrame)
-        && live.validLoop($0.sourceFrame, source.frameCount)
+    // A structural edit makes the live section map authoritative, including
+    // off-grid pickups and any cuts removed by a merge. Renames still align.
+    if live.manualSectionLayout != true {
+      let cuts = grid.beats.filter {
+        $0.isDownbeat && live.validLoop(0, $0.sourceFrame)
+          && live.validLoop($0.sourceFrame, source.frameCount)
+      }
+      next.sections = try merge(sections, live.sections, boundaries: cuts.map(\.sourceFrame))
+      next.followSectionLoops(from: live)
     }
-    next.sections = try merge(sections, live.sections, boundaries: cuts.map(\.sourceFrame))
     guard
       next.sections.count <= 1
         || next.sections.allSatisfy({ live.validLoop($0.startFrame, $0.endFrame) })

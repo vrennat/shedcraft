@@ -141,6 +141,29 @@ struct SilentTransport: Transport {
   return session
 }
 
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))
+@MainActor func sectionRender() async throws {
+  _ = NSApplication.shared
+  let folder = URL(
+    fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_UI_RENDERS"]))
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let s = try rehearsal(URL(fileURLWithPath: #filePath), model: .six)
+  defer { s.rollCache.close() }
+  s.rollVisible = false
+  s.chartVisible = true
+  s.alternate(.piano)
+  try #require(s.alternating == .piano)
+  for light in [false, true] {
+    let style = light ? "light" : "dark"
+    try await render(s, 1000, 660, light: light, to: folder.appending(path: "sections-\(style).png"))
+    try await render(s, 1440, 900, light: light, to: folder.appending(path: "sections-wide-\(style).png"))
+  }
+  try await render(s, 1000, 660, light: false, to: folder.appending(path: "section-drag.png"),
+                   previewCut: true)
+  s.alternate(.bass)
+  try await renderPanels(s, to: folder.appending(path: "practice-panels.png"))
+}
+
 /// Opt in with SHED_UI_RENDERS pointing to an output directory. Never order a window on screen.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))
 @MainActor func workspaceRender() async throws {
@@ -461,7 +484,7 @@ struct SilentTransport: Transport {
 }
 
 @MainActor private func render(
-  _ session: Session, _ width: Int, _ height: Int, light: Bool, to url: URL
+  _ session: Session, _ width: Int, _ height: Int, light: Bool, to url: URL, previewCut: Bool = false
 ) async throws {
   let workspace = practiceWorkspace(session)
   let frame = NSRect(x: 0, y: 0, width: width, height: height)
@@ -480,7 +503,25 @@ struct SilentTransport: Transport {
   }
   #expect(root.bounds.size == frame.size)
   #expect(!window.isVisible)
-  try checkTimeSurfaces(root, roll: session.rollVisible)
+  let strip = try checkTimeSurfaces(
+    root, roll: session.rollVisible, sections: !session.timelineSections.isEmpty)
+  if previewCut {
+    let view = try #require(strip)
+    let before = session.p
+    let offset = session.timeline.song.x(before.sections[1].startFrame, view.bounds.width)
+    func event(_ kind: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
+      let pt = view.convert(NSPoint(x: x, y: view.bounds.midY), to: nil)
+      try #require(root.hitTest(pt) === view)
+      return try #require(NSEvent.mouseEvent(
+        with: kind, location: pt, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    }
+    view.mouseDown(with: try event(.leftMouseDown, offset))
+    view.mouseDragged(with: try event(.leftMouseDragged, offset + 50))
+    try await Task.sleep(for: .milliseconds(120))
+    root.layoutSubtreeIfNeeded()
+    #expect(session.p == before)
+  }
   let bitmap = try #require(
     NSBitmapImageRep(
       bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width),
@@ -490,16 +531,26 @@ struct SilentTransport: Transport {
   try captureWaves(in: root, root: root, into: bitmap)
   let png = try #require(bitmap.representation(using: .png, properties: [:]))
   try png.write(to: url)
+  if previewCut { strip?.cancelOperation(nil) }
   window.contentViewController = nil
 }
 
-@MainActor private func checkTimeSurfaces(_ root: NSView, roll: Bool) throws {
+@MainActor private func checkTimeSurfaces(_ root: NSView, roll: Bool, sections: Bool) throws
+  -> SectionInputView?
+{
+  var strip: SectionInputView?
   var areas = [TimelineInput.Lane: CGRect]()
   // A collapsed mixer still produces a PNG, with names painted over gain controls.
   func checkMeter(_ view: LevelView) {
     #expect(view.bounds.width >= 40)
   }
   func visit(_ view: NSView) {
+    if let input = view as? SectionInputView {
+      let rect = input.convert(input.bounds, to: root)
+      strip = input
+      let middle = CGPoint(x: rect.midX, y: rect.midY)
+      #expect(root.hitTest(root.convert(middle, to: root.superview)) === input)
+    }
     if let meter = view as? LevelView { checkMeter(meter) }
     if let input = view as? TimelineInputView {
       let rect = input.convert(input.bounds, to: root)
@@ -512,10 +563,19 @@ struct SilentTransport: Transport {
   visit(root)
   #expect(areas.count == (roll ? 4 : 3))
   let wave = try #require(areas[.waveform])
+  if sections {
+    let view = try #require(strip)
+    let area = view.convert(view.bounds, to: root)
+    let overview = try #require(areas[.overview])
+    #expect(area.width == overview.width && area.minX == overview.minX && area.height >= 18)
+  } else {
+    #expect(strip == nil)
+  }
   #expect(wave.width >= 900)
   #expect(wave.height >= 56)
   for lane in roll ? [TimelineInput.Lane.roll, .ruler] : [.ruler] {
     let area = try #require(areas[lane])
     #expect(area.minX == wave.minX && area.width == wave.width)
   }
+  return strip
 }

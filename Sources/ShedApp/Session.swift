@@ -56,10 +56,16 @@ protocol Transport {
   func poll(at time: Double) -> Position?
   func levels(includeScope: Bool) -> Levels?
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32,
+    alternating: StemKind?) -> Bool
   func scope(_ stem: StemKind?)
 }
 extension Transport {
   var outputStalled: Bool { false }
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32,
+    alternating: StemKind?) -> Bool {
+    send(p, audio: audio, tone: tone, frame: frame, playing: playing)
+  }
   // Test transports have no audio to meter.
   func levels(includeScope: Bool) -> Levels? { nil }
   func scope(_ stem: StemKind?) {}
@@ -213,6 +219,8 @@ extension Player: Transport {
   }
   let readout: Readout
   var playing = false
+  private(set) var alternating: StemKind?
+  private(set) var backingPass = false
   var tone = false
   var speed: Double
   var count = 0
@@ -354,6 +362,7 @@ extension Player: Transport {
       if playbackFailure == Self.outputWarning { playbackFailure = "" }
     }
     guard let pos = position else { return }
+    if alternating != nil && backingPass != pos.backingPass { backingPass = pos.backingPass }
     if mic.armed != pos.armed { mic.armed = pos.armed }
     if mic.signalPresent != pos.signalPresent { mic.signalPresent = pos.signalPresent }
     frame = pos.frame
@@ -366,6 +375,7 @@ extension Player: Transport {
     if speed != pos.speed { speed = pos.speed }
     if count != pos.count { count = pos.count }
   }
+  private static let updateWarning = "Could not update playback."
   private static let outputWarning = "Audio stopped. Check Sound settings and relaunch Shedcraft."
 
   // A queued restart may not yet have reached the display.
@@ -468,10 +478,36 @@ extension Player: Transport {
       perform(action)
     }
   }
+  var canAlternate: Bool {
+    p.loop && !p.originalMix && hasStems && p.stems.count >= 2
+  }
+
+  /// Preview the two mixes without touching the document, undo stack or export.
+  func alternate(_ kind: StemKind?) {
+    guard !suspended, kind != alternating else { return }
+    if let kind, !canAlternate || !p.stems.contains(where: { $0.kind == kind }) { return }
+    let start = kind == nil ? -1 : p.a
+    guard player.send(monitor, audio: audio, tone: tone, frame: start, playing: -1, alternating: kind)
+    else {
+      playbackFailure = Self.updateWarning
+      return
+    }
+    if playbackFailure == Self.updateWarning { playbackFailure = "" }
+    alternating = kind
+    backingPass = false
+    if start >= 0 {
+      frame = start
+      timeline.reveal(start)
+    }
+  }
+
   func send(frame: Int64 = -1, playing: Int32 = -1) {
     if lostOutput && tone { tone = false }
-    if !player.send(monitor, audio: audio, tone: tone, frame: frame, playing: playing) {
-      playbackFailure = "Could not update playback."
+    if !player.send(monitor, audio: audio, tone: tone, frame: frame, playing: playing,
+      alternating: alternating) {
+      playbackFailure = Self.updateWarning
+    } else if playbackFailure == Self.updateWarning {
+      playbackFailure = ""
     }
   }
   func binding<T>(_ key: WritableKeyPath<Project, T>) -> Binding<T> {
@@ -523,8 +559,22 @@ extension Player: Transport {
     if old.beatGrid != next.beatGrid || old.bpm != next.bpm || old.grid != next.grid {
       timing = next.resolvedGrid
     }
+    if alternating != nil && (!next.loop || next.originalMix || old.stems.map(\.id) != next.stems.map(\.id)
+      || zip(old.stems, next.stems).contains(where: {
+        $0.isMuted != $1.isMuted || $0.isSoloed != $1.isSoloed
+      })) {
+      alternating = nil
+      backingPass = false
+    }
     p = next
-    if !reconfigure { send() }
+    if old.sections != next.sections && next.loop && (old.a != next.a || old.b != next.b)
+        && (frame == old.a || frame < next.a || frame >= next.b) {
+      frame = next.a
+      timeline.reveal(frame)
+      send(frame: frame)
+    } else if !reconfigure {
+      send()
+    }
     checkpointDue = true
     flushCheckpoint()
     autosave?.cancel()
@@ -629,9 +679,10 @@ extension Player: Transport {
     timeline.reveal(k)
     send(frame: k)
   }
-  func select(_ a: Int64, _ b: Int64) {
+  func select(_ a: Int64, _ b: Int64, fixedRange: Bool? = true) {
     guard p.validLoop(a, b) else { return }
     edit {
+      $0.fixedLoopRange = fixedRange
       $0.a = a
       $0.b = b
       $0.loop = true
@@ -645,7 +696,7 @@ extension Player: Transport {
   /// stays on, so the view moves again if playback leaves the part.
   func practice(_ a: Int64, _ b: Int64) {
     guard p.validLoop(a, b) else { return }
-    select(a, b)
+    select(a, b, fixedRange: nil)
     let margin = (b - a) / 20
     timeline.fit(a - margin..<b + margin)
     timeline.resume(a)
@@ -760,12 +811,14 @@ extension Player: Transport {
       practice(a, starts.first { $0 > a } ?? length)
     case .start:
       edit {
+        $0.fixedLoopRange = true
         $0.a = frame
         if !$0.validLoop(frame, $0.b) { $0.b = length }
       }
     case .end:
       if p.validLoop(p.a, frame) {
         edit {
+          $0.fixedLoopRange = true
           $0.b = frame
           $0.loop = true
         }

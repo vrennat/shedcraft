@@ -9,10 +9,58 @@ import Testing
 private final class MixerTransport: Transport {
   var renderFailed = false
   var accept = true
+  var target: StemKind?
+  var start: Int64 = -1
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32,
+            alternating: StemKind?) -> Bool {
+    guard send(p, audio: audio, tone: tone, frame: frame, playing: playing) else { return false }
+    target = alternating
+    start = frame
+    return true
+  }
   func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     accept && p.stems.allSatisfy { audio[$0.id] != nil }
   }
+}
+
+@Test @MainActor func alternatingPracticeControls() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "source.wav")
+  try fixture(1).write(file)
+  let track = try await Track.open(file)
+  let transport = MixerTransport()
+  let s = Session(track, url: file, player: transport, recovery: RecoverySnapshot(in: dir))
+  defer { s.close() }
+  let model = SeparationModel.six
+  let stems = try model.sources.map {
+    try StemAsset(track.pcm, kind: $0, generator: model.rawValue, source: track.project.primarySource)
+  }
+  try s.install(stems, replacingWith: model)
+  s.alternate(.bass)
+  #expect(s.alternating == nil)
+  s.select(3000, 36000)
+  s.undo.removeAllActions()
+  let before = s.p
+  transport.accept = false
+  s.alternate(.bass)
+  #expect(s.alternating == nil && !s.playbackFailure.isEmpty)
+  transport.accept = true
+  s.alternate(.piano)
+  #expect(transport.start == 3000 && transport.target == .piano && s.playbackFailure.isEmpty)
+  #expect(s.p == before && !s.undo.canUndo)
+  s.change(.piano) { $0.gainDB = -3 }
+  #expect(transport.target == .piano)
+  s.perform(.muteBass)
+  #expect(s.alternating == nil && transport.target == nil)
+  s.alternate(.bass)
+  s.perform(.loop)
+  #expect(s.alternating == nil && transport.target == nil)
+  s.perform(.loop)
+  s.alternate(.piano)
+  s.edit { $0.originalMix = true }
+  #expect(s.alternating == nil && !s.canAlternate)
 }
 
 @Test func separatorRegistry() throws {

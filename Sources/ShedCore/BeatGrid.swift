@@ -207,7 +207,8 @@ extension Project {
   // Reserve enough loopable spans for later sections before choosing the
   // nearest downbeat for each shared edge. Fail before changing the project.
   private mutating func snapSections(to grid: BeatGrid, following old: BeatGrid? = nil) throws {
-    guard sections.count > 1 else { return }
+    guard sections.count > 1, manualSectionLayout != true else { return }
+    let before = self
     let cuts = grid.beats.filter(\.isDownbeat).map(\.sourceFrame)
     let minimum = minimumLoopFrames
     var latest = [Int]()
@@ -239,6 +240,7 @@ extension Project {
       sections[i].startFrame = cuts[index]
       index += 1
     }
+    followSectionLoops(from: before)
   }
 
   public mutating func setMeter(_ meter: Meter) throws {

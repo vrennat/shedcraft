@@ -27,7 +27,8 @@ struct PlaybackClock {
     let block = blocks[0]
     return Position(
       armed: latest.armed, signalPresent: latest.signalPresent, frame: frame(block, at: time),
-      playing: block.playing, speed: block.speed, count: Int(block.count))
+      playing: block.playing, speed: block.speed, count: Int(block.count),
+      backingPass: block.backingPass)
   }
 
   private func frame(_ block: ShedStatus, at time: Double) -> Int64 {
