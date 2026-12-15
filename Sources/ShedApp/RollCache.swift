@@ -34,6 +34,15 @@ struct RollInput: Hashable, Sendable {
   @ObservationIgnored private var wanted = Set<RollInput>()
   @ObservationIgnored private var detecting: RollInput?
 
+  @ObservationIgnored private var replacements = [RollInput: ([PitchNote]) -> Void]()
+  var canDetect: Bool { !missingModel && detect != nil }
+
+  func redetect(_ input: RollInput, apply: @escaping ([PitchNote]) -> Void) {
+    guard canDetect, entries[input] != nil else { return }
+    replacements[input] = apply
+    retry(input)
+  }
+
   typealias Detector = @Sendable (PCM, RollInput) async throws -> [PitchNote]
 
   func use(_ detector: Detector?) {
@@ -56,6 +65,7 @@ struct RollInput: Hashable, Sendable {
     sources = inputs
     var next = [RollInput: RollData]()
     for (input, _) in inputs { next[input] = entries[input] ?? RollData() }
+    replacements = replacements.filter { next[$0.key] != nil }
     entries = next
     if let detecting, next[detecting] == nil {
       notesTask?.cancel()
@@ -82,8 +92,9 @@ struct RollInput: Hashable, Sendable {
 
   private func prepare() {
     for (input, pcm) in sources {
-      guard wanted.contains(input), let data = entries[input] else { continue }
-      if let detect, notesTask == nil, data.notes == nil, data.noteError == nil {
+      guard let data = entries[input],
+        replacements[input] != nil || (wanted.contains(input) && data.notes == nil) else { continue }
+      if let detect, notesTask == nil, data.noteError == nil {
         detecting = input
         notesTask = Task.detached(priority: .utility) { [weak self] in
           do {
@@ -97,7 +108,11 @@ struct RollInput: Hashable, Sendable {
 
   private func finishNotes(_ input: RollInput, _ notes: [PitchNote]?, _ error: String?) {
     guard !Task.isCancelled, detecting == input else { return }
-    entries[input]?.notes = notes
+    let apply = replacements.removeValue(forKey: input)
+    if let notes {
+      entries[input]?.notes = notes
+      apply?(notes)
+    }
     entries[input]?.noteError = error
     clearNoteTask()
     prepare()
@@ -127,12 +142,13 @@ extension Session {
   func refreshRollSources() {
     let next = [RollInput()] + p.stems.filter { assets[$0.id] != nil }.map { RollInput($0) }
     guard next != rollSources else { return }
+    noteSelection = nil
     rollSources = next
     rollShown = rollShown.filter { kind in next.contains { $0.kind == kind } }
     if rollShown.isEmpty { rollShown = [nil] }
     let inputs = next.map { ($0, $0.id.flatMap { assets[$0]?.pcm } ?? track.pcm) }
     rollCache.update(inputs, tuning: p.primarySource.detectedTuningCents)
-    rollCache.want(rollLayers)
+    requestNotes()
   }
 
   func prepareRoll() {

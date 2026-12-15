@@ -121,6 +121,8 @@ public struct Project: Codable, Equatable, Sendable {
   public var beatGrid: BeatGrid?
   public var sections = [SongSection]()
   public var chords = [ChordEvent]()
+  /// Edited parts in source frames. A missing part uses detection, an empty one is silent.
+  public var noteParts = [StemKind?: [PitchNote]]()
   public var keys = [KeySegment]()
   public var chordDisplayMode = ChordDisplayMode.concert
   public var markers = [Marker]()
@@ -169,6 +171,10 @@ public struct Project: Codable, Equatable, Sendable {
     if let practice {
       guard (0.5...4).contains(practice.holdBeats), (1...4).contains(practice.countIn)
       else { throw CocoaError(.fileReadCorruptFile) }
+    }
+    for notes in noteParts.values {
+      guard notes.allSatisfy({ (21...108).contains($0.key) && valid($0.start, $0.end)
+        && $0.strength.isFinite }) else { throw CocoaError(.fileReadCorruptFile) }
     }
     try validateChart()
   }

@@ -98,6 +98,7 @@ import UniformTypeIdentifiers
     // changing the tempo.
     let analyze = menu("Analyze")
     for (title, action) in [
+      ("Retranscribe Visible Parts", #selector(retranscribe)),
       ("Detect Beats", #selector(detectBeats)),
       ("Analyze Chords & Sections", #selector(analyzeChart)),
       ("Separate Stems", #selector(separateStems)),
@@ -163,6 +164,7 @@ import UniformTypeIdentifiers
     s.beginChordEdit(at: s.frame)
   }
   @objc func exportFile() { document.exportSheet() }
+  @objc func retranscribe() { analyzable?.retranscribe() }
   @objc func detectBeats() { analyzable?.detectBeats() }
   @objc func analyzeChart() { analyzable?.analyze() }
   @objc func separateStems() { analyzable?.separate() }
@@ -199,6 +201,13 @@ final class PracticeWindow: NSWindow {
   override func sendEvent(_ event: NSEvent) {
     if event.type == .keyDown, let session, !(firstResponder is NSTextView) {
       let mods = event.modifierFlags.intersection([.command, .option, .shift, .control])
+      if mods.isEmpty, session.rollVisible, let note = session.noteSelection {
+        if event.keyCode == 51 || event.keyCode == 117 {
+          if !event.isARepeat { session.replaceNote(note, with: nil) }
+          return
+        }
+        if event.keyCode == 53 { session.noteSelection = nil; return }
+      }
       if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "c" {
         if !event.isARepeat { session.chartVisible.toggle() }
         return
@@ -531,6 +540,7 @@ extension Application: NSMenuItemValidation {
     switch item.action {
     case #selector(undoEdit): document.session?.undo.canUndo == true && !document.loading
     case #selector(redoEdit): document.session?.undo.canRedo == true && !document.loading
+    case #selector(retranscribe): analyzable?.rollCache.canDetect == true
     case #selector(detectBeats), #selector(analyzeChart), #selector(separateStems):
       analyzable != nil
     default: true

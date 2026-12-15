@@ -167,6 +167,10 @@ extension Player: Transport {
     if oldValue.a != p.a || oldValue.b != p.b || oldValue.loop != p.loop {
       timelineLoop = p.loop ? p.a...p.b : nil
     }
+    if oldValue.noteParts != p.noteParts {
+      noteSelection = nil
+      requestNotes()
+    }
     if !rollSources.isEmpty && oldValue.stems != p.stems { refreshRollSources() }
   }
   private(set) var timelineAnchor: Int64
@@ -207,9 +211,11 @@ extension Player: Transport {
   let rollCache = RollCache()
   /// The pitch range chosen by hand. Nil fits the visible notes.
   var rollKeys: KeyRange?
+  var noteSelection: NoteSelection?
+  var notePreview: PitchNote?
   var rollSources = [RollInput]()
   /// Which parts the piano roll shows: nil is the original recording.
-  var rollShown: Set<StemKind?> = [nil] { didSet { rollCache.want(rollLayers) } }
+  var rollShown: Set<StemKind?> = [nil] { didSet { noteSelection = nil; requestNotes() } }
   @ObservationIgnored var pitchCheck: Task<Void, Never>?
   var editingChord: ChordDraft?
   var loopName = ""

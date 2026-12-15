@@ -11,7 +11,7 @@ extension Session {
   }
   /// Notes of every part on show, for export.
   var currentNotes: [PitchNote] {
-    rollLayers.flatMap { rollCache.entries[$0]?.notes ?? [] }.sorted { $0.start < $1.start }
+    rollLayers.flatMap { notes(for: $0) ?? [] }.sorted { $0.start < $1.start }
   }
   var canExportNotes: Bool {
     let range = rollRange
@@ -72,13 +72,13 @@ struct RollOptions: View {
   @ViewBuilder private var detection: some View {
     let data = s.rollLayers.map { s.rollCache.entries[$0] }
     if let failure = data.lazy.compactMap({ $0?.noteError }).first {
-      Button("Retry") { s.rollLayers.forEach { s.rollCache.retry($0) } }
+      Button("Retry") { s.retranscribe(failedOnly: true) }
         .tip("Roll analysis failed", failure)
-    } else if s.rollCache.missingModel {
+    } else if s.rollCache.missingModel && s.rollLayers.contains(where: { s.notes(for: $0) == nil }) {
       Button("Download Basic Pitch…") { s.runModel(.pitch) }.disabled(s.job != nil)
         .tip("Detect notes", "Download once for local note detection.")
-    } else if data.allSatisfy({ $0?.notes != nil }) {
-      let count = data.reduce(0) { $0 + ($1?.notes?.count ?? 0) }
+    } else if s.rollLayers.allSatisfy({ s.notes(for: $0) != nil }) {
+      let count = s.rollLayers.reduce(0) { $0 + (s.notes(for: $1)?.count ?? 0) }
       Text(count == 0 ? "No notes detected" : "\(count) notes")
         .foregroundStyle(Color.ink).monospacedDigit()
     } else {

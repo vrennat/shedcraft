@@ -167,7 +167,7 @@ private struct ViewBar: View {
       Toggle(isOn: $s.chartVisible) { Label("Chart", systemImage: "music.note.list") }
         .tip("Chord chart", "Show or hide the chart.", keys: ["C"])
       Toggle(isOn: $s.rollVisible) { Label("Piano roll", systemImage: "pianokeys") }
-        .tip("Piano roll", "Show or hide detected notes.", keys: ["P"])
+        .tip("Piano roll", "Double-click to add. Drag a note to move it or its right edge to resize. Delete removes the selection.", keys: ["P"])
       Spacer(minLength: 4)
       if s.chartVisible && !s.p.chords.isEmpty { ChartOptions(s: s) }
       if s.rollVisible { RollOptions(s: s) }

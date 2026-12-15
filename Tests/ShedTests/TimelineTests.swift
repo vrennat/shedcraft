@@ -238,3 +238,53 @@ private struct TestTransport: Transport {
   s.rollShown = [nil]
   #expect(s.rollCache.entries[s.rollLayers[0]] === original)
 }
+
+@Test @MainActor func noteEditHistory() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  defer { s.close() }
+  s.refreshRollSources()
+  let input = RollInput()
+  let original = PitchNote(key: 49, start: 0, end: 12000)
+  s.rollCache.entries[input]?.notes = [original]
+  s.undo.groupsByEvent = false
+  func change(_ action: () -> Void) {
+    s.undo.beginUndoGrouping()
+    action()
+    s.undo.endUndoGrouping()
+  }
+  change { s.addNote(key: 60, at: 25100, to: input) }
+  let added = try #require(s.noteSelection)
+  #expect(added.note.start == 24000 && added.note.end == 36000)
+  #expect(s.undo.undoActionName == "Notes")
+  let grid = NoteGrid(s.p)
+  let move = NoteDrag(selection: added, grid: grid, resize: false)
+  change { s.replaceNote(added, with: move.preview(delta: 6400, semitones: 5)) }
+  let moved = try #require(s.noteSelection)
+  #expect(moved.note == PitchNote(key: 65, start: 30000, end: 42000))
+  let resize = NoteDrag(selection: moved, grid: grid, resize: true)
+  change { s.replaceNote(moved, with: resize.preview(delta: 12000, semitones: -2)) }
+  let resized = try #require(s.noteSelection)
+  #expect(resized.note.end == 54000 && resized.note.key == 65)
+  change { s.replaceNote(resized, with: nil) }
+  #expect(s.currentNotes == [original])
+  s.edit { $0.speedRatio = 0.7; $0.loop = true }
+  s.undo.undo()
+  #expect(s.currentNotes.last == resized.note && s.p.loop && s.p.speedRatio == 0.7)
+  let file = dir.appendingPathComponent("notes.shed")
+  try PackageStore.save(s.p, to: file)
+  #expect(try PackageStore.read(file) == s.p)
+  for _ in 0..<3 { s.undo.undo() }
+  #expect(s.p.noteParts.isEmpty && s.currentNotes == [original])
+  for _ in 0..<4 { s.undo.redo() }
+  #expect(s.currentNotes == [original])
+  change { s.replaceNote(NoteSelection(input: input, index: 0, note: original), with: nil) }
+  s.rollCache.entries[input]?.notes = [resized.note]
+  #expect(s.currentNotes.isEmpty)
+  s.undo.groupsByEvent = true
+  s.rollCache.use { _, _ in [original] }
+  s.retranscribe()
+  await s.rollCache.notesTask?.value
+  #expect(s.p.noteParts[nil] == [original])
+}
