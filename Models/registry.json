@@ -8,8 +8,7 @@
     "sizeBytes": 79076395,
     "codeLicense": "MIT",
     "weightsLicenseSummary": "The conversion is labeled MIT. Upstream weight rights are unclear. Training includes MUSDB18-HQ with research and noncommercial restrictions. Download only for personal research if permitted. No audio is uploaded.",
-    "upstreamURL": "https://github.com/adefossez/demucs",
-    "steward": "Installed archive digest, byte count and two-branch Float16 layout verified. Confirm rights and isolated stem identity against PyTorch before release."
+    "upstreamURL": "https://github.com/adefossez/demucs"
   }, {
     "id": "beat_this_final0",
     "displayName": "Beat This! · beats and downbeats",

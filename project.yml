@@ -42,7 +42,6 @@ targets:
   ShedApp:
     type: application
     platform: macOS
-    deploymentTarget: "26.0"
     sources:
       - Sources/ShedApp
       - Resources/Assets.xcassets
@@ -75,10 +74,6 @@ targets:
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
       PRODUCT_NAME: Shedcraft
-      ARCHS: arm64
-      SWIFT_VERSION: "6.0"
-      SWIFT_STRICT_CONCURRENCY: complete
-      CODE_SIGNING_ALLOWED: NO
       GENERATE_INFOPLIST_FILE: NO
       MARKETING_VERSION: 0.1.0
       CURRENT_PROJECT_VERSION: 1
