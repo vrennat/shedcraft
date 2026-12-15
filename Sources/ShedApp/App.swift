@@ -378,7 +378,11 @@ final class PracticeWindow: NSWindow {
   func offerRecovery(in folder: URL = RecoverySnapshot.folder) {
     // Finder may send its open event before the first queued task runs.
     // Leave the document available when there is nothing to recover.
-    let pending = Result { try RecoverySnapshot.pending(in: folder) }
+    var problems = [ProjectFormatError]()
+    let pending = Result {
+      try RecoverySnapshot.pending(in: folder) { problems.append($0) }
+    }
+    shelf.recoveryNotice = problems.isEmpty ? nil : (problems, folder)
     if case .success(let items) = pending, items.isEmpty { return }
     changes.run { [self] in
       do {

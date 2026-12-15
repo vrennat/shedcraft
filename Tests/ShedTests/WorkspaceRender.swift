@@ -382,6 +382,7 @@ struct SilentTransport: Transport {
   session.eqOpen = false
   try await renderWelcome(to: folder.appendingPathComponent("welcome.png"))
   try await renderWelcome(to: folder.appendingPathComponent("welcome-empty.png"), empty: true)
+  try await renderWelcome(to: folder.appendingPathComponent("welcome-recovery.png"), recovery: true)
   try await renderPanels(session, to: folder.appendingPathComponent("panels.png"))
 }
 
@@ -425,16 +426,19 @@ struct SilentTransport: Transport {
   session.eqOpen = false
 }
 
-@MainActor private func renderWelcome(to url: URL, empty: Bool = false) async throws {
+@MainActor private func renderWelcome(
+  to url: URL, empty: Bool = false, recovery: Bool = false
+) async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let shelf = empty ? Shelf(Library(folder: dir.appending(path: "Empty"))) : try await exampleShelf(dir)
+  if recovery { shelf.recoveryNotice = ([.newer(4)], dir) }
   let view = NSHostingView(
     rootView: WelcomeView(
       shelf: shelf, youtube: YouTubeImport(), open: { _, _, _ in },
       choose: {}))
-  view.frame = NSRect(x: 0, y: 0, width: 1160, height: 740)
-  view.appearance = NSAppearance(named: .darkAqua)
+  view.frame = NSRect(x: 0, y: 0, width: recovery ? 1000 : 1160, height: recovery ? 638 : 740)
+  view.appearance = NSAppearance(named: recovery ? .aqua : .darkAqua)
   let window = NSWindow(
     contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
   window.appearance = view.appearance
@@ -473,7 +477,7 @@ struct SilentTransport: Transport {
     var summary = LibrarySummary(
       title: song.0, origin: song.1, opened: Date() - song.2 * 3600, waveform: waveform,
       loop: song.3, musicalKey: song.4, bpm: song.5, seconds: song.6, leftOff: song.7)
-    summary.key = String(format: "%064x", i + 1)
+    summary.key = song.1 == .project ? "p-" + UUID().uuidString : String(format: "%064x", i + 1)
     summary.bookmark = try file.bookmarkData(options: .withoutImplicitSecurityScope)
     try library.write(summary)
     if i == songs.count - 1 { try FileManager.default.removeItem(at: file) }

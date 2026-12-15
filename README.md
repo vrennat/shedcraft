@@ -51,8 +51,9 @@ To remove a song, click × or right-click and choose **Remove from Recents…**.
 If you confirm, the library deletes the recording’s saved loops, edits and mix. Your audio and any saved .shed projects stay on disk.
 
 The library lives in `~/Library/Application Support/Shedcraft/Library`.
-Shedcraft skips unreadable entries and moves an unreadable song package to
-`Set aside` before saving fresh state. If a library write fails, Shedcraft
+Shedcraft skips unreadable entries and moves corrupt song packages to
+`Set aside` before saving fresh state. If a song uses a newer project format,
+Shedcraft asks you to update and leaves the song in place. If a library write fails, Shedcraft
 warns you, tries to keep a recovery copy and asks you to save a project before
 leaving the song if the problem persists.
 
@@ -84,6 +85,14 @@ another edit on disk, use **Save a Copy…** to keep both versions. After a
 crash, choose **Recover** on launch and save the recovered copy as a new
 project. If Shedcraft loses access to the recording, select the original
 file again. Shedcraft verifies its contents and audio format.
+
+**Upgrading from 0.1.0** · Shedcraft 0.1.1 reads your existing projects.
+The first save or autosave in place writes format 3 and keeps the old metadata
+as `project-v2.json` inside the package. To use that snapshot in 0.1.0,
+duplicate the project in Finder, choose **Show Package Contents** on the copy
+and replace `project.json` there with `project-v2.json`. Avoid switching
+between app versions on the same library. The older app can move upgraded
+songs to `Set aside` and start a fresh mix.
 
 Command-E offers audio, chart and detected-note formats. Export audio to a
 new WAV or M4A file. The click, count-in and reference tone are monitor-only.

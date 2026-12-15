@@ -46,7 +46,8 @@ extension LibrarySummary {
   /// from disk, so anything else is skipped rather than trusted.
   var isValid: Bool {
     let year = 365.25 * 86400
-    return (0...(24 * 3600)).contains(seconds) && seconds.isFinite
+    return (origin == .project) == key.hasPrefix("p-")
+      && (0...(24 * 3600)).contains(seconds) && seconds.isFinite
       && bpm.map { $0.isFinite && (20...400).contains($0) } ?? true
       && loop.map {
         $0.lowerBound.isFinite && $0.upperBound.isFinite && $0.lowerBound >= 0
@@ -131,12 +132,17 @@ public struct Library: Sendable {
 
   public func package(for hash: String) -> URL { songs.appending(path: hash + ".shed") }
 
-  /// The state a recording was left in, if it is remembered and still readable.
-  public func state(for hash: String) -> Project? {
-    guard Self.valid(hash), let project = try? PackageStore.read(package(for: hash)),
-      project.primarySource.sha256 == hash
-    else { return nil }
-    return project
+  /// Incompatible packages must never take the fresh-import or set-aside path.
+  public func state(for hash: String) throws -> Project? {
+    guard Self.valid(hash) else { return nil }
+    do {
+      let project = try PackageStore.read(package(for: hash))
+      return project.primarySource.sha256 == hash ? project : nil
+    } catch let error as ProjectFormatError {
+      throw error
+    } catch {
+      return nil
+    }
   }
 
   /// Replace only what this session opened or last saved. The package may
@@ -152,7 +158,7 @@ public struct Library: Sendable {
       try withSongsLocked {
         // Preserve unreadable old entries. A readable song appeared after open
         // in another instance and must stay where that instance saved it.
-        guard self.state(for: hash) == nil else { throw CocoaError(.fileWriteFileExists) }
+        guard try self.state(for: hash) == nil else { throw CocoaError(.fileWriteFileExists) }
         try setAside(root)
       }
     }
@@ -188,7 +194,7 @@ public struct Library: Sendable {
     guard let previous else { return }
     let hash = previous.primarySource.sha256
     try withSongsLocked {
-      if state(for: hash) == previous { try forget(hash) }
+      if try state(for: hash) == previous { try forget(hash) }
     }
   }
 
@@ -213,13 +219,19 @@ public struct Library: Sendable {
           NSLocalizedDescriptionKey: "This song changed. Review its updated entry before removing it."
         ])
       }
-      try forget(entry.id)
+      // A project row owns only the bookmark, never a package.
+      if entry.id.hasPrefix("p-") {
+        try FileManager.default.removeItem(at: summary)
+      } else {
+        _ = try state(for: entry.id)
+        try forget(entry.id)
+      }
     }
   }
 
   /// The recording and any saved project are left alone.
   private func forget(_ key: String) throws {
-    guard Self.valid(key) else { throw CocoaError(.fileWriteInvalidFileName) }
+    guard Self.valid(key), !key.hasPrefix("p-") else { throw CocoaError(.fileWriteInvalidFileName) }
     let fm = FileManager.default
     for url in [package(for: key), summaries.appending(path: key + ".json")]
     where fm.fileExists(atPath: url.path) {

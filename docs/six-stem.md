@@ -6,7 +6,7 @@ Guitar and Piano on your Mac. Other instruments can bleed into Piano, and
 you may hear [artifacts](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L39-L40)
 when you solo it.
 
-Shedcraft 0.1.2 uses [Auto](auto-stems.md) for all new splits. The
+Shedcraft 0.1.1 uses [Auto](auto-stems.md) for all new splits. The
 following notes document the older fixed layouts and their models.
 
 ## Detailed separation

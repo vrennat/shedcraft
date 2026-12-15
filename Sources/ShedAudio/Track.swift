@@ -58,7 +58,7 @@ public struct Track: Sendable {
     var saved = saved
     var refresh = refresh
     var root = root
-    if saved == nil, let library, let state = library.state(for: hash),
+    if saved == nil, let library, let state = try library.state(for: hash),
       state.primarySource.frameCount == Int64(n), state.primarySource.sampleRate == pcm.rate
     {
       // The recording may have moved since, so it gets a new bookmark.

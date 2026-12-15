@@ -1,6 +1,6 @@
 # Auto stem separation
 
-Starting with 0.1.2, Auto builds a mixer for each recording. Click **S** to
+Starting with 0.1.1, Auto builds a mixer for each recording. Click **S** to
 solo a detected part or choose **Mix → Isolate Instrument** to look for a
 quieter one. Existing projects keep their saved layouts and shortcuts.
 New projects can have up to nine instrument faders plus Other.

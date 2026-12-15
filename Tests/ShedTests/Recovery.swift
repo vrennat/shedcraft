@@ -353,5 +353,5 @@ private final class SpyPlayer: Transport {
   session.close()
   await shelf.settled()
   #expect(prompts == 1)
-  #expect(shelf.library.state(for: session.p.primarySource.sha256) == nil)
+  #expect(try shelf.library.state(for: session.p.primarySource.sha256) == nil)
 }

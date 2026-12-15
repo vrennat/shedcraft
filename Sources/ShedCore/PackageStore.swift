@@ -1,6 +1,57 @@
 import Foundation
 
+public enum ProjectFormatError: LocalizedError, Equatable {
+  case newer(Int), unsupported(Int), invalidVersion, tooLarge
+
+  public var errorDescription: String? {
+    switch self {
+    case .newer(let version):
+      "This project uses format \(version). Update Shedcraft to open it."
+    case .unsupported(let version):
+      "This project uses an older format (\(version)). Open it with the version of Shedcraft that created it."
+    case .invalidVersion:
+      "This project has no valid format version. Try opening a backup."
+    case .tooLarge:
+      "This project’s metadata is too large for this version of Shedcraft."
+    }
+  }
+}
+
+/// Read the version before interpreting any field whose shape may have changed.
+/// Migrations must be deterministic. Saves decode the original again to detect conflicts.
+private struct ProjectDocument: Decodable {
+  let version: Int
+  let project: Project
+
+  private enum Header: CodingKey { case schemaVersion }
+
+  init(from decoder: any Decoder) throws {
+    let header = try decoder.container(keyedBy: Header.self)
+    guard let version = try? header.decode(Int.self, forKey: .schemaVersion), version > 0 else {
+      throw ProjectFormatError.invalidVersion
+    }
+    self.version = version
+    switch version {
+    case Project.currentSchemaVersion:
+      project = try Project(from: decoder)
+    case 2:
+      // 0.1.0 used fixed layouts. The new section, loop and Auto fields are optional.
+      // Keep any of these fields already present in pre-release projects.
+      var upgraded = try Project(from: decoder)
+      upgraded.schemaVersion = Project.currentSchemaVersion
+      project = upgraded
+    case let newer where newer > Project.currentSchemaVersion:
+      throw ProjectFormatError.newer(newer)
+    default:
+      throw ProjectFormatError.unsupported(version)
+    }
+    try project.validate()
+  }
+}
+
 public enum PackageStore {
+  private static let metadataLimit = 16 * 1024 * 1024
+
   public static func check(_ url: URL, directory: Bool, allowMissing: Bool = false) throws {
     guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
     do {
@@ -12,15 +63,21 @@ public enum PackageStore {
       where allowMissing && [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code)
     {}
   }
-  public static func read(_ root: URL) throws -> Project {
-    try check(root, directory: true)
-    let file = root.appendingPathComponent("project.json")
+  private static func metadata(_ file: URL) throws -> Data {
     try check(file, directory: false)
     let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
-    guard let size, size <= 16 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
-    let project = try JSONDecoder().decode(Project.self, from: Data(contentsOf: file))
-    try project.validate()
-    return project
+    guard let size, size <= metadataLimit else { throw ProjectFormatError.tooLarge }
+    return try Data(contentsOf: file)
+  }
+
+  private static func document(_ root: URL) throws -> (contents: ProjectDocument, data: Data) {
+    try check(root, directory: true)
+    let data = try metadata(root.appendingPathComponent("project.json"))
+    return (try JSONDecoder().decode(ProjectDocument.self, from: data), data)
+  }
+
+  public static func read(_ root: URL) throws -> Project {
+    try document(root).contents.project
   }
   public static func save(
     _ project: Project, to root: URL, replacing previous: Project? = nil,
@@ -61,19 +118,20 @@ public enum PackageStore {
     let dir = open(root.path, O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC)
     guard dir >= 0 else { throw CocoaError(.fileWriteNoPermission) }
     defer { close(dir) }
-    func checkOwner() throws {
+    func checkOwner() throws -> (version: Int, data: Data)? {
       var opened = stat()
       var named = stat()
       guard fstat(dir, &opened) == 0, lstat(root.path, &named) == 0,
         opened.st_dev == named.st_dev, opened.st_ino == named.st_ino
       else { throw CocoaError(.fileWriteFileExists) }
-      if let previous {
-        guard previous.id == project.id, try read(root) == previous else {
-          throw CocoaError(.fileWriteFileExists)
-        }
+      guard let previous else { return nil }
+      let saved = try document(root)
+      guard previous.id == project.id, saved.contents.project == previous else {
+        throw CocoaError(.fileWriteFileExists)
       }
+      return (saved.contents.version, saved.data)
     }
-    try checkOwner()
+    let original = try checkOwner()
     var cache = root.appendingPathComponent("cache", isDirectory: true)
     try check(cache, directory: true, allowMissing: true)
     if !fm.fileExists(atPath: cache.path) {
@@ -84,7 +142,29 @@ public enum PackageStore {
     try cache.setResourceValues(values)
     try cacheFiles(cache)
     let data = try JSONEncoder().encode(project)
-    guard data.count <= 16 * 1024 * 1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+    guard data.count <= metadataLimit else { throw ProjectFormatError.tooLarge }
+    func verifyOwner() throws {
+      guard try checkOwner()?.data == original?.data else { throw CocoaError(.fileWriteFileExists) }
+    }
+    // Cache files have immutable stem IDs. Preserve only the exact pre-upgrade JSON.
+    if let original, original.version < Project.currentSchemaVersion {
+      let base = "project-v\(original.version)"
+      let backup = root.appendingPathComponent(base + ".json")
+      let exists = fm.fileExists(atPath: backup.path)
+      // Retry an interrupted save without duplicating its backup. A user who restored
+      // and edited an old project can upgrade again without losing either revision.
+      let same = exists && (try? metadata(backup)) == original.data
+      if !same {
+        let name = exists ? "\(base)-\(UUID().uuidString).json" : base + ".json"
+        try publish(original.data, as: name, in: dir, replace: false, beforeCommit: verifyOwner)
+      }
+    }
+    try publish(data, as: "project.json", in: dir, replace: previous != nil, beforeCommit: verifyOwner)
+  }
+
+  private static func publish(
+    _ data: Data, as name: String, in dir: Int32, replace: Bool, beforeCommit: () throws -> Void
+  ) throws {
     let tmp = ".\(UUID().uuidString).tmp"
     let file = openat(dir, tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
     guard file >= 0 else { throw CocoaError(.fileWriteUnknown) }
@@ -92,9 +172,9 @@ public enum PackageStore {
     let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
     try handle.write(contentsOf: data)
     try handle.close()
-    try checkOwner()
+    try beforeCommit()
     guard
-      renameatx_np(dir, tmp, dir, "project.json", previous == nil ? UInt32(RENAME_EXCL) : 0) == 0
+      renameatx_np(dir, tmp, dir, name, replace ? 0 : UInt32(RENAME_EXCL)) == 0
     else { throw CocoaError(.fileWriteUnknown) }
   }
 }

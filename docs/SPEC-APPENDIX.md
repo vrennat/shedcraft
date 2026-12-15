@@ -13,7 +13,8 @@ Keep domain types flat, `Codable`, `Sendable`, and anchored exclusively in prima
 import Foundation
 
 public struct Project: Codable, Sendable, Identifiable {
-    public var schemaVersion: Int = 2
+    public static let currentSchemaVersion = 3
+    public internal(set) var schemaVersion = Self.currentSchemaVersion
     public var id: UUID
     public var title: String
     public var createdAt: Date
@@ -201,8 +202,8 @@ Single shortcut specification for Shedcraft v1 (zero duplicate bindings). Single
 1. Persisted positions (`BeatAnchor`, `SongSection`, `ChordEvent`, `Marker`, `SavedLoop`) are primary-source sample frames (`Int64`), never stretched seconds.
 2. Source audio opens read-only (`O_RDONLY`) via security-scoped bookmarks + `SHA-256`; Shedcraft never mutates user audio files.
 3. VBR formats (`MP3`, `M4A`) decode to sample-indexed PCM on open so seeking to `sourceFrame` is exact.
-4. Projects are macOS directory packages (`Song.shed/`) holding `project.json` (`schemaVersion: 2`) and recomputable `cache/` (`NSURLIsExcludedFromBackupKey = true`).
-5. Saves use atomic temp-file write + `FileManager.replaceItemAt`, debounced autosave (`3 s` idle), and `UndoManager` (`Cmd+Z`); no WAL or schema migrator until schema v2.
+4. Projects are macOS directory packages (`Song.shed/`) holding `project.json` (`schemaVersion: 3`) and recomputable `cache/` (`NSURLIsExcludedFromBackupKey = true`).
+5. Saves use a temporary file and atomic rename, debounced autosave (`3 s` idle), and `UndoManager`. A format upgrade preserves the previous JSON before replacing it.
 6. Cached stem WAVs (`cache/stems/*.wav`) match exact `primarySource.frameCount` and `sampleRate`.
 7. Cached analysis outputs record `generatorID` and input `SHA-256`; user-edited chords, sections, and locked barlines (`isUserEdited` / `isUserLocked`) survive re-analysis.
 8. Concert tuning snap (`pitchCents = -detectedTuningCents`) applies in the render graph without altering stored `sourceFrame`s or concert `ChordEvent` roots.
@@ -215,7 +216,8 @@ Single shortcut specification for Shedcraft v1 (zero duplicate bindings). Single
 
 ```text
 SongName.shed/
-├── project.json                 # Canonical JSON state (schemaVersion: 2); written atomically
+├── project.json                 # Current state (schemaVersion: 3)
+├── project-v2.json              # Original metadata after an upgrade in place
 └── cache/                       # NSURLIsExcludedFromBackupKey = true; safe to delete & rebuild
     ├── peaks.bin                # Multi-resolution float16 min/max waveform peaks
     ├── cqt.bin                  # Cached CQT frames for M5 piano roll (created on demand)
@@ -228,6 +230,32 @@ SongName.shed/
         ├── piano.wav            # Optional six-part mix
         └── envelopes.bin        # 50 Hz float32 RMS curves per stem for M4 Expected-Activity Mask
 ```
+
+### Project compatibility
+
+`Project.currentSchemaVersion` changes when an older app could misinterpret or
+discard saved work. It is independent of the app version. Read the top-level
+integer before decoding the body. Keep the version key stable across formats.
+
+| Format | Reader behavior in 0.1.1 |
+| --- | --- |
+| 1 | Development builds used several incompatible layouts. Direct the user to the original build. |
+| 2 | Read 0.1.0 and preview files in memory. Missing Auto and section fields keep their legacy behavior. |
+| 3 | Read and write Auto layouts, section edits and loop linkage. |
+| Later | Ask the user to update. Preserve the package, including library and recovery copies. |
+
+All reads go through `ProjectDocument` in `PackageStore.swift`. Add a decoding
+path for each supported schema when bumping the version. For incompatible
+fields, decode the old shape explicitly before constructing a current project.
+Conversions must preserve IDs and sample positions, pass validation and give
+the same result on every read for conflict checks. Keep a fixture produced by
+the previous release in `Tests/Fixtures` and run `swift test --filter ProjectFormatTests`.
+
+On the first save in place, preserve the previous metadata next to
+`project.json`. Existing identical backups are reused. A different previous
+revision gets a unique suffix. The package continues to share its cached audio.
+To restore, duplicate the package and replace `project.json` in the duplicate
+with the desired backup. Later edits are absent from that snapshot.
 
 ### Downloadable Model Manifest (`Models/registry.json` — zero weight binaries in Git)
 

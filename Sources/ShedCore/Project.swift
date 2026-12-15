@@ -97,7 +97,9 @@ public struct PracticeConfig: Codable, Equatable, Sendable {
 }
 
 public struct Project: Codable, Equatable, Sendable {
-  public var schemaVersion = 2
+  /// Independent of the app version. Add a reader to ProjectDocument for each breaking change.
+  public static let currentSchemaVersion = 3
+  public internal(set) var schemaVersion = Self.currentSchemaVersion
   public var id = UUID()
   public var primarySource: AudioSourceRef
   public static let defaultBPM = 120.0
@@ -185,7 +187,7 @@ public struct Project: Codable, Equatable, Sendable {
           && generated.allSatisfy { $0.generatorID == separationModel.rawValue && $0.external == nil })
       else { throw CocoaError(.fileReadCorruptFile) }
     }
-    guard schemaVersion == 2,
+    guard schemaVersion == Self.currentSchemaVersion,
       practice?.target.map(kinds.contains) != false,
       (8000...384000).contains(primarySource.sampleRate),
       n > 0, !primarySource.bookmark.isEmpty, primarySource.sha256.count == 64,

@@ -1,0 +1,179 @@
+{
+  "a": 0,
+  "anchor": 0,
+  "b": 48000,
+  "bands": [
+    {
+      "frequency": 80,
+      "gain": 0,
+      "isEnabled": true,
+      "kind": "bell",
+      "q": 1,
+      "slope": 12,
+      "slot": 0
+    },
+    {
+      "frequency": 250,
+      "gain": 0,
+      "isEnabled": true,
+      "kind": "bell",
+      "q": 1,
+      "slope": 12,
+      "slot": 1
+    },
+    {
+      "frequency": 1000,
+      "gain": 0,
+      "isEnabled": true,
+      "kind": "bell",
+      "q": 1,
+      "slope": 12,
+      "slot": 2
+    },
+    {
+      "frequency": 4000,
+      "gain": 0,
+      "isEnabled": true,
+      "kind": "bell",
+      "q": 1,
+      "slope": 12,
+      "slot": 3
+    },
+    {
+      "frequency": 12000,
+      "gain": 0,
+      "isEnabled": true,
+      "kind": "bell",
+      "q": 1,
+      "slope": 12,
+      "slot": 4
+    }
+  ],
+  "bpm": 120,
+  "cents": 0,
+  "chordDisplayMode": "concert",
+  "chords": [],
+  "countIn": 0,
+  "equalizerBypassed": false,
+  "grid": 0,
+  "id": "8B7D3A65-F5DB-49FA-89AB-3AAF8CB5AFE7",
+  "keys": [],
+  "loop": true,
+  "markers": [],
+  "metronome": false,
+  "mode": 0,
+  "noteParts": [
+    "bass",
+    [
+      {
+        "bends": [],
+        "end": 6600,
+        "key": 33,
+        "start": 4000,
+        "strength": 1
+      }
+    ]
+  ],
+  "originalMix": false,
+  "passes": 3,
+  "practice": {
+    "countIn": 2,
+    "holdBeats": 1.5,
+    "target": "bass"
+  },
+  "primarySource": {
+    "bookmark": "AQID",
+    "detectedTuningCents": -4,
+    "frameCount": 96000,
+    "name": "example.wav",
+    "sampleRate": 48000,
+    "securityScoped": true,
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "savedLoops": [
+    {
+      "a": 0,
+      "b": 48000,
+      "id": "4C61172B-E5FE-4E0C-AE34-79C0222D0520",
+      "name": "Riff"
+    }
+  ],
+  "schemaVersion": 2,
+  "sections": [
+    {
+      "endFrame": 48000,
+      "id": "F9B2B2CA-EC5B-4969-8AA6-59063EE6959B",
+      "isUserEdited": true,
+      "label": "A",
+      "startFrame": 0
+    },
+    {
+      "endFrame": 96000,
+      "id": "E85579F0-C97E-453C-B169-939C8308EF6D",
+      "isUserEdited": false,
+      "label": "B",
+      "startFrame": 48000
+    }
+  ],
+  "semitones": 0,
+  "separationModel": "htdemucs_v4_4stem",
+  "snap": false,
+  "speedRatio": 1,
+  "stems": [
+    {
+      "alignmentOffsetFrames": 0,
+      "followsGlobalPitch": false,
+      "gainDB": 0,
+      "generatorID": "htdemucs_v4_4stem",
+      "id": "5098D0AD-26BC-4023-AED0-3945930B85A3",
+      "isMuted": false,
+      "isSoloed": false,
+      "kind": "drums",
+      "octaveUpMonitor": false,
+      "sourceSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "wavSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "alignmentOffsetFrames": 0,
+      "followsGlobalPitch": true,
+      "gainDB": -3,
+      "generatorID": "htdemucs_v4_4stem",
+      "id": "6B5EF9B7-A32A-436D-AFBD-BA38D3109B8F",
+      "isMuted": false,
+      "isSoloed": false,
+      "kind": "bass",
+      "octaveUpMonitor": false,
+      "sourceSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "wavSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "alignmentOffsetFrames": 0,
+      "followsGlobalPitch": true,
+      "gainDB": 0,
+      "generatorID": "htdemucs_v4_4stem",
+      "id": "873183F1-A9C1-4C0E-9E03-80F92F63FF5A",
+      "isMuted": false,
+      "isSoloed": false,
+      "kind": "other",
+      "octaveUpMonitor": false,
+      "sourceSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "wavSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "alignmentOffsetFrames": 0,
+      "followsGlobalPitch": true,
+      "gainDB": 0,
+      "generatorID": "htdemucs_v4_4stem",
+      "id": "9F492455-2D5F-4CBE-99FE-0D159C2BB878",
+      "isMuted": false,
+      "isSoloed": false,
+      "kind": "vocals",
+      "octaveUpMonitor": false,
+      "sourceSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "wavSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "step": 5,
+  "target": 100,
+  "trainer": false
+}
