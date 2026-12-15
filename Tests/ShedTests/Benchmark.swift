@@ -119,9 +119,7 @@ func scores(_ found: Analyzed, against song: Song, rate: Double) -> [String: Dou
         min(truth.end, Double(chord.endFrame) / rate)
           - max(truth.start, Double(chord.startFrame) / rate))
       root += overlap
-      if ["maj", "7", "maj7"].contains(chord.quality) && !truth.minor
-        || ["m", "m7"].contains(chord.quality) && truth.minor
-      {
+      if ChordQuality.minorThird(chord.quality) == truth.minor {
         majmin += overlap
       }
     }

@@ -497,3 +497,108 @@ private final class ChartPlayer: Transport {
     #expect(!WelcomeView.opens(URL(fileURLWithPath: "/tmp/" + name)), "\(name)")
   }
 }
+
+@Test @MainActor func chartExtensionInterchange() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  p.chordDisplayMode = .concert
+  p.sections = []
+  p.beatGrid = nil
+  p.bpm = 160
+  let kinds = [
+    "major-sixth": "6", "minor-sixth": "m6", "major+9": "add9", "dominant-ninth": "9",
+    "major-ninth": "maj9", "minor-ninth": "m9", "suspended-fourth+7": "7sus4", "diminished": "dim",
+  ]
+  let names = kinds.values.sorted().map { "C" + $0 + "/Gb" }
+  p.chords = try names.enumerated().map { i, name in
+    var chord = ChordEvent(
+      startFrame: Int64(i * 18000), endFrame: Int64((i + 1) * 18000), rootPitchClass: nil, quality: "")
+    chord.edit(try #require(ChordSymbol(name)), semitones: p.semitones)
+    return chord
+  }
+  try p.validate()
+  let score = ChartScore(p)
+  let xml = try score.musicXML()
+  #expect(try validateXML(xml, in: dir) == 0)
+  let harmonies = try XMLDocument(data: xml).nodes(forXPath: "//harmony")
+  let symbols = try harmonies.map { node -> String in
+    func value(_ path: String) throws -> String {
+      try node.nodes(forXPath: path).first?.stringValue ?? ""
+    }
+    let degree = try value("degree/degree-value")
+    if !degree.isEmpty {
+      #expect(try value("degree/degree-type") == "add")
+      #expect(try value("degree/degree-alter") == "0")
+    }
+    let kind = try value("kind") + (degree.isEmpty ? "" : "+" + degree)
+    let suffix = try #require(kinds[kind])
+    #expect(try value("bass/bass-alter") == "-1")
+    return try value("root/root-step") + suffix + "/" + value("bass/bass-step") + "b"
+  }
+  #expect(symbols == names)
+
+  let pdf = try #require(PDFDocument(data: ChartPrintView(p).pdf()))
+  let printed = try #require(pdf.string).components(separatedBy: .whitespacesAndNewlines)
+  let midi = try score.midi()
+  var handle: MusicSequence?
+  try #require(NewMusicSequence(&handle) == noErr)
+  let sequence = try #require(handle)
+  defer { DisposeMusicSequence(sequence) }
+  try #require(MusicSequenceFileLoadData(sequence, midi as CFData, .midiType, []) == noErr)
+  var output: Unmanaged<CFData>?
+  try #require(MusicSequenceFileCreateData(sequence, .midiType, [], 960, &output) == noErr)
+  let imported = try #require(output?.takeRetainedValue()) as Data
+  for (index, name) in names.enumerated() {
+    let prefix = Data([0xff, 1, UInt8(name.utf8.count)])
+    let range = try #require(imported.range(of: prefix + Data(name.utf8)))
+    let label = String(decoding: imported[range].dropFirst(3), as: UTF8.self)
+    for text in [label, symbols[index], try #require(printed.first { $0 == name })] {
+      var event = p.chords[index]
+      event.edit(try #require(ChordSymbol(text)), semitones: p.semitones)
+      #expect(event == p.chords[index])
+    }
+  }
+  #expect(midi.range(of: Data([0x90, 74, 80])) != nil)  // ninth
+  #expect(midi.range(of: Data([0x90, 54, 80])) != nil)  // slash bass
+}
+
+@Test @MainActor func chartKeySegments() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await example(dir)
+  p.setKey(tonic: 0, minor: false)
+  p.keys[0].isUserEdited = false
+  let original = p.keys[0]
+  p.chords = [ChordEvent(startFrame: 0, endFrame: 144000, rootPitchClass: 0, quality: "maj")]
+  p.setKey(tonic: 5, minor: false, in: 48000..<108000)
+  try p.validate()
+  #expect(p.keys.map(\.startFrame) == [0, 48000, 108000])
+  #expect(p.keys.map(\.endFrame) == [48000, 108000, 144000])
+  #expect(p.keys.map(\.isUserEdited) == [false, true, false])
+  #expect(p.keys[0].id == original.id)
+  #expect(p.key(at: 47999)?.tonicPitchClass == 0)
+  #expect(p.key(at: 48000)?.tonicPitchClass == 5)
+  #expect(p.key(at: 144000) == nil)
+  #expect(ChordCue(p, at: 47999).next == "V")
+  #expect(ChordCue(p, at: 48000).now == "V")
+  #expect(p.romanProgression(in: p.sections[0]) == ["I", "V"])
+  #expect(p.romanProgression(in: p.sections[1]) == ["I"])
+  let chart = ChartState(p, frame: 48000)
+  #expect(chart.line == 48000)
+  #expect(chart.lines.flatMap(\.bars).compactMap(\.keyChange) == p.keys)
+  #expect(ChartBar.bars(p).flatMap(\.spans).map(\.label) == ["I", "I", "V", "I"])
+  let pdf = try #require(PDFDocument(data: ChartPrintView(p).pdf()))
+  #expect(pdf.string?.contains("Eb major") == true)
+  p.chordDisplayMode = .nashville
+  #expect(ChordCue(p, at: 48000).now == "5")
+  p.chordDisplayMode = .concert
+  #expect(ChordCue(p, at: 48000).now == "Bb")
+  #expect(ChordCue(p, at: 0).next == nil)
+  let section = p.sections[0]
+  p.setKey(tonic: 7, minor: true, in: section.startFrame..<section.endFrame)
+  #expect(p.keys.map(\.tonicPitchClass) == [7, 0])
+  #expect(p.key(at: 108000)?.isUserEdited == false)
+  try PackageStore.save(p, to: dir.appendingPathComponent("keys.shed"))
+  #expect(try PackageStore.read(dir.appendingPathComponent("keys.shed")) == p)
+}

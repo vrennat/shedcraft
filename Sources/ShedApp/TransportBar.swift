@@ -27,22 +27,29 @@ struct ChordCue: Equatable {
     let index = firstEnding(after: frame)
     let current =
       index < events.count && events[index].startFrame <= frame
-      ? project.chordLabel(events[index]) : nil
+      ? project.chordLabel(events[index], at: frame) : nil
     now = current
-    func change(from i: Int, before end: SourceFrame) -> String? {
-      for chord in events[i...] {
+    func change(from start: SourceFrame, before end: SourceFrame) -> String? {
+      for chord in events[firstEnding(after: start)...] {
         if chord.startFrame >= end { break }
-        let name = project.chordLabel(chord)
+        let time = max(chord.startFrame, start)
+        let name = project.chordLabel(chord, at: time)
         if name != current { return name }
+        if project.chordDisplayMode != .concert {
+          for key in project.keys where key.startFrame > time && key.startFrame < min(end, chord.endFrame) {
+            let next = project.chordLabel(chord, at: key.startFrame)
+            if next != current { return next }
+          }
+        }
       }
       return nil
     }
     if project.loop {
       next =
-        change(from: index, before: project.b)
-        ?? change(from: firstEnding(after: project.a), before: min(project.b, frame))
+        change(from: frame, before: project.b)
+        ?? change(from: project.a, before: min(project.b, frame))
     } else {
-      next = change(from: index, before: project.primarySource.frameCount)
+      next = change(from: frame, before: project.primarySource.frameCount)
     }
   }
 }
@@ -428,9 +435,9 @@ private struct KeyReadout: View {
   var body: some View {
     // Only a song that changes key needs to follow the playhead.
     let keys = s.p.keys
-    let key =
-      keys.count > 1
-      ? keys.first { $0.startFrame <= s.frame && s.frame < $0.endFrame } : keys.first
+    let key = keys.first.flatMap {
+      keys.count == 1 && $0.startFrame == 0 && $0.endFrame == s.length ? $0 : s.p.key(at: s.frame)
+    }
     if let key {
       let name = ChordSymbol.name(key.tonicPitchClass + s.p.semitones)
         .replacingOccurrences(of: "b", with: "♭").replacingOccurrences(of: "#", with: "♯")

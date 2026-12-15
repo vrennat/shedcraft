@@ -32,6 +32,7 @@ private struct SilentTransport: Transport {
     ["Dbmaj7", "Ab/C"], ["Bbm7", "Eb"], ["Ab", "Db", "Eb"], ["Ab"],
   ]
   p.setKey(tonic: 8, minor: false)
+  p.setKey(tonic: 5, minor: true, in: (12 * bar)..<(20 * bar))
   for (a, b, name) in form {
     p.sections.append(
       SongSection(startFrame: Int64(a) * bar, endFrame: Int64(b) * bar, label: name))
@@ -267,6 +268,24 @@ private struct SilentTransport: Transport {
       session, width, height, light: light,
       to: folder.appendingPathComponent("chart-\(width)x\(height)\(suffix).png"))
   }
+  let fullChart = session.p
+  session.eqOpen = false
+  session.p.chords = try (0..<100).map { i in
+    let loop = i < 32 ? ["Ab", "Fm", "Db", "Eb"] : ["Dbmaj9", "Fm9", "Bbm6", "Eb7sus4"]
+    let name = loop[i % 4]
+    var chord = ChordEvent(
+      startFrame: Int64(i * 32000), endFrame: Int64((i + 1) * 32000), rootPitchClass: nil,
+      quality: "")
+    chord.edit(try #require(ChordSymbol(name)))
+    return chord
+  }
+  for mode in ChordDisplayMode.allCases {
+    session.p.chordDisplayMode = mode
+    try await render(
+      session, 1000, 700, light: mode == .roman,
+      to: folder.appendingPathComponent("progression-\(mode.rawValue).png"))
+  }
+  session.p = fullChart
   try await renderLayoutExtremes(session, to: folder)
   session.eqOpen = false
   try await renderWelcome(to: folder.appendingPathComponent("welcome.png"))

@@ -7,6 +7,7 @@ public struct ChartScore: Sendable {
     public let start, end: SourceFrame
     public let chord: ChordEvent?
     public let section: SongSection?
+    public let keyChange: KeySegment?
     let tick: Int
     /// Musical duration in ticks, independent of the local tempo.
     public let duration: Int
@@ -28,6 +29,9 @@ public struct ChartScore: Sendable {
     let width = Self.ppq * 4 / grid.meter.denominator
     let source = project.primarySource
     var cuts = Set(project.sections.map(\.startFrame))
+    let keyStarts = Dictionary(uniqueKeysWithValues: project.keys.map { ($0.startFrame, $0) })
+    cuts.formUnion(keyStarts.keys)
+    cuts.formUnion(project.keys.map(\.endFrame))
     for c in project.chords {
       cuts.insert(c.startFrame)
       cuts.insert(c.endFrame)
@@ -82,7 +86,8 @@ public struct ChartScore: Sendable {
         }
         bars[bars.count - 1].cells.append(
           Cell(
-            start: start, end: end, chord: event, section: mark, tick: tick + offset,
+            start: start, end: end, chord: event, section: mark,
+            keyChange: keyStarts[start], tick: tick + offset,
             duration: next - offset, tempo: offset == 0 ? tempo : nil))
         start = end
         offset = next
