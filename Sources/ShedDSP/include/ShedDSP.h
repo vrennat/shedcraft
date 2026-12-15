@@ -17,7 +17,7 @@ enum {
   ShedBandHighCut,
   ShedBandNotch
 };
-enum { ShedStemCount = 6 };
+enum { ShedStemCount = 10 };
 // A cut can stack up to four second-order sections.
 enum { ShedBandCount = 16, ShedStageCount = 4 };
 typedef struct {

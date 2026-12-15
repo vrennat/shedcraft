@@ -119,6 +119,11 @@ public struct Project: Codable, Equatable, Sendable {
   /// Switch to the original to bypass all stem controls.
   public var originalMix = false
   public var separationModel = SeparationModel.six
+  /// Exact layout of a completed Auto split. A missing entry means fixed-model or imported.
+  public var automaticParts: [StemKind]?
+  public var usesAuto: Bool {
+    automaticParts != nil || (stems.isEmpty && separationModel == .six)
+  }
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var bands = EQBand.defaults
@@ -158,11 +163,28 @@ public struct Project: Codable, Equatable, Sendable {
     let n = primarySource.frameCount
     func valid(_ start: Int64, _ end: Int64) -> Bool { start >= 0 && start < end && end <= n }
     let kinds = Set(stems.map(\.kind))
-    let generated = stems.filter { SeparationModel(rawValue: $0.generatorID) != nil }
+    if let layout = automaticParts {
+      // An incomplete adaptive set cannot reconstruct the mix. Imported replacements
+      // keep their place in the layout, but must have a real source.
+      guard layout == stems.map(\.kind), layout.count >= 2, kinds.contains(.other),
+        layout == layout.sorted(by: { $0.slot < $1.slot }),
+        stems.allSatisfy({ part in
+          if part.external != nil { return part.generatorID == "external" }
+          if part.kind == .other {
+            return part.generatorID == StemTrack.residualID
+          }
+          return part.generatorID == StemTrack.megaID
+            || SeparationModel(rawValue: part.generatorID)?.sources.contains(part.kind) == true
+        }) else { throw CocoaError(.fileReadCorruptFile) }
+    } else {
+      let generated = stems.filter { SeparationModel(rawValue: $0.generatorID) != nil }
+      guard kinds.isSubset(of: separationModel.sources),
+        stems.allSatisfy({ $0.generatorID != StemTrack.megaID && $0.generatorID != StemTrack.residualID }),
+        generated.isEmpty || (kinds == Set(separationModel.sources)
+          && generated.allSatisfy { $0.generatorID == separationModel.rawValue && $0.external == nil })
+      else { throw CocoaError(.fileReadCorruptFile) }
+    }
     guard schemaVersion == 2,
-      kinds.isSubset(of: separationModel.sources),
-      generated.isEmpty || (kinds == Set(separationModel.sources)
-        && generated.allSatisfy { $0.generatorID == separationModel.rawValue && $0.external == nil }),
       practice?.target.map(kinds.contains) != false,
       (8000...384000).contains(primarySource.sampleRate),
       n > 0, !primarySource.bookmark.isEmpty, primarySource.sha256.count == 64,

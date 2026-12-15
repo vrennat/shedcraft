@@ -20,6 +20,10 @@ extension StemKind {
     case .other: .other
     case .guitar: Color(red: 0.84, green: 0.37, blue: 0)
     case .piano: Color(red: 0.38, green: 0.42, blue: 0.86)
+    case .horns: Color(red: 0.88, green: 0.72, blue: 0.22)
+    case .strings: Color(red: 0.67, green: 0.47, blue: 0.88)
+    case .organ: Color(red: 0.37, green: 0.77, blue: 0.71)
+    case .synth: Color(red: 0.82, green: 0.41, blue: 0.45)
     }
   }
 }
@@ -71,7 +75,7 @@ struct Chip: View {
   }
 }
 
-/// Keep three full-width faders per row for the six-part mix.
+/// The console holds at most two rows, leaving room for the chart at minimum height.
 struct ConsoleView: View {
   let s: Session
   let equalizer: CGFloat
@@ -80,7 +84,7 @@ struct ConsoleView: View {
   @State private var choosingSource = false
 
   private var twoRows: Bool {
-    if s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
+    if !s.p.usesAuto && s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
       return s.p.separationModel.sources.count > 4
     }
     return s.hasStems && s.p.stems.count > 4
@@ -138,7 +142,7 @@ struct ConsoleView: View {
   }
 
   @ViewBuilder private var strips: some View {
-    if s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
+    if !s.p.usesAuto && s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
       StemPlaceholders(s: s)
     } else if s.missingStems {
       Text("Missing stems. Separate again or replace the missing files.")
@@ -159,8 +163,9 @@ private struct Strips: View {
     let stems = s.mix.stems
     if stems.count > 4 {
       VStack(spacing: 4) {
-        row(stems.prefix(3))
-        row(stems.dropFirst(3))
+        let count = (stems.count + 1) / 2
+        row(stems.prefix(count))
+        row(stems.dropFirst(count))
       }
     } else {
       row(stems[...])
@@ -168,16 +173,19 @@ private struct Strips: View {
   }
 
   private func row(_ stems: ArraySlice<StemTrack>) -> some View {
-    HStack(spacing: 10) {
-      ForEach(stems) { stem in
-        Strip(s: s, stem: stem)
-          .equatable()
-          .modifier(
-            ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
-          )
-          .frame(maxWidth: .infinity).frame(height: 28)
+    GeometryReader { proxy in
+      let compact = proxy.size.width < CGFloat(stems.count) * 192
+      HStack(spacing: compact ? 6 : 10) {
+        ForEach(stems) { stem in
+          Strip(s: s, stem: stem, compact: compact)
+            .equatable()
+            .modifier(
+              ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
+            )
+            .frame(maxWidth: .infinity).frame(height: 28)
+        }
       }
-    }
+    }.frame(height: 28)
   }
 }
 
@@ -197,21 +205,21 @@ private struct Strip: View, @MainActor Equatable {
   let s: Session
   let stem: StemTrack
   @State private var open = false
-  static func == (a: Strip, b: Strip) -> Bool { a.stem == b.stem }
+  let compact: Bool
+  static func == (a: Strip, b: Strip) -> Bool { a.stem == b.stem && a.compact == b.compact }
   private var title: String { stem.kind.rawValue.capitalized }
   private var slot: Int { stem.kind.slot }
   private var level: String { stem.gainDB <= -96 ? "Off" : String(format: "%+.1f", stem.gainDB) }
 
   var body: some View {
     HStack(spacing: 3) {
-      meter
-        .overlay(alignment: .leading) { name }
-      gain.frame(width: 36)
+      meter.overlay(alignment: .leading) { name }
+      if !compact { gain.frame(width: 36) }
       Chip(title: "M", isOn: s.binding(stem, \.isMuted), color: .mute)
-        .tip("Mute \(title.lowercased())", keys: ["⌥\(slot + 1)"])
+        .tip("Mute \(title.lowercased())", keys: slot < Action.mutes.count ? ["⌥\(slot + 1)"] : [])
         .accessibilityLabel("Mute \(title)")
       Chip(title: "S", isOn: s.binding(stem, \.isSoloed), color: .solo)
-        .tip("Solo \(title.lowercased())", keys: ["⌘\(slot + 1)"])
+        .tip("Solo \(title.lowercased())", keys: slot < Action.solos.count ? ["⌘\(slot + 1)"] : [])
         .accessibilityLabel("Solo \(title)")
       options
     }
@@ -219,14 +227,19 @@ private struct Strip: View, @MainActor Equatable {
 
   private var name: some View {
     HStack(spacing: 3) {
-      Text(title).font(.system(size: 11, weight: .bold))
-      if stem.octaveUpMonitor { tag("8va") }
-      if let equalizer = stem.equalizer, equalizer.shapesSound {
-        tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+      Text(title).font(.system(size: compact ? 10 : 11, weight: .bold)).fixedSize()
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 3) {
+          if stem.octaveUpMonitor { tag("8va") }
+          if let equalizer = stem.equalizer, equalizer.shapesSound {
+            tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+          }
+        }
+        Color.clear.frame(width: 0, height: 0)
       }
     }
     .shadow(color: .console, radius: 2)
-    .padding(.horizontal, 6).frame(maxHeight: .infinity).fixedSize(horizontal: true, vertical: false)
+    .padding(.horizontal, 5).frame(maxHeight: .infinity).lineLimit(1)
     .allowsHitTesting(false)
   }
 

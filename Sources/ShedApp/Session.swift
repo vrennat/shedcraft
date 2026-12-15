@@ -308,8 +308,14 @@ extension Player: Transport {
     frame = track.project.anchor
     speed = track.project.speedRatio
     let file = recovery.state == nil && url.pathExtension.lowercased() == "shed" ? url : nil
+    #if SHED_PREVIEW
+    // Opening a project in a preview must never upgrade the original on autosave.
+    location = nil
+    memory = file == nil ? shelf.map { Memory(shelf: $0, track: track, project: nil) } : nil
+    #else
     location = file
     memory = shelf.map { Memory(shelf: $0, track: track, project: file) }
+    #endif
     memory?.reported = { [weak self] in self?.libraryFailed($0) }
     if dirty && p != snapshot.state { checkpoint() }
     remember()
@@ -531,6 +537,7 @@ extension Player: Transport {
       var candidate = next
       if candidate.stems.contains(where: { assets[$0.id] == nil }) {
         candidate.stems = []
+        candidate.automaticParts = nil
         candidate.clearMissingTarget()
       }
       let parts = audio(for: candidate)

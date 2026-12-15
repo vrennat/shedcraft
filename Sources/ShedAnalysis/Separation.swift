@@ -189,7 +189,14 @@ enum SegmentPipeline {
     guard pcm.rate == source.sampleRate, pcm.left.count == source.frameCount else {
       throw CocoaError(.fileReadCorruptFile)
     }
-    let order = model.sources
+    return try rawStems(
+      pcm, order: model.sources, progress: progress, length: length, fade: fade, predict: predict)
+  }
+
+  static func rawStems(
+    _ pcm: PCM, order: [StemKind], progress: ProgressHandler, length: Int, fade: [Float]?,
+    predict: ([Float]) throws -> [[Float]]
+  ) throws -> [PCM] {
     let input = try pcm.converted(to: 44100)
     let n = input.left.count
     let overlap = fade?.count ?? length / 4
@@ -228,7 +235,13 @@ enum SegmentPipeline {
       guard raw.left.allSatisfy(\.isFinite), raw.right.allSatisfy(\.isFinite) else {
         throw CocoaError(.fileReadCorruptFile)
       }
-      audio.append(try raw.converted(to: source.sampleRate, frames: Int(source.frameCount)))
+      let aligned = try raw.converted(to: pcm.rate, frames: pcm.left.count)
+      if pcm.rate != 44100 {
+        guard aligned.left.allSatisfy(\.isFinite), aligned.right.allSatisfy(\.isFinite) else {
+          throw CocoaError(.fileReadCorruptFile)
+        }
+      }
+      audio.append(aligned)
       progress(0.8 + 0.16 * Double(i + 1) / Double(order.count))
     }
     try Task.checkCancellation()

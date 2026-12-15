@@ -21,7 +21,8 @@ To trust just this cask, run `brew trust --cask vrennat/tap/shedcraft`, then ret
 
 Open a recording with Command-O or drop it on the welcome window. The first
 import automatically downloads about 143 MB of [models](Models/registry.json)
-for notes (Basic Pitch), beats (Beat This!) and six stems (HTDemucs).
+for notes (Basic Pitch), beats (Beat This!) and separation (HTDemucs).
+The Auto preview includes its own instrument model and skips HTDemucs on import.
 Analysis runs on your Mac. Your audio stays there. Once the models are
 installed, you can analyze local recordings offline. After a network
 interruption, a retry resumes from the last complete chunk. **Cancel**
@@ -131,8 +132,8 @@ Set the meter, tap a tempo and place bar one, or choose **Analyze → Detect Bea
 to lock it. Locked bars appear in orange. Use `[` and `]` to step by bar.
 
 **Analyze → Analyze Chords & Sections** charts the song on the current grid.
-Run it again after editing the timing. It uses Bass and Other, plus Guitar
-and Piano for six-part mixes. If a required part is missing or imported, it
+Run it again after editing the timing. It uses Bass and the accompanying
+instruments. If a required part is missing or imported, it
 uses the recording. You can do this offline with a manual grid.
 
 Click a section above the overview to loop it. `Option+[` and `Option+]`
@@ -224,28 +225,27 @@ tempo, or run Detect Beats for a grid that follows tempo changes.
 
 ## Stems and pitch
 
-New songs split into **six stems** by default. Try Command-5 to hear Guitar
-on its own, then press it again and use Option-5 to practice over the rest of
-the band. Piano can pick up other instruments and audible artifacts. Compare
-it with the original before relying on it. At the default levels with flat
-EQ, the generated parts add up to the original recording because Other
-includes the difference left over after separation.
+New songs use **Auto**. Open **Mix** (or **Original**) at the bottom of the
+window to hear the original, switch channels, or choose a part. Auto keeps
+parts that sound active. **Other** holds the remainder, so with all faders
+at 0 dB and flat EQ, generated parts add back up to the recording.
 
-- Open **Mix** (or **Original**) at the bottom of the window to switch
-  between **Stems** and **Original**, or change channels. Click the amber
-  channel indicator to restore stereo.
-- If Piano is faint or choppy, try **6 · Detailed** and **Separate Again…**.
-  This downloads a 328 MB model on first use. It can still pick up synths.
-  Use **File → Save a Copy…** first if you need to keep a project for
-  Shedcraft 0.1.0, which cannot open projects saved with Detailed.
-- For a four-part mix, choose **4 stems** and **Separate Again…**. This
-  downloads a separate model (79 MB) on first use and groups guitar and
-  piano into Other. Choose **6 stems** to split them out again.
-- A successful split replaces every part, including imported files.
-  Command-Z restores the previous set. To change just one part, choose
-  it under **Replace a stem with a file**. Open **…** beside that part
+- **Isolate Instrument** solos an existing part or extracts a new one from
+  Other. Click **S** to hear the band again or **M** to practice without
+  that part. A quiet instrument can be missed or leak into another part.
+- The [Auto preview](docs/auto-stems.md) also recognizes horns, bowed
+  strings, organ and synth. It has a separate library and opens existing
+  projects as copies. Keep a copy for older versions of Shedcraft, which
+  may be unable to open projects saved with new instruments.
+- For a fixed mix choose **Basic** (drums, bass, vocals and Other),
+  **Standard** (adds guitar and piano), or **Detailed** (an alternative for
+  quiet piano). Click **Separate Again…**. Basic downloads 79 MB on first
+  use and Detailed downloads 328 MB. Auto can use an installed Detailed model.
+- **Replace from File…** changes one part. Open **…** beside that part
   for **Auto-align** (within two seconds) or **Offset in frames**.
-  Positive values delay the part.
+  Positive values delay the part. Auto keeps imports. An explicit
+  **Replace All Stems…** with a fixed model replaces them. Command-Z
+  restores the previous mix.
 
 Drag a stem’s level bar to adjust its volume. Double-click to return to
 0 dB. Press E to open the equalizer. **All** shapes the whole mix. Choose a
@@ -271,7 +271,7 @@ Keep external stem originals. The project cache holds aligned WAVs and
 waveform peaks. If stem files are missing, the player uses the original
 recording until you separate again or reimport the missing parts.
 
-Model weights download separately from the app. The Demucs maintainer says
+The standard build downloads models separately. The Demucs maintainer says
 the [license for the weights is unclear](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L319-L326).
 See the [six-stem model notes](docs/six-stem.md) for provenance and earlier
 measurements.

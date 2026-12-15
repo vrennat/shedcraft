@@ -327,7 +327,7 @@ private struct StemSketch: View {
       let decay: Double = exp(-Double(i % 12) / 5.0)
       let velocity = 0.55 + 0.4 * noise(i, 7)
       return CGFloat(decay * velocity * swell)
-    case .other: return CGFloat((0.3 + 0.55 * noise(i, 5)) * swell)
+    case .other, .horns, .strings, .organ, .synth: return CGFloat((0.3 + 0.55 * noise(i, 5)) * swell)
     }
   }
 }

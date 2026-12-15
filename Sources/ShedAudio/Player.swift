@@ -13,22 +13,23 @@ extension Project {
       s.alternatingStem = Int32(alternating.slot + 1)
     }
     let solo = stems.contains(where: \.isSoloed)
-    var voices = Array(repeating: ShedVoice(), count: Int(ShedStemCount))
     let config = resolvedPractice
     s.holdBeats = config.holdBeats
     s.restartBeats = Int32(config.countIn)
-    for stem in stems {
-      let i = stem.kind.slot
-      if stem.kind == config.target { s.targetStem = Int32(i + 1) }
-      if !originalMix { s.mask |= 1 << i }
-      voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
-      voices[i].offset = stem.alignmentOffsetFrames
-      if let equalizer = stem.equalizer { EQ.write(equalizer.applied, to: &s.stemBands, row: i) }
-      if s.alternatingStem != 0 || (!stem.isMuted && (!solo || stem.isSoloed)) {
-        voices[i].gain = Float(pow(10, stem.gainDB / 20))
+    withUnsafeMutableBytes(of: &s.voices) { raw in
+      let voices = raw.bindMemory(to: ShedVoice.self)
+      for stem in stems {
+        let i = stem.kind.slot
+        if stem.kind == config.target { s.targetStem = Int32(i + 1) }
+        if !originalMix { s.mask |= 1 << i }
+        voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
+        voices[i].offset = stem.alignmentOffsetFrames
+        if let equalizer = stem.equalizer { EQ.write(equalizer.applied, to: &s.stemBands, row: i) }
+        if s.alternatingStem != 0 || (!stem.isMuted && (!solo || stem.isSoloed)) {
+          voices[i].gain = Float(pow(10, stem.gainDB / 20))
+        }
       }
     }
-    s.voices = (voices[0], voices[1], voices[2], voices[3], voices[4], voices[5])
     s.speed = speedRatio
     s.pitch = pitch
     s.bpm = bpm

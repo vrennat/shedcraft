@@ -11,6 +11,7 @@ extension Session {
     result.beatGrid = timing
     if missingStems {
       result.stems = []
+      result.automaticParts = nil
       result.clearMissingTarget()
     }
     return result
@@ -38,8 +39,75 @@ extension Session {
   }
 
   func separate(_ model: SeparationModel? = nil) {
-    runModel((model ?? p.separationModel).modelID)
+    if let model { runModel(model.modelID) }
+    else if p.usesAuto { separateAutomatically() }
+    else { runModel(p.separationModel.modelID) }
   }
+  static var instrumentPackage: URL? {
+    Bundle.main.url(forResource: "Mega", withExtension: "mlmodelc")
+  }
+
+  var isolationChoices: [StemKind] {
+    let available = Self.instrumentPackage.map { InstrumentModel.mega($0).instruments }
+      ?? SeparationModel.six.slots.filter { $0 != .other }
+    let canSplit = p.stems.isEmpty || (!missingStems && p.stems.contains {
+      $0.kind == .other && $0.external == nil && $0.alignmentOffsetFrames == 0
+    })
+    return StemKind.allCases.filter { kind in
+      (canSplit && available.contains(kind)) || (hasStems && kind != .other
+        && p.stems.contains { $0.kind == kind })
+    }
+  }
+
+  func isolate(_ kind: StemKind) {
+    guard job == nil, isolationChoices.contains(kind) else { return }
+    if p.stems.contains(where: { $0.kind == kind }) {
+      alternate(nil)
+      guard alternating == nil else { return }
+      edit { $0.isolate(kind) }
+    } else {
+      separateAutomatically(isolating: kind)
+    }
+  }
+
+  func separateAutomatically(isolating target: StemKind? = nil) {
+    let start = p
+    run("Preparing stems") { session in
+      let model: InstrumentModel
+      let detailed = try await session.downloaded(.roformer)
+      if let available = InstrumentModel.automatic(package: Self.instrumentPackage, detailed: detailed,
+                                                    target: target) {
+        model = available
+      } else {
+        let archive = try await session.fetch(.demucs6)
+        model = .archive(archive.model, archive.archive)
+      }
+      try await session.splitAutomatically(model, startedWith: start, isolating: target)
+    }
+  }
+
+  func splitAutomatically(
+    _ model: InstrumentModel, startedWith start: Project, isolating target: StemKind? = nil
+  ) async throws {
+    try Task.checkCancellation()
+    let input: PCM
+    if target != nil && !start.stems.isEmpty {
+      guard let other = start.stems.first(where: { $0.kind == .other }),
+        other.external == nil, other.alignmentOffsetFrames == 0,
+        let previous = assets[other.id]?.pcm else { throw InstrumentError.changed }
+      input = previous
+    } else {
+      guard start.stems.allSatisfy({ $0.external == nil }) else { throw InstrumentError.imported }
+      input = track.pcm
+    }
+    fraction = 0
+    let title = target.map { "Isolating \($0.rawValue)" } ?? "Separating instruments"
+    phase = title
+    let additions = try await model.split(input, source: start.primarySource, isolating: target,
+                                          progress: report(title))
+    try installAutomatic(additions, startedWith: start, isolating: target)
+  }
+
   func detectBeats() { runModel(.beats) }
 
   func analyze() {
@@ -50,7 +118,7 @@ extension Session {
   private func chart() async throws {
     phase = "Analyzing chords and sections"
     fraction = 0
-    let stems = p.stems.compactMap { assets[$0.id] }
+    let stems = missingStems ? [] : p.stems.compactMap { assets[$0.id] }
     let initial = p
     let result = try await AnalysisActor().analyze(
       track.pcm, project: initial, stems: stems, progress: report(phase))
@@ -83,7 +151,7 @@ extension Session {
         case .pitch:
           session.rollCache.use(manager.model, archive)
         case .demucs, .demucs6, .roformer:
-          try await session.splitStems(manager.model, archive)
+          try await session.splitStems(manager.model, archive, startedWith: initial)
         case .beats:
           let prediction = try await session.predictBeats(manager.model, archive)
           try await session.applyBeats(prediction, startedWith: initial)
@@ -92,7 +160,7 @@ extension Session {
     } catch { stemMessage = error.localizedDescription }
   }
 
-  private func splitStems(_ model: Model, _ archive: Data) async throws {
+  private func splitStems(_ model: Model, _ archive: Data, startedWith start: Project) async throws {
     guard let variant = SeparationModel(rawValue: model.id) else {
       throw CocoaError(.fileReadCorruptFile)
     }
@@ -104,6 +172,7 @@ extension Session {
     let result = try await separator.split(
       track.pcm, source: p.primarySource, progress: report("Separating stems"))
     try Task.checkCancellation()
+    guard sameParts(as: start) else { throw InstrumentError.changed }
     try install(result, replacingWith: variant)
   }
 
@@ -186,10 +255,13 @@ extension Session {
       let pitch = try await session.importModel(.pitch, index: 0)
       if let pitch { session.rollCache.use(pitch.model, pitch.archive) }
       let beats = keepTiming || before.beatGrid != nil ? nil : try await session.importModel(.beats, index: 1)
-      // Resuming an interrupted import must not replace parts the musician supplied.
-      let hasImports = before.stems.contains { $0.external != nil }
-      let separator = hasImports ? nil
-        : try await session.importModel(before.separationModel.modelID, index: 2)
+      // A resumed import keeps every finished split, including user replacements.
+      let needsSplit = before.stems.isEmpty
+      let automatic = needsSplit && before.usesAuto
+        ? try await InstrumentModel.automatic(package: Self.instrumentPackage,
+                                               detailed: session.downloaded(.roformer)) : nil
+      let separator = needsSplit && automatic == nil
+        ? try await session.importModel(before.separationModel.modelID, index: 2) : nil
 
       if let beats {
         try await session.stage(.beats) {
@@ -200,9 +272,18 @@ extension Session {
           }
         }
       }
-      if let separator {
+      if needsSplit, automatic != nil || separator != nil {
         try await session.stage(.stems) {
-          try await session.splitStems(separator.model, separator.archive)
+          if let automatic {
+            try await session.splitAutomatically(automatic, startedWith: before)
+          } else if let separator {
+            if before.usesAuto {
+              try await session.splitAutomatically(.archive(separator.model, separator.archive),
+                                                     startedWith: before)
+            } else {
+              try await session.splitStems(separator.model, separator.archive, startedWith: before)
+            }
+          }
         }
       }
       // The DSP chart works without stems, and on an estimated or hand-edited grid.
@@ -294,18 +375,21 @@ extension Session {
     try Task.checkCancellation()
     guard !suspended else { return }
     var next = p
-    let complete = next.stems.count == next.separationModel.sources.count
+    let complete = next.automaticParts != nil || next.stems.count == next.separationModel.sources.count
     if let model {
       guard additions.map(\.track.kind) == model.sources,
         additions.allSatisfy({ $0.track.generatorID == model.rawValue && $0.track.external == nil })
       else { throw CocoaError(.fileReadCorruptFile) }
+      next.automaticParts = nil
       next.separationModel = model
       next.stems = []
     } else {
       guard additions.count == 1, let part = additions.first?.track, part.external != nil else {
         throw CocoaError(.fileReadCorruptFile)
       }
-      if !next.separationModel.sources.contains(part.kind) {
+      if let layout = next.automaticParts {
+        guard layout.contains(part.kind) else { throw CocoaError(.featureUnsupported) }
+      } else if !next.separationModel.sources.contains(part.kind) {
         guard next.stems.allSatisfy({ $0.external != nil }) else {
           throw CocoaError(.featureUnsupported)
         }
@@ -313,6 +397,44 @@ extension Session {
       }
       next.stems.removeAll { $0.kind == part.kind }
     }
+    if !complete || (model == nil && next.separationModel != p.separationModel) {
+      next.originalMix = next.stems.count + additions.count < next.separationModel.sources.count
+    }
+    try commitMix(next, adding: additions)
+  }
+
+  func installAutomatic(
+    _ additions: [StemAsset], startedWith start: Project, isolating target: StemKind? = nil
+  ) throws {
+    try Task.checkCancellation()
+    guard sameParts(as: start),
+      additions.count >= 2, additions.allSatisfy({ $0.track.external == nil }),
+      additions.last?.track.generatorID == StemTrack.residualID
+    else { throw InstrumentError.changed }
+    var next = p
+    if let target {
+      guard start.originalMix == p.originalMix,
+        start.stems.map(\.isSoloed) == p.stems.map(\.isSoloed),
+        additions.map(\.track.kind) == [target, .other],
+        !p.stems.contains(where: { $0.kind == target }),
+        p.stems.isEmpty || (!missingStems && p.stems.contains {
+          $0.kind == .other && $0.external == nil && $0.alignmentOffsetFrames == 0
+        }) else { throw InstrumentError.changed }
+      next.stems.removeAll { $0.kind == .other }
+    } else {
+      guard p.stems.allSatisfy({ $0.external == nil }) else { throw InstrumentError.imported }
+      next.stems = []
+      if p.stems.isEmpty { next.originalMix = false }
+    }
+    next.automaticParts = (next.stems.map(\.kind) + additions.map(\.track.kind))
+      .sorted { $0.slot < $1.slot }
+    try commitMix(next, adding: additions, isolating: target)
+  }
+
+  private func commitMix(_ base: Project, adding additions: [StemAsset], isolating target: StemKind? = nil)
+    throws
+  {
+    var next = base
     for asset in additions {
       var part = asset.track
       if let old = p.stems.first(where: { $0.kind == part.kind }) {
@@ -330,9 +452,7 @@ extension Session {
     }
     next.stems.sort { $0.kind.slot < $1.kind.slot }
     next.clearMissingTarget()
-    if !complete || (model == nil && next.separationModel != p.separationModel) {
-      next.originalMix = next.stems.count < next.separationModel.sources.count
-    }
+    if let target { next.isolate(target) }
     try next.validate()
     for asset in additions { assets[asset.track.id] = asset }
     edit(arriving: true) { $0 = next }
@@ -342,13 +462,20 @@ extension Session {
     }
   }
 
+  private func sameParts(as start: Project) -> Bool {
+    !suspended && start.primarySource.sha256 == p.primarySource.sha256
+      && start.stems.map(\.id) == p.stems.map(\.id)
+  }
+
   func importFile(_ kind: StemKind) {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.audio, .movie]
     guard panel.runModal() == .OK, let file = panel.url else { return }
+    let start = p
     run("Importing \(kind.rawValue)") { session in
-      let asset = try await ExternalStem.load(file, kind: kind, source: session.p.primarySource)
+      let asset = try await ExternalStem.load(file, kind: kind, source: start.primarySource)
       try Task.checkCancellation()
+      guard session.sameParts(as: start) else { throw InstrumentError.changed }
       try session.install([asset], replacingWith: nil)
     }
   }
@@ -386,6 +513,16 @@ extension Session {
         if self.phase != title { self.phase = title }
         self.fraction = max(self.fraction, min(1, value))
       }
+    }
+  }
+}
+
+private extension Project {
+  mutating func isolate(_ kind: StemKind) {
+    originalMix = false
+    for i in stems.indices {
+      stems[i].isSoloed = stems[i].kind == kind
+      if stems[i].isSoloed { stems[i].isMuted = false }
     }
   }
 }

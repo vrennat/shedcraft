@@ -1,55 +1,66 @@
 import ShedCore
 import SwiftUI
 
-/// Preview the count locally. Only a successful separation changes the project.
+/// A picker change is provisional until separation succeeds.
 struct StemChoices: View {
   let s: Session
   let close: () -> Void
-  @State private var selection: SeparationModel
+  @State private var selection: SeparationModel?
 
   init(s: Session, close: @escaping () -> Void) {
     self.s = s
     self.close = close
-    _selection = State(initialValue: s.p.separationModel)
+    _selection = State(initialValue: s.p.usesAuto ? nil : s.p.separationModel)
   }
 
   var body: some View {
-    Picker("Separation", selection: $selection) {
-      Text("4 stems").tag(SeparationModel.four)
-      Text("6 stems").tag(SeparationModel.six)
-      Text("6 · Detailed").tag(SeparationModel.detailed)
+    if !s.isolationChoices.isEmpty {
+      Menu("Isolate Instrument") {
+        ForEach(s.isolationChoices, id: \.self) { kind in
+          Button(kind.rawValue.capitalized) {
+            close()
+            s.isolate(kind)
+          }
+        }
+      }
+      .help("Solo a part or separate it from Other.")
     }
-    .labelsHidden().pickerStyle(.segmented)
-    if selection == .detailed {
-      Text("Isolate quiet piano · 328 MB model")
-        .font(.caption).foregroundStyle(.secondary)
-        .help("BS-RoFormer separates all six parts. The model downloads on first use.")
-    }
-    Button {
-      close()
-      s.separate(selection)
-    } label: {
-      Text(s.p.stems.isEmpty ? "Separate Stems…" : "Separate Again…").frame(maxWidth: .infinity)
-    }
-    Divider()
-    Text("Replace a stem with a file").foregroundStyle(Color.ink)
-    replacements
-  }
-
-  private var replacements: some View {
-    // A generated four-part Other already includes guitar and piano.
-    let generated = s.p.stems.contains { $0.external == nil }
-    let kinds = generated ? s.p.separationModel.slots : StemKind.allCases
-    let columns = kinds.count > 4 ? 3 : 2
-    return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns)) {
-      ForEach(kinds, id: \.self) { kind in
-        Button {
+    Menu("Replace from File…") {
+      ForEach(replacements, id: \.self) { kind in
+        Button(kind.rawValue.capitalized) {
           close()
           s.importFile(kind)
-        } label: {
-          Text(kind.rawValue.capitalized).frame(maxWidth: .infinity)
         }
       }
     }
+    Divider()
+    PanelRow(title: "Separation") {
+      Picker("Separation", selection: $selection) {
+        Text("Auto").tag(SeparationModel?.none)
+        Text("Basic").tag(SeparationModel.four)
+        Text("Standard").tag(SeparationModel.six)
+        Text("Detailed").tag(SeparationModel.detailed)
+      }
+    }
+    .help("Auto keeps active instruments. Basic groups guitar and piano in Other. Standard and Detailed separate them.")
+    if selection == .detailed {
+      Text("328 MB on first use").font(.caption).foregroundStyle(.secondary)
+    }
+    let hasImports = s.p.stems.contains { $0.external != nil }
+    Button {
+      close()
+      if let selection { s.separate(selection) }
+      else { s.separateAutomatically() }
+    } label: {
+      Text(hasImports ? "Replace All Stems…" : s.p.stems.isEmpty ? "Separate Stems…" : "Separate Again…")
+        .frame(maxWidth: .infinity)
+    }
+    .disabled(hasImports && selection == nil)
+    .help(hasImports && selection == nil ? "Auto keeps your imports. Use Isolate Instrument to add a part." : "Run separation")
+  }
+
+  private var replacements: [StemKind] {
+    if let layout = s.p.automaticParts { return layout }
+    return s.p.stems.contains { $0.external == nil } ? s.p.separationModel.slots : SeparationModel.six.slots
   }
 }

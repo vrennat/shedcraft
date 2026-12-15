@@ -20,15 +20,16 @@ import Testing
     }
     p.originalMix = false
     var audio = StemAudio()
-    for kind in SeparationModel.four.slots {
+    p.automaticParts = StemKind.allCases
+    for kind in StemKind.allCases {
       let stem = StemTrack(
-        kind: kind, generator: "fixture", source: p.primarySource.sha256,
-        hash: p.primarySource.sha256
+        kind: kind, generator: kind == .other ? StemTrack.residualID : StemTrack.megaID,
+        source: p.primarySource.sha256, hash: p.primarySource.sha256
       )
       p.stems.append(stem)
       audio[stem.id] = PCM(
         rate: 48000, left: kind == .drums ? clicks : silence,
-        right: kind == .other ? song.right : silence)
+        right: kind == .synth ? song.right : silence)
     }
     for speed in [0.5, 1] {
       p.speedRatio = speed

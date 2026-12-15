@@ -4,8 +4,11 @@ import ShedCore
 // A private package per session. Never use the user's original project as
 // a recovery destination, even if it still exists when the app relaunches.
 public struct RecoverySnapshot: Sendable {
-  public static let folder = URL.applicationSupportDirectory.appendingPathComponent(
-    "Shedcraft/Recovery")
+  #if SHED_PREVIEW
+  public static let folder = URL.applicationSupportDirectory.appending(path: "Shedcraft/Recovery (Auto preview)")
+  #else
+  public static let folder = URL.applicationSupportDirectory.appending(path: "Shedcraft/Recovery")
+  #endif
   public let url: URL
   public private(set) var state: Project?
 

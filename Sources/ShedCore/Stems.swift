@@ -1,7 +1,7 @@
 import Foundation
 
 public enum StemKind: String, Codable, CaseIterable, Sendable {
-  case drums, bass, vocals, other, guitar, piano
+  case drums, bass, vocals, other, guitar, piano, horns, strings, organ, synth
   public var slot: Int { Self.allCases.firstIndex(of: self)! }
 }
 
@@ -23,6 +23,9 @@ public enum SeparationModel: String, Codable, CaseIterable, Sendable {
 }
 
 public struct StemTrack: Codable, Equatable, Sendable, Identifiable {
+  public static let megaID = "mvsep_mega_v1"
+  public static let residualID = "auto_remainder_v1"
+
   public let id: UUID
   public let kind: StemKind
   public let generatorID, sourceSHA256, wavSHA256: String

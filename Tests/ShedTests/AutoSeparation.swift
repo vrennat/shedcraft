@@ -1,0 +1,178 @@
+import Accelerate
+import Foundation
+import ShedCore
+import Testing
+
+@testable import ShedAnalysis
+@testable import ShedApp
+@testable import ShedAudio
+
+private func note(_ hz: Double, level: Double, start: Int = 0, end: Int = 48000) -> PCM {
+  var wave = [Float](repeating: 0, count: 48000)
+  for i in start..<end {
+    wave[i] = Float(level * cos(2 * .pi * hz * Double(i) / 8000))
+  }
+  return PCM(rate: 8000, left: wave, right: wave)
+}
+
+private func sum(_ parts: [PCM]) -> PCM {
+  let mix = parts.reduce([Float](repeating: 0, count: 48000)) { vDSP.add($0, $1.left) }
+  return PCM(rate: 8000, left: mix, right: mix)
+}
+
+@Test func adaptiveActivityAndOverlap() throws {
+  let guitar = note(366, level: 0.4)
+  let horns = note(274, level: 0.1, start: 36000)
+  let nearSilence = note(632, level: 0.00001)
+  let click = note(180, level: 0.3, end: 20)
+  let synth = note(412, level: 0.015)
+  let mix = sum([guitar, horns, synth])
+  let raw: [StemKind: PCM] = [
+    .guitar: guitar, .horns: horns, .strings: note(366, level: 0.25),
+    .piano: nearSilence, .drums: click, .other: mix, .synth: synth,
+  ]
+  #expect(try InstrumentSelection.choose(raw, in: mix) == [.guitar, .horns])
+  #expect(try InstrumentSelection.choose(raw, in: mix, isolating: .synth) == [.synth])
+  #expect(try InstrumentSelection.choose(raw, in: mix, isolating: .piano).isEmpty)
+  #expect(try InstrumentSelection.choose(raw, in: note(220, level: 0)).isEmpty)
+  #expect(throws: Error.self) { try InstrumentSelection.choose([.bass: fixture()], in: mix) }
+  let stabs = sum([note(380, level: 0.3, end: 3800), note(380, level: 0.3, start: 24000, end: 27200)])
+  #expect(try InstrumentSelection.choose([.strings: stabs, .guitar: guitar],
+                                          in: sum([stabs, guitar])) == [.guitar, .strings])
+  let bad = note(214, level: .infinity)
+  #expect(throws: Error.self) { try InstrumentSelection.choose([.bass: bad], in: mix) }
+}
+
+private func closeTo(_ actual: PCM, _ expected: PCM) -> Bool {
+  for channel in [\PCM.left, \PCM.right] {
+    if vDSP.maximumMagnitude(vDSP.subtract(actual[keyPath: channel], expected[keyPath: channel])) > 1e-6 {
+      return false
+    }
+  }
+  return true
+}
+
+private final class AutoTransport: Transport {
+  var renderFailed = false
+  var accepting = true
+  func poll(at time: Double) -> Position? { nil }
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
+    accepting && p.stems.allSatisfy { audio[$0.id] != nil }
+  }
+}
+
+@Test @MainActor func automaticMixLifecycle() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "input.wav")
+  let bass = note(82, level: 0.36), piano = note(440, level: 0.25)
+  let horns = note(360, level: 0.2), quiet = note(720, level: 0.008)
+  let mix = sum([bass, piano, horns, quiet])
+  try mix.write(file)
+  let track = try await Track.open(file)
+  let transport = AutoTransport()
+  let s = Session(track, url: file, player: transport, recovery: RecoverySnapshot(in: dir))
+  defer { s.close() }
+  s.undo.groupsByEvent = false
+  func step(_ body: () throws -> Void) rethrows {
+    s.undo.beginUndoGrouping()
+    defer { s.undo.endUndoGrouping() }
+    try body()
+  }
+  let start = s.p, source = start.primarySource
+  #expect(start.usesAuto)
+  let raw: [StemKind: PCM] = [.bass: bass, .piano: piano, .horns: horns, .synth: quiet]
+  let parts = try InstrumentModel.assemble(raw, mix: track.pcm, source: source,
+                                          generator: StemTrack.megaID, progress: { _ in })
+  #expect(parts.map(\.track.kind) == [.bass, .piano, .horns, .other])
+  #expect(closeTo(sum(parts.map(\.pcm)), track.pcm))
+  let upper = try #require(AnalysisActor.upperHarmony(parts, source: source))
+  #expect(closeTo(upper, sum([piano, horns, quiet])))
+  transport.accepting = false
+  #expect(throws: Error.self) { try s.installAutomatic(parts, startedWith: start) }
+  #expect(s.p == start && s.assets.isEmpty)
+  transport.accepting = true
+  try step { try s.installAutomatic(parts, startedWith: start) }
+  #expect(s.p.automaticParts == [.bass, .other, .piano, .horns])
+  #expect(s.hasStems && !s.p.originalMix)
+  let initial = s.p
+  var broken = initial
+  broken.stems.removeLast()
+  #expect(throws: Error.self) { try broken.validate() }
+  broken = initial
+  broken.automaticParts = nil
+  #expect(throws: Error.self) { try broken.validate() }
+  let custom = try StemAsset(bass, kind: .bass, generator: "external", source: source, external: source)
+  try step { try s.install([custom], replacingWith: nil) }
+  #expect(throws: InstrumentError.self) { try s.installAutomatic(parts, startedWith: initial) }
+  #expect(throws: InstrumentError.self) { try s.installAutomatic(parts, startedWith: s.p) }
+  let before = s.p
+  let other = try #require(parts.last?.pcm)
+  let pair = try InstrumentModel.assemble([.synth: quiet], mix: other, source: source,
+                                        generator: StemTrack.megaID, isolating: .synth, progress: { _ in })
+  #expect(closeTo(sum(pair.map(\.pcm)), other))
+  step { s.change(.horns) { $0.isSoloed = true } }
+  #expect(throws: InstrumentError.self) { try s.installAutomatic(pair, startedWith: before, isolating: .synth) }
+  s.undo.undo()
+  step {
+    s.change(.bass) { $0.gainDB = -7 }
+    s.edit { $0.changeBand(1, stem: .horns) { $0.gain = 4 } }
+  }
+  let edited = s.p
+  try step { try s.installAutomatic(pair, startedWith: before, isolating: .synth) }
+  #expect(s.p.stems.first == edited.stems.first && s.p.stems.first?.id == custom.track.id)
+  #expect(s.p[equalizer: .horns].bands[1].gain == 4)
+  #expect(s.p.stems.filter(\.isSoloed).map(\.kind) == [.synth])
+  let isolated = s.p
+  s.undo.undo()
+  #expect(s.p == edited && s.hasStems)
+  s.undo.redo()
+  #expect(s.p == isolated && s.hasStems)
+  let package = dir.appending(path: "copy.shed")
+  try track.save(isolated, to: package, assets: s.assets)
+  let opened = try await Track.open(package)
+  #expect(opened.project == isolated && opened.assets.count == 5)
+  step { s.edit { $0.loop = true } }
+  s.alternate(.bass)
+  #expect(s.alternating == .bass)
+  step { s.isolate(.synth) }
+  #expect(s.alternating == nil)
+  let fixed = try SeparationModel.four.sources.map {
+    try StemAsset(track.pcm, kind: $0, generator: SeparationModel.four.rawValue, source: source)
+  }
+  try step { try s.install(fixed, replacingWith: .four) }
+  #expect(!s.p.usesAuto && s.p.automaticParts == nil)
+  let oldData = try JSONEncoder().encode(s.p)
+  #expect(!String(decoding: oldData, as: UTF8.self).contains("automaticParts"))
+  let legacy = try JSONDecoder().decode(Project.self, from: oldData)
+  try legacy.validate()
+  #expect(legacy == s.p)
+  s.undo.undo()
+  #expect(s.p.stems == isolated.stems && s.hasStems)
+}
+
+#if SHED_PREVIEW
+@Test @MainActor func previewPreservesOriginalProject() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "source.wav")
+  try fixture().write(file)
+  let track = try await Track.open(file)
+  let original = dir.appending(path: "Original.shed")
+  try track.save(track.project, to: original, assets: [:])
+  let opened = try await Track.open(original)
+  let s = Session(opened, url: original, player: SilentTransport(), recovery: RecoverySnapshot(in: dir))
+  defer { s.close() }
+  #expect(s.location == nil)
+  #expect(RecoverySnapshot.folder.lastPathComponent == "Recovery (Auto preview)")
+  #expect(Library.standard().folder.lastPathComponent == "Library (Auto preview)")
+  s.edit { $0.bpm = 112 }
+  #expect(s.dirty)
+  let copy = dir.appending(path: "Copy.shed")
+  try s.write(to: copy, copy: false)
+  #expect(s.location == copy && s.p.id != opened.project.id)
+  let reopened = try await Track.open(original)
+  #expect(opened.project == reopened.project)
+  #expect(try await Track.open(copy).project.bpm == 112)
+}
+#endif

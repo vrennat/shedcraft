@@ -474,7 +474,8 @@ final class PracticeWindow: NSWindow {
       if recovery.state == nil { NSDocumentController.shared.noteNewRecentDocumentURL(openedURL) }
       if recovery.state == nil && track.diskState == nil {
         editor.autoAnalyze(after: editor.estimateTempo())
-      } else if shelf != nil && editor.location == nil && track.project.chartOrigin == nil {
+      } else if shelf != nil && editor.location == nil && track.project.chartOrigin == nil
+        && openedURL.pathExtension.lowercased() != "shed" {
         editor.resumeImport()
       }
       opened(editor)
@@ -567,7 +568,9 @@ extension Application: NSMenuItemValidation {
     case #selector(toggleNotation):
       !document.loading && document.session != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
     case #selector(retranscribe): analyzable?.rollCache.canDetect == true
-    case #selector(detectBeats), #selector(analyzeChart), #selector(separateStems):
+    case #selector(separateStems):
+      analyzable?.p.stems.allSatisfy { $0.external == nil } == true
+    case #selector(detectBeats), #selector(analyzeChart):
       analyzable != nil
     default: true
     }

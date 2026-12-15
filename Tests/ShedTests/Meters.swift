@@ -28,13 +28,15 @@ private func render(_ graph: OpaquePointer, frames: Int) {
   #expect(StemKind.allCases.count == Int(ShedStemCount))
   #expect(shedStage(graph, 4, tone, tone, 48000))
   #expect(shedStage(graph, 5, tone, tone, 48000))
-  #expect(!shedStage(graph, 6, tone, tone, 48000))
-  settings.mask = 64
+  #expect(shedStage(graph, 9, tone, tone, 48000))
+  #expect(!shedStage(graph, 10, tone, tone, 48000))
+  settings.mask = 1 << 10
   #expect(!shedSend(graph, settings, 0, 1))
-  settings.mask = 51
-  settings.targetStem = 7
+  settings.mask = 51 | (1 << 9)
+  settings.targetStem = 11
   #expect(!shedSend(graph, settings, 0, 1))
-  settings.targetStem = 6
+  settings.targetStem = 10
+  settings.voices.9.gain = 0.125
   settings.voices.4.gain = 0.25
   settings.voices.5.gain = 0.5
   settings.voices.0 = ShedVoice(pitch: 0, gain: 1, offset: 0)
@@ -47,6 +49,7 @@ private func render(_ graph: OpaquePointer, frames: Int) {
   shedMeters(graph, &stems, &output)
   #expect(stems[0] > 0.3 && stems[0] < 0.7)
   #expect(stems[4] > 0.09 && abs(stems[5] - 2 * stems[4]) < 0.001)
+  #expect(abs(stems[4] - 2 * stems[9]) < 0.001)
   #expect(stems[1] == 0 && stems[2] == 0)
   #expect(output[0] > 0.3 && output[1] > 0.3)
 
@@ -57,7 +60,7 @@ private func render(_ graph: OpaquePointer, frames: Int) {
   // Taking the peaks clears them.
   shedMeters(graph, &stems, &output)
   #expect(stems[0] == 0 && output[0] == 0)
-  shedUnstage(graph, 5)
+  shedUnstage(graph, 9)
   #expect(!shedSend(graph, settings, 0, 1))
   settings.mask = 3
   settings.targetStem = 0

@@ -92,6 +92,9 @@ public struct Library: Sendable {
 
   /// Tests and development builds never touch the installed app's library.
   public static func standard() -> Library {
+    #if SHED_PREVIEW
+    return Library(folder: URL.applicationSupportDirectory.appending(path: "Shedcraft/Library (Auto preview)"))
+    #else
     #if DEBUG
       let debug = true
     #else
@@ -105,6 +108,7 @@ public struct Library: Sendable {
       folder: folder(
         environment: ProcessInfo.processInfo.environment, bundle: Bundle.main.bundleURL,
         debug: debug, testing: testing))
+    #endif
   }
 
   static func folder(environment: [String: String], bundle: URL, debug: Bool, testing: Bool)

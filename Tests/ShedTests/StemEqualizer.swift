@@ -8,10 +8,10 @@ import Testing
 
 /// Each stem plays a tone of its own, so a level at that frequency is that stem's.
 private let tones: [StemKind: Double] = [.drums: 150, .bass: 600, .vocals: 2400, .other: 9600,
-  .guitar: 1200, .piano: 4800]
+  .guitar: 1200, .piano: 4800, .horns: 300, .strings: 900, .organ: 1800, .synth: 3600]
 
 private func tone(_ hz: Double, count: Int) -> [Float] {
-  (0..<count).map { Float(0.2 * sin(2 * .pi * hz * Double($0) / 48000)) }
+  (0..<count).map { Float(0.08 * sin(2 * .pi * hz * Double($0) / 48000)) }
 }
 
 /// Level in decibels at `hz`, over the middle second.
@@ -34,18 +34,19 @@ private struct StemSong {
   let assets: [UUID: StemAsset]
 }
 
-private func sixStems(_ dir: URL) async throws -> StemSong {
+private func allStems(_ dir: URL) async throws -> StemSong {
   let count = 48000 * 3
   let parts = StemKind.allCases.map { tone(tones[$0]!, count: count) }
   let sum = (0..<count).map { i in parts.reduce(0) { $0 + $1[i] } }
   let pcm = PCM(rate: 48000, left: sum, right: sum)
   var p = try await makeProject(dir, pcm)
-  p.separationModel = .six
+  p.automaticParts = StemKind.allCases
   var audio = StemAudio()
   var assets = [UUID: StemAsset]()
   for kind in StemKind.allCases {
     let part = PCM(rate: 48000, left: parts[kind.slot], right: parts[kind.slot])
-    let asset = try StemAsset(part, kind: kind, generator: "fixture", source: p.primarySource)
+    let generator = kind == .other ? StemTrack.residualID : StemTrack.megaID
+    let asset = try StemAsset(part, kind: kind, generator: generator, source: p.primarySource)
     p.stems.append(asset.track)
     audio[asset.track.id] = part
     assets[asset.track.id] = asset
@@ -63,7 +64,7 @@ private func render(_ song: StemSong, _ p: Project) throws -> [Float] {
   @Test func aStemEqualizerChangesOnlyThatStem() async throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let song = try await sixStems(dir)
+    let song = try await allStems(dir)
     var shaped = song.project
     shaped.changeBand(2, stem: .bass) {
       $0.frequency = 600
@@ -91,6 +92,14 @@ private func render(_ song: StemSong, _ p: Project) throws -> [Float] {
     let filtered = try render(song, piano)
     #expect(abs(level(filtered, 4800) - level(before, 4800) + 6) < 0.3)
     #expect(abs(level(filtered, 1200) - level(before, 1200)) < 0.01)
+    var synth = song.project
+    synth.changeBand(3, stem: .synth) {
+      $0.frequency = 3600
+      $0.gain = -9
+    }
+    let highSlot = try render(song, synth)
+    #expect(abs(level(highSlot, 3600) - level(before, 3600) + 9) < 0.3)
+    #expect(abs(level(highSlot, 4800) - level(before, 4800)) < 0.01)
     // The original recording hears only the whole mix's equalizer.
     var original = song.project
     original.originalMix = true
@@ -104,7 +113,7 @@ private func render(_ song: StemSong, _ p: Project) throws -> [Float] {
   @Test func flatStemEqualizersLeaveTheMixUntouched() async throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let song = try await sixStems(dir)
+    let song = try await allStems(dir)
     var p = song.project
     p.changeBand(1) { $0.gain = -4 }
     let reference = try render(song, p)
@@ -186,6 +195,8 @@ private func render(_ song: StemSong, _ p: Project) throws -> [Float] {
     #expect(output == 0 && mixed[other] > mixed.max()! - 20)
     let (last, piano) = spectrum(6, mask: 63)
     #expect(last == 6 && abs(loudest(piano) / 4800 - 1) < 0.1)
+    let (slot, synth) = spectrum(10, mask: 1023)
+    #expect(slot == 10 && abs(loudest(synth) / 3600 - 1) < 0.1)
     // While the original plays there is no stem to show.
     let (original, heard) = spectrum(2, mask: 0)
     #expect(original == 0 && abs(loudest(heard) / 440 - 1) < 0.1)
@@ -194,7 +205,7 @@ private func render(_ song: StemSong, _ p: Project) throws -> [Float] {
   @Test @MainActor func stemEqualizersAreUndoneSavedAndReopened() async throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let song = try await sixStems(dir)
+    let song = try await allStems(dir)
     let shelf = Shelf(Library(folder: dir.appending(path: "Library")))
     let file = dir.appending(path: "test.wav")
     let session = Session(
@@ -209,25 +220,25 @@ private func render(_ song: StemSong, _ p: Project) throws -> [Float] {
     for (id, asset) in song.assets { session.assets[id] = asset }
     step {
       session.edit {
-        $0.separationModel = .six
+        $0.automaticParts = song.project.automaticParts
         $0.stems = song.project.stems
         $0.originalMix = true
       }
     }
-    session.editEQ(of: .bass)
-    #expect(session.eqOpen && session.eqTarget == .bass)
+    session.editEQ(of: .synth)
+    #expect(session.eqOpen && session.eqTarget == .synth)
     step { session.equalize { $0.changeBand(3) { $0.gain = -6 } } }
     step { session.equalize { $0.bypassed = true } }
-    #expect(session.p[equalizer: .bass].bands[3].gain == -6 && session.p[equalizer: .bass].bypassed)
+    #expect(session.p[equalizer: .synth].bands[3].gain == -6 && session.p[equalizer: .synth].bypassed)
     #expect(session.p.isEqualizerFlat() && !session.p.equalizerBypassed && !session.p.originalMix)
     session.undo.undo()
-    #expect(!session.p[equalizer: .bass].bypassed)
+    #expect(!session.p[equalizer: .synth].bypassed)
     session.undo.undo()
-    #expect(session.p.stems[StemKind.bass.slot].equalizer == nil && session.p.originalMix)
+    #expect(session.p.stems[StemKind.synth.slot].equalizer == nil && session.p.originalMix)
     session.undo.redo()
     session.undo.redo()
     let kept = session.p
-    #expect(kept[equalizer: .bass].bypassed && kept[equalizer: .bass].bands[3].gain == -6)
+    #expect(kept[equalizer: .synth].bypassed && kept[equalizer: .synth].bands[3].gain == -6)
 
     await session.rememberNow()
     session.close()

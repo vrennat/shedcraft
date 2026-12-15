@@ -63,10 +63,23 @@ struct RollOptions: View {
 
   var body: some View {
     HStack(spacing: 10) {
-      HStack(spacing: 4) {
-        ForEach(s.rollSources, id: \.self) { input in
-          PartChip(s: s, kind: input.kind, compact: s.rollSources.count > 5)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 4) {
+          ForEach(s.rollSources, id: \.self) { input in
+            PartChip(s: s, kind: input.kind, compact: s.rollSources.count > 5)
+          }
+        }.fixedSize()
+        Menu {
+          ForEach(s.rollSources, id: \.self) { input in
+            Toggle(input.kind?.rawValue.capitalized ?? "Original", isOn: Binding(
+              get: { s.rollShown.contains(input.kind) },
+              set: { _ in s.toggleRollPart(input.kind) }))
+          }
+        } label: {
+          let name = s.rollLayers.first?.kind?.rawValue.capitalized ?? "Original"
+          Text(s.rollShown.count == 1 ? name : "\(s.rollShown.count) parts")
         }
+        .fixedSize().accessibilityLabel("Visible parts")
       }
       if s.importProgress == nil { detection }
       if s.notationVisible {

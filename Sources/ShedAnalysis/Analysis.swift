@@ -99,7 +99,10 @@ public actor AnalysisActor {
     let six = stems.contains {
       SeparationModel(rawValue: $0.track.generatorID)?.sources.contains(.piano) == true
     }
-    let kinds: [StemKind] = six ? [.other, .guitar, .piano] : [.other]
+    let adaptive = stems.contains { $0.track.generatorID == StemTrack.residualID }
+    let kinds: [StemKind] = adaptive
+      ? stems.map(\.track.kind).filter { ![.drums, .bass, .vocals].contains($0) }
+      : six ? [.other, .guitar, .piano] : [.other]
     let parts = kinds.compactMap { stem($0, in: stems, source: source) }
     guard parts.count == kinds.count else { return nil }
     return parts.dropFirst().reduce(parts[0]) { mix, part in

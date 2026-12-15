@@ -197,7 +197,7 @@ private final class MixerTransport: Transport {
   #expect(throws: Error.self) { try s.install(six, replacingWith: .detailed) }
   try step { try s.install(detailed, replacingWith: .detailed) }
   #expect(s.p.separationModel == .detailed)
-  #expect(s.p.stems.map(\.kind) == StemKind.allCases)
+  #expect(s.p.stems.map(\.kind) == SeparationModel.detailed.slots)
   #expect(s.p.stems[0].id == detailed[1].track.id && s.p.stems[1].id == detailed[0].track.id)
   #expect(s.p.stems[4].isSoloed && s.p.stems[5].isMuted)
   #expect(s.p.noteParts == saved.noteParts && s.p.practice?.target == .piano)

@@ -17,7 +17,7 @@ struct SilentTransport: Transport {
   }
 }
 
-@MainActor private func rehearsal(_ url: URL, model: SeparationModel = .four) throws -> Session {
+@MainActor private func rehearsal(_ url: URL, model: SeparationModel = .four, adaptive: Bool = false) throws -> Session {
   let bar: Int64 = 32000
   let count = 100 * bar
   let source = try AudioSourceRef(
@@ -71,11 +71,13 @@ struct SilentTransport: Transport {
   let pcm = PCM(rate: source.sampleRate, left: samples, right: samples)
   var assets = [UUID: StemAsset]()
   p.separationModel = model
-  for kind in model.slots {
-    let asset = try StemAsset(pcm, kind: kind, generator: model.rawValue, source: source)
+  if adaptive { p.automaticParts = StemKind.allCases }
+  for kind in p.automaticParts ?? model.slots {
+    let generator = adaptive ? (kind == .other ? StemTrack.residualID : StemTrack.megaID) : model.rawValue
+    let asset = try StemAsset(pcm, kind: kind, generator: generator, source: source)
     assets[asset.track.id] = asset
     var track = asset.track
-    track.gainDB = [-3, 1.5, -12, -4.5, -2, 0][kind.slot]
+    track.gainDB = [-3, 1.5, -12, -4.5, -2, 0, 2, -4, -6, 0][kind.slot]
     p.stems.append(track)
   }
   p.changeBand(1) { $0.gain = -4 }
@@ -162,6 +164,25 @@ struct SilentTransport: Transport {
                    previewCut: true)
   s.alternate(.bass)
   try await renderPanels(s, to: folder.appending(path: "practice-panels.png"))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))
+@MainActor func instrumentRender() async throws {
+  _ = NSApplication.shared
+  let folder = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_UI_RENDERS"]))
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let session = try rehearsal(URL(fileURLWithPath: #filePath), model: .six, adaptive: true)
+  defer { session.rollCache.close() }
+  session.eqOpen = true
+  session.eqStem = .strings
+  session.p.changeBand(1, stem: .strings) { $0.gain = -4 }
+  session.p.mode = .side
+  for light in [true, false] {
+    let suffix = light ? "light" : "dark"
+    try await render(session, 1000, 660, light: light, to: folder.appending(path: "auto-\(suffix).png"))
+    try await render(session, 1440, 900, light: light, to: folder.appending(path: "auto-wide-\(suffix).png"))
+    try await renderPanels(session, to: folder.appending(path: "auto-mix-\(suffix).png"), light: light)
+  }
 }
 
 /// Opt in with SHED_UI_RENDERS pointing to an output directory. Never order a window on screen.
@@ -543,6 +564,8 @@ struct SilentTransport: Transport {
   // A collapsed mixer still produces a PNG, with names painted over gain controls.
   func checkMeter(_ view: LevelView) {
     #expect(view.bounds.width >= 40)
+    let frame = view.convert(view.bounds, to: root)
+    #expect(frame.minX >= 0 && frame.maxX <= root.bounds.width)
   }
   func visit(_ view: NSView) {
     if let input = view as? SectionInputView {
@@ -571,7 +594,7 @@ struct SilentTransport: Transport {
   } else {
     #expect(strip == nil)
   }
-  #expect(wave.width >= 900)
+  #expect(wave.width >= 900 && wave.maxX <= root.bounds.width)
   #expect(wave.height >= 56)
   for lane in roll ? [TimelineInput.Lane.roll, .ruler] : [.ruler] {
     let area = try #require(areas[lane])
