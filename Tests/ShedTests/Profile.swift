@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import ShedAudio
 import ShedCore
@@ -33,6 +34,71 @@ func mainThreadCosts() async throws {
   project.setKey(tonic: 7, minor: true)
   try project.validate()
   session.p = project
+
+  // One screen refresh of the whole window, never ordered on screen.
+  _ = NSApplication.shared
+  let workspace = practiceWorkspace(session)
+  let frame = NSRect(x: 0, y: 0, width: 1240, height: 1330)
+  let window = PracticeWindow(
+    contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+  window.contentViewController = workspace
+  window.setFrame(frame, display: false)
+  let root = try #require(window.contentView)
+  func refresh() {
+    RunLoop.current.run(until: Date())
+    root.layoutSubtreeIfNeeded()
+    window.displayIfNeeded()
+    CATransaction.flush()
+  }
+  session.playing = true
+  var tick: Int64 = 0
+  for (name, chart) in [("chart", true), ("no chart", false)] {
+    session.chartVisible = chart
+    for _ in 0..<30 {
+      refresh()
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    func views(_ view: NSView) -> Int { view.subviews.reduce(1) { $0 + views($1) } }
+    print("VIEW \(name), AppKit views: \(views(root))")
+    let clock = ContinuousClock()
+    func measure(_ what: String, _ change: () -> Void) {
+      var total = Duration.zero
+      for _ in 0..<60 {
+        total += clock.measure {
+          change()
+          refresh()
+        }
+      }
+      let ms = Double(total.components.attoseconds) / 1e15 + Double(total.components.seconds) * 1000
+      print(String(format: "VIEW %@, %@: %.2f ms", name, what, ms / 60))
+    }
+    measure("nothing") {}
+    measure("unchanged speed, count and playing") {
+      session.playing = true
+      session.speed = 1
+      session.count = 0
+    }
+    measure("playhead") {
+      tick += 800
+      session.frame = tick
+    }
+    measure("playhead and the rest of a tick") {
+      tick += 800
+      session.mic.armed = false
+      session.mic.signalPresent = false
+      session.frame = tick
+      session.playing = true
+      session.speed = 1
+      session.count = 0
+    }
+    measure("meters") {
+      tick += 1
+      session.meters.update(
+        Levels(stems: [Float(tick % 7) / 10, 0.2, 0.3, 0.4], output: [0.5, 0.4], scope: []),
+        rate: 48000, elapsed: 1 / 30)
+    }
+  }
+  window.contentViewController = nil
 
   func time(_ name: String, _ count: Int = 200, _ body: (Int) throws -> Void) rethrows {
     let clock = ContinuousClock()
