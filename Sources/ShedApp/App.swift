@@ -219,14 +219,16 @@ final class PracticeWindow: NSWindow {
   }
   func welcome() {
     window.contentView = NSHostingView(
-      rootView: VStack(spacing: 20) {
-        Image(systemName: "waveform").font(.system(size: 64)).foregroundStyle(Color.accentColor)
-        Text("Shedcraft").font(.largeTitle.bold())
-        Text("Open a local recording or a saved practice project.").foregroundStyle(.secondary)
-        Button("Add from YouTube…") { (NSApp.delegate as? Application)?.openVideo() }
-        Button("Open…") { [weak self] in self?.choose() }.buttonStyle(.borderedProminent)
-          .controlSize(.large)
-      }.frame(maxWidth: .infinity, maxHeight: .infinity))
+      rootView: WelcomeView(
+        recents: NSDocumentController.shared.recentDocumentURLs,
+        open: { [weak self] url in self?.load(url) },
+        choose: { [weak self] in self?.choose() },
+        youtube: { (NSApp.delegate as? Application)?.openVideo() }))
+  }
+  /// The window names what is open, not the untitled document behind it.
+  override var displayName: String! {
+    get { window.title }
+    set {}
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     guard !loading, session?.confirmClose() ?? true else { return false }
@@ -326,6 +328,8 @@ final class PracticeWindow: NSWindow {
         session = editor
         window.contentViewController = practiceWorkspace(editor)
         window.title = track.project.primarySource.name + " — Shedcraft"
+        // A recovered copy is temporary, so it is not worth returning to.
+        if recovery.state == nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
         if track.diskState == nil && recovery.state == nil {
           editor.autoAnalyze(after: editor.estimateTempo())
         }

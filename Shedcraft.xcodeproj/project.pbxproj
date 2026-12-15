@@ -95,6 +95,7 @@
 		E898573887E3B552B929BCCF /* Chart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D7061A568A7C24E0A243217 /* Chart.swift */; };
 		EC6BD63318D610A31A272BDB /* Analysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4AC094100832CEC62BC0810 /* Analysis.swift */; };
 		F7313B2C8B55A7188A4472C0 /* Render.mm in Sources */ = {isa = PBXBuildFile; fileRef = 305232125475F16ED2674261 /* Render.mm */; };
+		F7E25142F752484A2F67AD35 /* Welcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = C93065DCD7D9D1DCE94C5DFF /* Welcome.swift */; };
 		FDCBB00A7D295DACDDCB4032 /* ImportProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB851ECD0B85DB17B2D97B3 /* ImportProgress.swift */; };
 		FF8B914625739E86AA222769 /* Timing.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4C677CE0411456CD70846CD4 /* Timing.cpp */; };
 		FF8E07035700F17E64F79C3F /* Recovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1731090753E6776C283DD7 /* Recovery.swift */; };
@@ -249,6 +250,7 @@
 		BC6F43C03A6653F2E7F074AE /* TimeStretcher.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = TimeStretcher.hpp; sourceTree = "<group>"; };
 		C0FEF27649B7C1D12FB945AF /* ShedApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShedApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C41DE37FC77FEB9A3F6070FC /* Tuning.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Tuning.cpp; sourceTree = "<group>"; };
+		C93065DCD7D9D1DCE94C5DFF /* Welcome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Welcome.swift; sourceTree = "<group>"; };
 		CD35D5E612AC4A3C5D3E7C82 /* Instrumentation.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Instrumentation.cpp; sourceTree = "<group>"; };
 		CFB851ECD0B85DB17B2D97B3 /* ImportProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportProgress.swift; sourceTree = "<group>"; };
 		D1CD559FE8ACE21BB4A4A66C /* Window.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Window.cpp; sourceTree = "<group>"; };
@@ -439,6 +441,7 @@
 				55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */,
 				5BEAA597B6C9AB82A9D3BFD9 /* TransportBar.swift */,
 				28AACAF832CB8A68401C5661 /* Wave.swift */,
+				C93065DCD7D9D1DCE94C5DFF /* Welcome.swift */,
 				149CD8FF70EF53114CA5B507 /* YouTubeImport.swift */,
 			);
 			name = ShedApp;
@@ -735,6 +738,7 @@
 				CDC1823B266C2B6694A59BDA /* Tooltip.swift in Sources */,
 				C7A3DD57B58550D5629DD5A9 /* TransportBar.swift in Sources */,
 				CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */,
+				F7E25142F752484A2F67AD35 /* Welcome.swift in Sources */,
 				5D9B76C556EA6FF6DD2C0918 /* YouTubeImport.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

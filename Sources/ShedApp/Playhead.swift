@@ -128,38 +128,22 @@ final class LineView: PlayheadView {
   }
 }
 
-/// The progress bar and dot along the bottom of the playing bar of the chart.
+/// The playhead crossing the bar being played.
 final class BarProgressView: PlayheadView {
   var bar: ChartBar { didSet { place() } }
-  private let track = NSView()
-  private let fill = MarkerView { bounds in
+  private let line = MarkerView(NSSize(width: 2, height: 36)) { bounds in
     NSColor(Color.signal).setFill()
     bounds.fill()
-  }
-  private let dot = MarkerView(NSSize(width: 7, height: 7)) { bounds in
-    NSColor(Color.signal).setFill()
-    NSBezierPath(ovalIn: bounds).fill()
   }
   init(bar: ChartBar) {
     self.bar = bar
     super.init(frame: .zero)
-    track.clipsToBounds = true
-    track.addSubview(fill)
-    addSubview(track)
-    addSubview(dot)
+    addSubview(line)
   }
   required init?(coder: NSCoder) { nil }
   override func place() {
-    let width = bounds.width
-    let size = NSSize(width: width, height: 3)
-    if fill.frame.size != size {
-      track.frame = NSRect(origin: NSPoint(x: 0, y: 2), size: size)
-      fill.setFrameSize(size)
-      fill.needsDisplay = true
-    }
-    let x = snap(width * bar.progress(at: frameShown))
-    fill.setFrameOrigin(NSPoint(x: x - width, y: 0))
-    dot.setFrameOrigin(NSPoint(x: x - 3, y: 0))
+    line.setFrameOrigin(
+      NSPoint(x: snap(bounds.width * bar.progress(at: frameShown)), y: (bounds.height - 36) / 2))
   }
 }
 
@@ -225,7 +209,7 @@ struct BarProgress: View {
   let bar: ChartBar
   var body: some View {
     Follower(s: s, make: { BarProgressView(bar: bar) }, update: { $0.bar = bar })
-      .frame(height: 7).allowsHitTesting(false)
+      .allowsHitTesting(false)
   }
 }
 

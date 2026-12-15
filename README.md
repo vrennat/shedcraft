@@ -88,10 +88,11 @@ again after changing the timing. Click a section above the overview to loop it. 
 move the loop between sections.
 
 Press C to show or hide the chart. Choose Concert, Roman or Nashville, and
-set the key if needed. Click a chord or press Command-K at the playhead.
-Type a Concert symbol at the current transposition (for example Ebm7, C/E
-or N.C.). Return saves, Escape cancels and Command-Z undoes. Edit a section
-name in its header and press Return. Reanalysis preserves committed edits.
+set the key if needed. Click a bar to play from it. Double-click a chord, or
+press Command-K at the playhead, to correct it: type a Concert symbol at the
+current transposition (for example Ebm7, C/E or N.C.) or pick a variant. Return
+saves, Escape cancels and Command-Z undoes. Double-click a section name to
+rename it. Reanalysis preserves committed edits.
 
 Command-P prints the chart. Command-E offers a vector PDF in the displayed
 notation, MusicXML 4.0 with chord symbols and rehearsal marks, or MIDI with

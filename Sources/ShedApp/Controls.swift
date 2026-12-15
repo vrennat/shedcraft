@@ -56,7 +56,7 @@ struct Deck: View {
         )
         .modifier(ResultArrival(animate: s.revealing))
       } else if s.importProgress != nil {
-        Glow(style: .block, radius: 0).frame(height: 24).accessibilityHidden(true)
+        Color.primary.opacity(0.04).frame(height: 24).accessibilityHidden(true)
       }
       Wave(s: s, overview: true).frame(height: detailed ? 30 : 54)
         .overlay { BeatScan(s: s) }

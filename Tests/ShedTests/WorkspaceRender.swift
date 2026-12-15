@@ -2,6 +2,7 @@ import AppKit
 import CoreImage
 import MetalKit
 import ShedCore
+import SwiftUI
 import Testing
 
 @testable import ShedAnalysis
@@ -242,6 +243,36 @@ private struct SilentTransport: Transport {
   try await render(
     session, 1240, 860, light: false, to: folder.appendingPathComponent("loading-3-ready.png"))
   session.rollCache.close()
+
+  // The chart at full height, then the screen an empty window shows.
+  session.chartVisible = true
+  session.rollVisible = false
+  try await render(
+    session, 1240, 860, light: false, to: folder.appendingPathComponent("chart.png"))
+  try await renderWelcome(to: folder.appendingPathComponent("welcome.png"))
+}
+
+@MainActor private func renderWelcome(to url: URL) async throws {
+  // Files that exist, so the list draws them.
+  let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+  let files = try FileManager.default.contentsOfDirectory(
+    at: here, includingPropertiesForKeys: nil)
+  let view = NSHostingView(
+    rootView: WelcomeView(
+      recents: files.sorted { $0.path < $1.path }, open: { _ in }, choose: {}, youtube: {})
+      .background(Color(nsColor: .windowBackgroundColor)))
+  view.frame = NSRect(x: 0, y: 0, width: 1160, height: 740)
+  view.appearance = NSAppearance(named: .darkAqua)
+  let window = NSWindow(
+    contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+  window.appearance = view.appearance
+  window.contentView = view
+  view.layoutSubtreeIfNeeded()
+  try await Task.sleep(for: .milliseconds(200))
+  #expect(!window.isVisible)
+  let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+  view.cacheDisplay(in: view.bounds, to: bitmap)
+  try #require(bitmap.representation(using: .png, properties: [:])).write(to: url)
 }
 
 @MainActor private func render(

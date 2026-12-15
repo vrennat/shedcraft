@@ -473,3 +473,25 @@ private final class ChartPlayer: Transport {
   p.chords.removeAll()
   #expect(ChordCue(p, at: 0).next == nil)
 }
+
+@Test func aDoubleClickPicksTheChordUnderThePointer() {
+  let bar = ChartBar(
+    number: 1,
+    spans: [
+      .init(start: 0, end: 300, duration: 3, label: "C"),
+      .init(start: 300, end: 400, duration: 1, label: "G7"),
+    ])
+  #expect(bar.span(at: 0).label == "C")
+  #expect(bar.span(at: 0.74).label == "C")
+  #expect(bar.span(at: 0.76).label == "G7")
+  #expect(bar.span(at: 1.2).label == "G7")
+}
+
+@Test @MainActor func theOpeningScreenTakesRecordingsAndProjects() {
+  for name in ["a.mp3", "a.WAV", "a.mov", "a.shed"] {
+    #expect(WelcomeView.opens(URL(fileURLWithPath: "/tmp/" + name)), "\(name)")
+  }
+  for name in ["a.pdf", "a.txt", "a"] {
+    #expect(!WelcomeView.opens(URL(fileURLWithPath: "/tmp/" + name)), "\(name)")
+  }
+}
