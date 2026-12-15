@@ -87,9 +87,12 @@ private func pairwiseF(_ found: [String], _ truth: [Int]) -> Double {
 /// Compares a chart with what was composed. Frames are at `rate`.
 func scores(_ found: Analyzed, against song: Song, rate: Double) -> [String: Double] {
   var scores = [String: Double]()
-  let key = keyScore(found.keys.first, tonic: song.tonic, minor: song.minor)
-  scores["key"] = key
-  scores["keyExact"] = key == 1 ? 1 : 0
+  // A negative tonic means the song has no single known key.
+  if song.tonic >= 0 {
+    let key = keyScore(found.keys.first, tonic: song.tonic, minor: song.minor)
+    scores["key"] = key
+    scores["keyExact"] = key == 1 ? 1 : 0
+  }
   var root = 0.0
   var majmin = 0.0
   var total = 0.0

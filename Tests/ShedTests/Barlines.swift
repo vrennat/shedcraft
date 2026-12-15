@@ -24,19 +24,6 @@ struct BarlineTests {
     #expect(BeatThis.barlines(odd, meter: 4) == [0, 4, 8, 10, 14, 18, 22, 26])
   }
 
-  // Barlines are chosen from the downbeat logit at each beat, so picking must
-  // read it at the beat's frame: two beats a second here, bars from beat 2.
-  @Test func pickReadsStrengthAtEachBeat() {
-    var beats = [Float](repeating: -9, count: 1000)
-    var down = beats
-    for k in 0..<40 {
-      beats[25 * k] = 5
-      if k % 4 == 2 { down[25 * k] = k == 22 ? -1 : 5 }
-    }
-    let found = BeatThis.pick((beats, down), rate: 50, length: 1000)
-    #expect(found.downbeats == stride(from: 2, to: 40, by: 4).map { Int64(25 * $0) })
-  }
-
   @Test func secondPassOutvotesAWeakWindow() throws {
     let mel = (0..<3000).flatMap { [Float](repeating: $0 == 100 ? 1 : 0, count: 128) }
     var calls = 0

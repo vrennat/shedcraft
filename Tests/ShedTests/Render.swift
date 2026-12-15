@@ -11,12 +11,21 @@ import Testing
 /// and, when present, Logic's sampled instruments; the audio is not distributed.
 /// What a rendered song was composed from, saved beside its audio.
 struct Truth: Codable {
-  let tonic: Int
-  let minor: Bool
+  struct Key: Codable {
+    let start, end: Double
+    let tonic: Int
+    let minor: Bool
+  }
+  /// The one key of a composed song. Annotated recordings give `keys`, or none.
+  let tonic: Int?
+  let minor: Bool?
   let bpm: Double
   let beats: [Double]
   let chords: [Song.Chord]
   let sections: [Song.Section]
+  /// Absent for composed songs, where every fourth beat starts a bar.
+  var downbeats: [Double]? = nil
+  var keys: [Key]? = nil
 }
 
 private let folder = ProcessInfo.processInfo.environment["SHED_RENDER"]

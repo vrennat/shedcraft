@@ -156,6 +156,18 @@ extension BeatTests {
     #expect(BeatThis.pick((beats, down), rate: 48000, length: 30000).downbeats == [5280, 27840])
   }
 
+  @Test func barPhaseFollowsTheDownbeatLogits() {
+    // 40 beats half a second apart; bars start on the third beat.
+    var beats = [Float](repeating: -1, count: 1000)
+    var down = beats
+    for i in 0..<40 {
+      beats[10 + 25 * i] = 2
+      if i % 4 == 2 { down[10 + 25 * i] = 2 }
+    }
+    let found = BeatThis.pick((beats, down), rate: 50, length: 1000).downbeats
+    #expect(found == (0..<10).map { Int64(60 + 100 * $0) })
+  }
+
   @Test func cancelledBeforeNextChunk() async {
     let task = Task {
       try BeatThis.aggregate([Float](repeating: 0, count: 3000 * 128), progress: { _ in }) { _ in

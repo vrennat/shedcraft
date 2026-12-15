@@ -14,7 +14,9 @@ import Testing
 /// using the installed models. `SHED_REFERENCE=<file.json>` supplies known
 /// facts per recording: `{"name": {"key": "Dm", "bpm": 136, "chords": ["Dm"]}}`.
 /// Audio, caches and references stay outside the repository. A recording with a
-/// `name.truth.json` beside it (see `Render.swift`) is scored on everything.
+/// `name.truth.json` beside it (see `Render.swift`) is scored on everything, and
+/// so is one with a `name.json` in the dataset eval layout (times in seconds,
+/// Harte chord and key labels; `scripts/eval-data.py` writes it).
 private let environment = ProcessInfo.processInfo.environment
 
 private struct Cached: Codable {
@@ -28,6 +30,66 @@ private struct Reference: Codable {
   var bpm: Double?
   /// The chords the song is built from, without sevenths: "Bb", "F#m".
   var chords: [String]?
+}
+
+private struct Annotation: Decodable {
+  struct Span: Decodable {
+    let start, end: Double
+    let label: String
+  }
+  let tempo: Double?
+  let beats, downbeats: [Double]?
+  let chords, keys, sections: [Span]?
+}
+
+private let naturals: [Character: Int] = ["C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11]
+
+/// The root and quality of a Harte label such as "Bb:min7/5".
+private func harte(_ label: String) -> (root: Int, quality: String)? {
+  let parts = label.split(separator: "/")[0].split(separator: ":").map(String.init)
+  guard let letter = parts.first?.first, var pitch = naturals[letter] else { return nil }
+  for accidental in parts[0].dropFirst() { pitch += accidental == "#" ? 1 : -1 }
+  return ((pitch + 12) % 12, parts.count > 1 ? parts[1] : "maj")
+}
+
+private func truth(_ annotation: Annotation) -> Truth {
+  // Only chords with a plain major or minor third count; sus, dim, aug and
+  // silence are left out of the chord scores.
+  var chords = [Song.Chord]()
+  for span in annotation.chords ?? [] {
+    guard let (root, quality) = harte(span.label) else { continue }
+    let minor = quality.hasPrefix("min")
+    guard minor || ["maj", "maj6", "maj7", "maj9", "7", "9"].contains(quality) else { continue }
+    if let last = chords.last, last.root == root, last.minor == minor,
+      abs(last.end - span.start) < 0.02
+    {
+      chords.removeLast()
+      chords.append(.init(start: last.start, end: span.end, root: root, minor: minor))
+    } else {
+      chords.append(.init(start: span.start, end: span.end, root: root, minor: minor))
+    }
+  }
+  var forms = [String]()
+  var sections = [Song.Section]()
+  for span in annotation.sections ?? [] where span.label != "nothing" {
+    if !forms.contains(span.label) { forms.append(span.label) }
+    sections.append(
+      .init(
+        start: sections.isEmpty ? 0 : span.start, end: span.end,
+        form: forms.firstIndex(of: span.label)!))
+  }
+  let keys = (annotation.keys ?? []).compactMap { span in
+    harte(span.label).map {
+      Truth.Key(start: span.start, end: span.end, tonic: $0.root, minor: $0.quality == "min")
+    }
+  }
+  let beats = annotation.beats ?? []
+  let gaps = zip(beats.dropFirst(), beats).map(-).sorted()
+  return Truth(
+    tonic: nil, minor: nil,
+    bpm: annotation.tempo ?? (gaps.isEmpty ? 0 : 60 / gaps[gaps.count / 2]), beats: beats,
+    chords: chords, sections: sections, downbeats: annotation.downbeats,
+    keys: keys.isEmpty ? nil : keys)
 }
 
 private func prepare(_ audio: URL, into cache: URL) async throws {
@@ -68,10 +130,14 @@ private func prepare(_ audio: URL, into cache: URL) async throws {
       beats: grid.beats.map(\.sourceFrame),
       downbeats: grid.beats.filter(\.isDownbeat).map(\.sourceFrame), meter: grid.meter.numerator)
     try JSONEncoder().encode(cached).write(to: cache.appending(path: name + ".json"))
-    let truth = file.deletingPathExtension().appendingPathExtension("truth.json")
-    if FileManager.default.fileExists(atPath: truth.path) {
-      try FileManager.default.copyItem(
-        at: truth, to: cache.appending(path: name + ".truth.json"))
+    let composed = file.deletingPathExtension().appendingPathExtension("truth.json")
+    let annotated = file.deletingPathExtension().appendingPathExtension("json")
+    let target = cache.appending(path: name + ".truth.json")
+    if FileManager.default.fileExists(atPath: composed.path) {
+      try FileManager.default.copyItem(at: composed, to: target)
+    } else if let data = try? Data(contentsOf: annotated) {
+      let annotation = try JSONDecoder().decode(Annotation.self, from: data)
+      try JSONEncoder().encode(truth(annotation)).write(to: target)
     }
     print("Tracks cached", name)
   }
@@ -141,7 +207,7 @@ func tracks() async throws {
     if let data = try? Data(contentsOf: truthFile) {
       let truth = try JSONDecoder().decode(Truth.self, from: data)
       let song = Song(
-        bpm: truth.bpm, tonic: truth.tonic, minor: truth.minor, beats: truth.beats,
+        bpm: truth.bpm, tonic: truth.tonic ?? -1, minor: truth.minor ?? false, beats: truth.beats,
         chords: truth.chords, sections: truth.sections, notes: [])
       for (metric, value) in scores(found, against: song, rate: cached.rate)
         .sorted(by: { $0.key < $1.key })
@@ -152,9 +218,24 @@ func tracks() async throws {
       record(
         "downbeatF",
         beatF(
-          cached.downbeats, truth.beats.indices.filter { $0 % 4 == 0 }.map { truth.beats[$0] },
+          cached.downbeats,
+          truth.downbeats ?? truth.beats.indices.filter { $0 % 4 == 0 }.map { truth.beats[$0] },
           rate: cached.rate))
       record("tempo", abs(cached.typicalBPM / truth.bpm - 1) < 0.04 ? 1 : 0)
+      // Keys that change are scored by the time each found key overlaps them.
+      if let keys = truth.keys {
+        var right = 0.0
+        for span in keys {
+          for key in found.keys {
+            let overlap =
+              min(span.end, Double(key.endFrame) / cached.rate)
+              - max(span.start, Double(key.startFrame) / cached.rate)
+            guard overlap > 0 else { continue }
+            right += overlap * keyScore(key, tonic: span.tonic, minor: span.minor)
+          }
+        }
+        record("key", right / keys.reduce(0) { $0 + $1.end - $1.start })
+      }
     }
     let key = found.keys.first
     let keyName = key.map { pitchClasses[$0.tonicPitchClass] + ($0.isMinor ? "m" : "") } ?? "-"
