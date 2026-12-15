@@ -144,7 +144,7 @@ struct Voice {
   }
 
   void configure(double speed, ShedVoice v, int ramp) {
-    if (v.pitch != pitch || v.offset != offset)
+    if (v.offset != offset)
       engine->reset();
     pitch = v.pitch;
     offset = v.offset;
@@ -416,7 +416,10 @@ struct AudioTransportGraph {
       resetListener();
       fading = 0;
     }
-    if (jump || cmd.playing >= 0 || changed || s.pitch != old.pitch || boundary)
+    // Stem Audio Units can change pitch in place. Resetting the whole bank
+    // would also splice and re-prime locked drums. The original mix can
+    // enter or leave the raw PCM bypass, so keep its transition.
+    if (jump || cmd.playing >= 0 || changed || (!s.mask && s.pitch != old.pitch) || boundary)
       transition();
     if (changed || restart || jump || s.passes != old.passes)
       passes = 0;
@@ -455,8 +458,7 @@ struct AudioTransportGraph {
         releasePrevious();
     } else if (s.mask) {
       for (int i = 0; i < 4; ++i)
-        if (s.voices[i].pitch != old.voices[i].pitch ||
-            s.voices[i].offset != old.voices[i].offset) {
+        if (s.voices[i].offset != old.voices[i].offset) {
           transition();
           break;
         }

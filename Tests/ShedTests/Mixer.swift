@@ -46,6 +46,29 @@ import Testing
         let b = try #require(shifted.left[window].firstIndex { abs($0) > 0.08 })
         #expect(abs(a - b) <= 48)
       }
+
+      // Change key during the second click, at a 512-frame block boundary.
+      let n = Int64(song.left.count)
+      let graph = try #require(shedCreate(song.rate, song.left, song.right, n))
+      defer { shedDestroy(graph) }
+      for stem in p.stems {
+        let pcm = try #require(audio[stem.id])
+        #expect(shedStage(graph, Int32(stem.kind.slot), pcm.left, pcm.right, n))
+      }
+      let split = Int(48_128 / speed)
+      let count = reference.left.count - split
+      try #require(count >= split)
+      var left = [Float](repeating: 0, count: count)
+      var right = left
+      p.semitones = 0
+      #expect(shedSend(graph, p.settings(), 0, 1))
+      shedRender(graph, &left, &right, Int32(split))
+      p.semitones = -3
+      #expect(shedSend(graph, p.settings(), -1, -1))
+      shedRender(graph, &left, &right, Int32(count))
+      #expect(!shedFailed(graph))
+      #expect(left.elementsEqual(reference.left[split...]) { $0.bitPattern == $1.bitPattern })
+      #expect(abs(1200 * log2(frequency(right) / 440) + 300) <= 2)
     }
   }
 
