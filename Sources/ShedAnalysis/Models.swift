@@ -8,8 +8,8 @@ public enum ModelID: String, CaseIterable, Sendable {
 }
 
 public struct Model: Decodable, Sendable {
-  public let id, displayName, sha256, codeLicense, weightsLicenseSummary: String
-  public let url, upstreamURL: URL
+  public let id, displayName, sha256: String
+  public let url: URL
   public let sizeBytes: Int
 
   public static func read(_ registry: URL, id: ModelID) throws -> Model {

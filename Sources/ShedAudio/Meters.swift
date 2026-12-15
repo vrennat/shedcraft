@@ -41,7 +41,6 @@ public enum EQ {
 
   /// The bands the graph should apply to the whole mix.
   public static func applied(_ project: Project) -> [EQBand] { project[equalizer: nil].applied }
-  public static func isActive(_ project: Project) -> Bool { !applied(project).isEmpty }
 
   /// Places each enabled band at its slot in row `row` of the graph's fixed table.
   static func write<T>(_ bands: [EQBand], to table: inout T, row: Int = 0) {

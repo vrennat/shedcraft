@@ -9,8 +9,7 @@ int primes = 0;
 struct Probe : shed::TimeStretcher {
   bool prime = true;
   bool prepare(double, int, int) override { return true; }
-  void setSpeedAndPitch(double, double, bool) override {}
-  int latencyFrames() const override { return 0; }
+  void setSpeedAndPitch(double, double) override {}
   void reset() override { prime = true; }
   bool process(shed::Source source, double frame, float **out, int n) override {
     if (prime) ++primes;

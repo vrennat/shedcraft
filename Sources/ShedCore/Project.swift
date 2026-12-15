@@ -57,7 +57,7 @@ public struct AudioSourceRef: Codable, Equatable, Sendable {
 }
 
 public struct Marker: Codable, Equatable, Sendable, Identifiable {
-  public enum Tier: String, Codable, CaseIterable, Sendable { case section, bar, beat }
+  public enum Tier: String, Codable, Sendable { case section, bar, beat }
   public var id = UUID()
   public var tier: Tier
   public var label: String

@@ -32,16 +32,12 @@ struct Source {
 struct TimeStretcher {
   virtual ~TimeStretcher() = default;
   virtual bool prepare(double sampleRate, int channels, int maxBlockFrames) = 0;
-  virtual void setSpeedAndPitch(double speedRatio, double semitones,
-                                bool preserveFormants) = 0;
-  virtual int latencyFrames() const = 0;
+  virtual void setSpeedAndPitch(double speedRatio, double semitones) = 0;
   // Planar stereo. Caller owns fractional source clock. Reset before
   // discontinuities.
   virtual bool process(Source source, double frame, float **out, int count) = 0;
   virtual void reset() = 0;
 };
-std::unique_ptr<TimeStretcher> signalsmithEngine();
-std::unique_ptr<TimeStretcher> appleEngine();
 std::unique_ptr<TimeStretcher> bungeeEngine();
 std::unique_ptr<TimeStretcher> makeEngine(int kind);
 } // namespace shed

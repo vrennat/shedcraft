@@ -9,7 +9,6 @@ import ShedCore
 @MainActor @Observable final class Shelf {
   let library: Library
   private(set) var entries = [LibraryEntry]()
-  private(set) var loaded = false
   @ObservationIgnored private var queue: Task<Void, Never>?
 
   init(_ library: Library) { self.library = library }
@@ -43,7 +42,6 @@ import ShedCore
       await previous?.value
       return library.entries()
     }.value
-    loaded = true
   }
 
   func remove(_ entry: LibraryEntry) {

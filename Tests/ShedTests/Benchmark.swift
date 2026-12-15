@@ -42,7 +42,7 @@ func analyzeHarmony(_ pcm: PCM, beats: [Int64], downbeats: Set<Int64>, meter: Me
   let chords = try ChordViterbiDSP().recognize(features)
   return Analyzed(
     chords: chords, keys: KeyEstimator.estimate(features, chords: chords),
-    sections: try SectionSegmenter.segment(features, meter: meter, minimumFrames: 1))
+    sections: try SectionSegmenter.segment(features, minimumFrames: 1))
 }
 
 /// The usual weighted key score: exact 1, a fifth away 0.5, relative 0.3, parallel 0.2.

@@ -23,9 +23,7 @@ public actor AnalysisActor {
     progress(0.9)
     try Task.checkCancellation()
     let keys = KeyEstimator.estimate(beats, chords: chords)
-    var sections = try SectionSegmenter.segment(
-      beats, meter: grid.meter,
-      minimumFrames: project.minimumLoopFrames)
+    var sections = try SectionSegmenter.segment(beats, minimumFrames: project.minimumLoopFrames)
     let voice = Self.stem(.vocals, in: stems, source: source)
     if let voice, !sections.isEmpty {
       // Verses and choruses over one chord loop share a letter until their tunes part them.

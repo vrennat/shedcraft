@@ -3,10 +3,6 @@ import CoreML
 import ShedAudio
 import ShedCore
 
-public protocol BeatTracker: Sendable {
-  func track(_ pcm: PCM, progress: ProgressHandler) async throws -> BeatPrediction
-}
-
 public struct BeatPrediction: Sendable {
   public let beats, downbeats: [SourceFrame]
 }
@@ -106,7 +102,7 @@ enum BeatMel {
   }
 }
 
-public struct BeatThis: BeatTracker {
+public struct BeatThis: Sendable {
   private let archive: Data
   public init(model: Model, archive: Data) throws {
     guard model.id == ModelID.beats.rawValue else { throw CocoaError(.fileReadCorruptFile) }
