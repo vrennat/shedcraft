@@ -45,7 +45,7 @@ extension Player: PracticeInput {}
       stop()
       return
     }
-    message = "Requesting microphone access…"
+    message = ""
     pending = Task { [weak self, weak device] in
       let allowed = await permission()
       guard !Task.isCancelled, let self else { return }
