@@ -294,7 +294,11 @@ final class PracticeWindow: NSWindow {
           }
           track = try await Track.open(url, reselecting: file)
         }
-        let editor = try Session(track, url: url, recovery: recovery)
+        window.title = "Starting audio…"
+        // Keep an empty window movable while macOS starts the audio device.
+        window.ignoresMouseEvents = session != nil
+        let player = try await Player.open(track)
+        let editor = Session(live: track, url: url, player: player, recovery: recovery)
         session?.close()
         session = editor
         window.contentViewController = practiceWorkspace(editor)
