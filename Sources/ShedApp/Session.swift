@@ -76,9 +76,8 @@ extension Player: Transport {
   let undo = UndoManager()
   var assets: [UUID: StemAsset]
   var job: Task<Void, Never>?
-  enum Console { case compact, stems, eq }
-  var console = Console.compact
-  func toggleEQ() { console = console == .eq ? .compact : .eq }
+  var eqOpen = false
+  func toggleEQ() { eqOpen.toggle() }
   var engineFailure = ""
   var importProgress: ImportProgress?
   @ObservationIgnored var reportID = 0

@@ -174,13 +174,13 @@ private struct SilentTransport: Transport {
     fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_UI_RENDERS"]))
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   let session = try rehearsal(URL(fileURLWithPath: #filePath))
-  let cases: [(Int, Int, Bool, Session.Console)] = [
-    (1240, 1330, false, .eq), (1000, 860, true, .eq),
-    (1000, 660, false, .compact), (1000, 660, true, .compact),
-    (1000, 660, true, .eq), (1000, 660, false, .stems),
+  let cases: [(Int, Int, Bool, Bool)] = [
+    (1240, 1330, false, true), (1000, 860, true, true),
+    (1000, 660, false, false), (1000, 660, true, false),
+    (1000, 660, true, true),
   ]
-  for (width, height, light, console) in cases + [(1000, 660, false, .eq)] {
-    let analyzing = height == 660 && console == .eq && !light
+  for (width, height, light, eq) in cases + [(1000, 660, false, true)] {
+    let analyzing = height == 660 && eq && !light
     if analyzing {
       session.chartVisible = true
       session.p.stems = []
@@ -190,7 +190,7 @@ private struct SilentTransport: Transport {
       session.fraction = 0.58
       session.job = Task {}
     }
-    session.console = console
+    session.eqOpen = eq
     session.p.originalMix = !light
     session.p.mode = light ? .side : .stereo
     session.p.chordDisplayMode = light ? .roman : .concert
@@ -222,7 +222,7 @@ private struct SilentTransport: Transport {
     root.cacheDisplay(in: root.bounds, to: bitmap)
     try captureWaves(in: root, root: root, into: bitmap)
     let png = try #require(bitmap.representation(using: .png, properties: [:]))
-    let suffix = analyzing ? "-analysis" : "-\(console)" + (light ? "-light" : "")
+    let suffix = analyzing ? "-analysis" : "-\(eq ? "eq" : "mix")" + (light ? "-light" : "")
     try png.write(to: folder.appendingPathComponent("\(width)x\(height)\(suffix).png"))
     window.contentViewController = nil
   }

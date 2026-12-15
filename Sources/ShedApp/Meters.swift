@@ -52,20 +52,11 @@ struct LevelMeter: Equatable {
   }
 }
 
-/// Reuse the horizontal drawing coordinates for vertical console strips.
-private func oriented(_ context: inout GraphicsContext, _ size: CGSize, vertical: Bool) -> CGSize {
-  guard vertical else { return size }
-  context.translateBy(x: 0, y: size.height)
-  context.rotate(by: .degrees(-90))
-  return CGSize(width: size.height, height: size.width)
-}
 struct LevelBar: View {
   let meter: LevelMeter
-  var vertical = false
 
   var body: some View {
-    Canvas { context, bounds in
-      let size = oriented(&context, bounds, vertical: vertical)
+    Canvas { context, size in
       let whole = CGRect(origin: .zero, size: size)
       context.fill(Path(whole), with: .color(.primary.opacity(0.1)))
       let zero = LevelMeter.fraction(0)
@@ -89,7 +80,7 @@ struct LevelBar: View {
         Path(CGRect(x: size.width * zero, y: 0, width: 1, height: size.height)),
         with: .color(.primary.opacity(0.35)))
     }
-    .frame(width: vertical ? 7 : nil, height: vertical ? nil : 5).clipShape(.capsule)
+    .frame(height: 5).clipShape(.capsule)
     .accessibilityHidden(true)
   }
 }
@@ -101,30 +92,26 @@ struct MeterFader: View {
   let slot: Int
   @Binding var position: Double
   let color: Color
-  var vertical = false
   @Environment(\.isEnabled) private var enabled
-  private let knob: CGFloat = 7
+  private let knob: CGFloat = 4
 
   var body: some View {
     let meter = meters.stems[slot]
     GeometryReader { geo in
-      Canvas { context, bounds in
-        let size = oriented(&context, bounds, vertical: vertical)
+      Canvas { context, size in
         draw(meter, in: context, size: size)
       }
       .contentShape(Rectangle())
       .gesture(
         DragGesture(minimumDistance: 0).onChanged { value in
-          let length = vertical ? geo.size.height : geo.size.width
-          let offset = vertical ? length - value.location.y : value.location.x
-          let fraction = (offset - knob / 2) / max(1, length - knob)
+          let fraction = (value.location.x - knob / 2) / max(1, geo.size.width - knob)
           position = min(1, max(0, Double(fraction)))
         }
       )
       .simultaneousGesture(
         TapGesture(count: 2).onEnded { position = GainTaper.position(of: 0) })
     }
-    .frame(width: vertical ? 25 : nil, height: vertical ? nil : 18)
+    .frame(height: 28)
     .opacity(enabled ? 1 : 0.4)
     .focusable(enabled, interactions: .activate)
     .onMoveCommand { move in
@@ -140,9 +127,9 @@ struct MeterFader: View {
     let travel = max(1, size.width - knob)
     func x(_ p: Double) -> CGFloat { knob / 2 + CGFloat(p) * travel }
     func at(_ db: Float) -> CGFloat { x(GainTaper.position(of: Double(db))) }
-    let track = CGRect(x: 0, y: 3, width: size.width, height: size.height - 6)
+    let track = CGRect(x: 0, y: 1, width: size.width, height: size.height - 2)
     var clipped = context
-    clipped.clip(to: Path(roundedRect: track, cornerRadius: 2))
+    clipped.clip(to: Path(roundedRect: track, cornerRadius: 5))
     clipped.fill(Path(track), with: .color(.primary.opacity(0.1)))
     if meter.level > LevelMeter.floor {
       let warm = at(-12) / size.width
@@ -213,32 +200,21 @@ struct StemReadout: View {
 
 struct OutputMeter: View {
   let meters: Meters
-  var vertical = false
   var body: some View {
     let peak = meters.output.map(\.peak).max() ?? LevelMeter.floor
     let value = peak <= LevelMeter.floor ? "–∞" : String(format: "%.0f", peak)
-    let bars = vertical ? AnyLayout(HStackLayout(spacing: 3)) : AnyLayout(VStackLayout(spacing: 2))
-    VStack(spacing: 4) {
+    VStack(spacing: 2) {
       HStack(spacing: 4) {
         Text("Out").fontWeight(.semibold)
-        if !vertical {
-          Spacer(minLength: 0)
-          readout(value)
-        }
+        Spacer(minLength: 0)
+        Text(value).foregroundStyle(meters.output.contains(where: \.clipped) ? Color.red : .ink)
       }
-      bars {
-        ForEach(meters.output.indices, id: \.self) {
-          LevelBar(meter: meters.output[$0], vertical: vertical)
-        }
+      ForEach(meters.output.indices, id: \.self) {
+        LevelBar(meter: meters.output[$0])
       }
-      if vertical { readout(value) }
     }.font(.caption.monospacedDigit())
       .accessibilityElement(children: .ignore).accessibilityLabel("Output peak")
       .accessibilityValue("\(value) dBFS")
       .tip("Output", "What you hear after the equalizer, left and right, in dBFS.")
-  }
-
-  private func readout(_ value: String) -> some View {
-    Text(value).foregroundStyle(meters.output.contains(where: \.clipped) ? Color.red : .ink)
   }
 }
