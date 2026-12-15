@@ -41,6 +41,9 @@ typedef struct {
   int64_t a, b, grid;
   int passes, mode, countIn;
   ShedBand bands[16]; // indexed by the band's stable slot
+  // Each stem's own bands, applied before the stems are summed. Ignored while
+  // the original recording plays.
+  ShedBand stemBands[4][16];
   bool loop, click, tone;
   int targetStem; // 0 for whole loop, otherwise slot + 1
   double holdBeats;
@@ -87,13 +90,17 @@ bool shedPoll(AudioTransportGraph *, ShedStatus *);
 // On the producer, the sends that carried a seek, play or pause. A status with
 // an older serial describes audio from before the latest one.
 uint64_t shedSerial(const AudioTransportGraph *);
-// Linear peaks since the previous call. Stems are after their faders, the
-// output is what reaches the device.
+// Linear peaks since the previous call. Stems are after their equalizers and
+// faders, the output is what reaches the device.
 void shedMeters(AudioTransportGraph *, float stems[4], float output[2]);
 enum { ShedScopeSize = 4096 };
-// The newest mono samples after the equalizer, oldest first, without click or
-// tone. For display only: a block being written may be torn.
-void shedScope(const AudioTransportGraph *, float *samples, int count);
+// What shedScope reads: 0 for the output after the equalizer, without click or
+// tone, or a stem's slot + 1 for that stem after its own equalizer and before
+// its fader. A stem that is not playing leaves the output in its place.
+void shedScopeSource(AudioTransportGraph *, int source);
+// The newest mono samples, oldest first. Returns the source of the newest
+// block. For display only: a block being written may be torn.
+int shedScope(const AudioTransportGraph *, float *samples, int count);
 // Combined gain in decibels of the equalizer bands at each frequency.
 void shedEqResponse(double rate, const ShedBand *bands, int bandCount,
                     const double *hz, float *db, int count);

@@ -77,7 +77,7 @@ struct ConsoleView: View {
 
   var body: some View {
     VStack(spacing: 6) {
-      if s.eqOpen { Equalizer(s: s).frame(height: short ? 130 : 160) }
+      if s.eqOpen { Equalizer(s: s).frame(height: short ? 155 : 185) }
       HStack(spacing: 10) {
         source.fixedSize()
         if s.p.mode != .stereo { channelAlert.fixedSize() }
@@ -196,13 +196,16 @@ private struct Strip: View, @MainActor Equatable {
         Text(title).font(.system(size: 11, weight: .bold))
         if stem.octaveUpMonitor { tag("8va") }
         if unusualPitch { tag("♯♭") }
+        if let equalizer = stem.equalizer, equalizer.shapesSound {
+          tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+        }
       }
       .shadow(color: .console, radius: 2)
       .padding(.horizontal, 6).frame(maxHeight: .infinity).contentShape(Rectangle())
     }
     .buttonStyle(.plain).fixedSize(horizontal: true, vertical: false)
     .accessibilityLabel("\(title) options")
-    .tip("\(title) options", "Pitch following and replacing this stem.")
+    .tip("\(title) options", "Pitch following, this stem's equalizer and replacing it.")
     .popover(isPresented: $open, arrowEdge: .top) {
       StemPanel(s: s, stem: stem) { open = false }
     }
@@ -348,6 +351,13 @@ struct StemPanel: View {
           Text("Auto-align").frame(maxWidth: .infinity)
         }.disabled(s.job != nil)
       }
+      Button {
+        close()
+        s.editEQ(of: stem.kind)
+      } label: {
+        Text("Edit equalizer").frame(maxWidth: .infinity)
+      }
+      .tip("Edit equalizer", "Shape this stem alone, before the stems are summed.")
       Divider()
       Button {
         close()

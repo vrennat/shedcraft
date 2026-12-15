@@ -149,7 +149,7 @@ public struct Project: Codable, Equatable, Sendable {
         (-96...12).contains($0.gainDB) && (-n...n).contains($0.alignmentOffsetFrames)
           && $0.sourceSHA256 == primarySource.sha256 && $0.wavSHA256.count == 64
           && $0.wavSHA256.allSatisfy(\.isHexDigit)
-          && (!$0.octaveUpMonitor || $0.kind == .bass)
+          && (!$0.octaveUpMonitor || $0.kind == .bass) && $0.equalizer?.isValid != false
       }),
       Set(markers.map(\.id)).count == markers.count,
       Set(savedLoops.map(\.id)).count == savedLoops.count,
@@ -160,7 +160,7 @@ public struct Project: Codable, Equatable, Sendable {
       (0.25...2).contains(speedRatio), (-12...12).contains(semitones), (-50...50).contains(cents),
       (20...400).contains(bpm), (0...4).contains(countIn), (1...10).contains(step),
       (1...100).contains(passes), (25...200).contains(target),
-      bands.allSatisfy(\.isValid), Set(bands.map(\.slot)).count == bands.count,
+      self[equalizer: nil].isValid,
       markers.allSatisfy({ valid($0.sourceFrame, n) }),
       savedLoops.allSatisfy({
         n < minimumLoopFrames ? valid($0.a, $0.b) : validLoop($0.a, $0.b)

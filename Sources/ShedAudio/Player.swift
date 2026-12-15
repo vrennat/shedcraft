@@ -21,6 +21,7 @@ extension Project {
       if !originalMix { s.mask |= 1 << i }
       voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
       voices[i].offset = stem.alignmentOffsetFrames
+      if let equalizer = stem.equalizer { EQ.write(equalizer.applied, to: &s.stemBands, row: i) }
       if !stem.isMuted && (!solo || stem.isSoloed) {
         voices[i].gain = Float(pow(10, stem.gainDB / 20))
       }
@@ -145,8 +146,13 @@ public final class Player {
     var output = [Float](repeating: 0, count: 2)
     var scope = [Float](repeating: 0, count: Int(ShedScopeSize))
     shedMeters(graph, &stems, &output)
-    shedScope(graph, &scope, Int32(scope.count))
-    return Levels(stems: stems, output: output, scope: scope)
+    let source = Int(shedScope(graph, &scope, Int32(scope.count)))
+    let scoped = StemKind.allCases.indices.contains(source - 1) ? StemKind.allCases[source - 1] : nil
+    return Levels(stems: stems, output: output, scope: scope, scoped: scoped)
+  }
+  /// Points the spectrum at one stem after its own equalizer, or at the output for nil.
+  public func scope(_ stem: StemKind?) {
+    shedScopeSource(graph, stem.map { Int32($0.slot + 1) } ?? 0)
   }
   /// The transport as heard at `time`, in seconds on the host clock that
   /// `CACurrentMediaTime` reads. Nil until the audio thread answers the last command.

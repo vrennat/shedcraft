@@ -51,10 +51,12 @@ protocol Transport {
   func poll(at time: Double) -> Position?
   func levels() -> Levels?
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool
+  func scope(_ stem: StemKind?)
 }
 extension Transport {
   // Test transports have no audio to meter.
   func levels() -> Levels? { nil }
+  func scope(_ stem: StemKind?) {}
 }
 extension Player: Transport {
   func levels() -> Levels? { meterLevels() }
@@ -88,6 +90,28 @@ extension Player: Transport {
   var job: Task<Void, Never>?
   var eqOpen = false
   func toggleEQ() { eqOpen.toggle() }
+  /// The stem whose equalizer is shown, or nil for the whole mix.
+  var eqStem: StemKind? { didSet { player.scope(eqStem) } }
+  func editEQ(of stem: StemKind?) {
+    eqStem = stem
+    eqOpen = true
+  }
+  /// `eqStem` while that stem can play, so its equalizer can be heard.
+  var eqTarget: StemKind? {
+    guard let eqStem, !missingStems, mix.stems.contains(where: { $0.kind == eqStem }) else {
+      return nil
+    }
+    return eqStem
+  }
+  /// Changes the equalizer being edited. Shaping a stem means wanting to hear the stems.
+  func equalize(_ change: (inout Equalization) -> Void) {
+    let stem = eqTarget
+    edit { p in
+      let old = p[equalizer: stem]
+      change(&p[equalizer: stem])
+      if stem != nil && p[equalizer: stem] != old { p.originalMix = false }
+    }
+  }
   var engineFailure = ""
   var importProgress: ImportProgress?
   /// When the import's chart landed, so what it brings can fade in rather than pop.
@@ -125,7 +149,10 @@ extension Player: Transport {
     var old = old
     old.bands = new.bands
     if old.stems.map(\.id) == new.stems.map(\.id) {
-      for i in old.stems.indices { old.stems[i].gainDB = new.stems[i].gainDB }
+      for i in old.stems.indices {
+        old.stems[i].gainDB = new.stems[i].gainDB
+        old.stems[i].equalizer = new.stems[i].equalizer
+      }
     }
     return old == new
   }

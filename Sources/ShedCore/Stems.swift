@@ -19,6 +19,8 @@ public struct StemTrack: Codable, Equatable, Sendable, Identifiable {
   public var alignmentOffsetFrames: Int64 = 0
   public var gainDB: Double = 0
   public var isMuted = false, isSoloed = false, octaveUpMonitor = false
+  /// Nil while flat and not bypassed.
+  public var equalizer: Equalization?
   public var followsGlobalPitch: Bool
   public var filename: String { "\(kind.rawValue)-\(id.uuidString).wav" }
 

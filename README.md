@@ -172,13 +172,25 @@ tempo, or run Detect Beats for a grid that follows tempo changes.
 ## Stems and pitch
 
 The mixer is one row at the bottom of the window. Each stem's bar is its level
-meter and fader, and clicking its name opens pitch following, octave up and
-file replacement. **Mix** switches between stems and the original and sets the
+meter and fader, and clicking its name opens pitch following, octave up, its
+equalizer and file replacement. **Mix** switches between stems and the original and sets the
 channel mode. Click the amber channel indicator to restore stereo. Press E or
 choose **EQ** to open the equalizer above the mixer. Drag a number to adjust it, click to type or
 double-click to reset. Tempo, speed and pitch share that control at the top of
 the window, with step buttons on hover. Click the **Speed** label for the loop
 trainer.
+
+The equalizer edits one of five sets of bands, chosen with the buttons above
+the curve: **All** shapes everything you hear after the stems are summed, and
+**Drums**, **Bass**, **Vocals** and **Other** shape one stem before the sum.
+**Edit equalizer** in a stem's options opens it on that stem. A dot on a button,
+and an EQ tag on the stem's strip, mark bands that change the sound; they are
+faint while bypassed. **Bypass** and **Flat** act on the set being edited. While
+a stem is edited, the spectrum shows that stem after its own equalizer and
+before its fader. Stem equalizers apply only while the stems play, so with the
+original playing only **All** is heard, and changing a stem's band switches to
+the stems. They are saved with the song and with projects, and exports
+include them.
 
 Settings selects the stretch engine for new recordings and for the current
 song, including during a loop. Projects remember the selection.
@@ -188,7 +200,7 @@ Open **Mix** (or **Original**) beside the stem strips and pick Drums, Bass, Voca
 or Other under **Replace a stem with a file** to load each part.
 Auto-align searches two seconds either side of the original timing.
 Click the arrows beside an imported part and enter an offset in source frames to adjust it manually. Positive values
-delay the stem. Separated stems play by default. With all four at unity they add up to the
+delay the stem. Separated stems play by default. With all four at unity and their equalizers flat they add up to the
 recording, because whatever the model loses goes into Other. **Original mix**
 bypasses the mixer. Exports follow
 the selected mix, including the bass octave and pitch locks.

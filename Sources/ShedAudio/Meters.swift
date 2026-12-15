@@ -5,10 +5,13 @@ import ShedDSP
 /// What the meters draw: linear peaks and the newest equalized samples.
 public struct Levels: Sendable {
   public let stems, output, scope: [Float]
-  public init(stems: [Float], output: [Float], scope: [Float]) {
+  /// Whose samples `scope` holds: nil for the output, otherwise that stem after its own equalizer.
+  public let scoped: StemKind?
+  public init(stems: [Float], output: [Float], scope: [Float], scoped: StemKind? = nil) {
     self.stems = stems
     self.output = output
     self.scope = scope
+    self.scoped = scoped
   }
 }
 
@@ -36,18 +39,16 @@ public enum EQ {
       stages: Int32(band.slope / 12))
   }
 
-  /// The bands the graph should apply.
-  public static func applied(_ project: Project) -> [EQBand] {
-    project.equalizerBypassed ? [] : project.bands
-  }
+  /// The bands the graph should apply to the whole mix.
+  public static func applied(_ project: Project) -> [EQBand] { project[equalizer: nil].applied }
   public static func isActive(_ project: Project) -> Bool { !applied(project).isEmpty }
 
-  /// Places each enabled band at its slot in the graph's fixed table.
-  static func write<T>(_ bands: [EQBand], to table: inout T) {
+  /// Places each enabled band at its slot in row `row` of the graph's fixed table.
+  static func write<T>(_ bands: [EQBand], to table: inout T, row: Int = 0) {
     withUnsafeMutableBytes(of: &table) { raw in
       let slots = raw.bindMemory(to: ShedBand.self)
-      for band in bands where band.isEnabled && slots.indices.contains(band.slot) {
-        slots[band.slot] = native(band)
+      for band in bands where band.isEnabled && (0..<EQBand.limit).contains(band.slot) {
+        slots[row * EQBand.limit + band.slot] = native(band)
       }
     }
   }

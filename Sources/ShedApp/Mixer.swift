@@ -302,6 +302,7 @@ extension Session {
           next.isSoloed = old.isSoloed
           next.followsGlobalPitch = old.followsGlobalPitch
           next.octaveUpMonitor = old.octaveUpMonitor
+          next.equalizer = old.equalizer
           if old.external?.sha256 == next.external?.sha256 {
             next.alignmentOffsetFrames = old.alignmentOffsetFrames
           }

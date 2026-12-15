@@ -194,6 +194,10 @@ private struct SilentTransport: Transport {
     (1000, 660, false, false), (1000, 660, true, false),
     (1000, 660, true, true),
   ]
+  let bassScope = (0..<4096).map { i in
+    let t = 2 * Double.pi * Double(i) / 16000
+    return Float(0.3 * sin(t * 77.78) + 0.15 * sin(t * 155.56) + 0.02 * sin(t * 1244))
+  }
   for (width, height, light, eq) in cases + [(1000, 660, false, true)] {
     session.eqOpen = eq
     session.p.originalMix = !light
@@ -206,6 +210,25 @@ private struct SilentTransport: Transport {
       session, width, height, light: light,
       to: folder.appendingPathComponent("\(width)x\(height)\(suffix).png"))
   }
+
+  // One stem's equalizer, with the spectrum of that stem alone.
+  session.p.originalMix = false
+  session.p.changeBand(0, stem: .bass) {
+    $0.kind = .lowShelf
+    $0.gain = 4
+  }
+  session.p.changeBand(3, stem: .bass) { $0.gain = -6 }
+  session.p.addBand(.lowCut, frequency: 30, gain: 0, stem: .bass)
+  session.p.changeBand(2, stem: .vocals) { $0.gain = 3 }
+  session.p[equalizer: .vocals].bypassed = true
+  session.eqStem = .bass
+  session.eqOpen = true
+  session.meters.update(
+    Levels(stems: [0.64, 0.42, 0.09, 0.25], output: [0.74, 0.68], scope: bassScope, scoped: .bass),
+    rate: 16000, elapsed: 1)
+  try await render(
+    session, 1000, 660, light: false, to: folder.appendingPathComponent("1000x660-eq-bass.png"))
+  session.eqStem = nil
 
   // The states a new recording passes through.
   let ready = session.p

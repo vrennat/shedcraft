@@ -42,10 +42,27 @@ public struct EQBand: Codable, Equatable, Sendable, Identifiable {
   }
 }
 
-extension Project {
-  public var isEqualizerFlat: Bool { bands == EQBand.defaults }
+/// Bands and a bypass. The whole mix has one, and each stem can have its own.
+public struct Equalization: Codable, Equatable, Sendable {
+  public var bands = EQBand.defaults
+  public var bypassed = false
+  public init(bands: [EQBand] = EQBand.defaults, bypassed: Bool = false) {
+    self.bands = bands
+    self.bypassed = bypassed
+  }
 
-  public mutating func resetEqualizer() { bands = EQBand.defaults }
+  public var isFlat: Bool { bands == EQBand.defaults }
+  /// Some band changes the sound, whether or not the whole is bypassed.
+  public var shapesSound: Bool {
+    bands.contains { $0.isEnabled && (!$0.kind.hasGain || $0.gain != 0) }
+  }
+  /// The bands the audio graph applies.
+  public var applied: [EQBand] { bypassed ? [] : bands }
+  var isValid: Bool {
+    bands.allSatisfy(\.isValid) && Set(bands.map(\.slot)).count == bands.count
+  }
+
+  public mutating func reset() { bands = EQBand.defaults }
 
   /// Adds a band in a free slot and returns that slot, or nil when all are taken.
   @discardableResult
@@ -77,5 +94,47 @@ extension Project {
 
   public mutating func removeBand(_ slot: Int) {
     bands.removeAll { $0.slot == slot }
+  }
+}
+
+extension Project {
+  /// The whole mix's equalizer for nil, otherwise that stem's. A stem without
+  /// stems loaded has nothing to keep, so setting it does nothing.
+  public subscript(equalizer stem: StemKind?) -> Equalization {
+    get {
+      guard let stem else { return Equalization(bands: bands, bypassed: equalizerBypassed) }
+      return stems.first { $0.kind == stem }?.equalizer ?? Equalization()
+    }
+    set {
+      guard let stem else {
+        bands = newValue.bands
+        equalizerBypassed = newValue.bypassed
+        return
+      }
+      guard let i = stems.firstIndex(where: { $0.kind == stem }) else { return }
+      // Absent until set, so a song without stem equalizers saves as before.
+      stems[i].equalizer = newValue == Equalization() ? nil : newValue
+    }
+  }
+
+  public func isEqualizerFlat(_ stem: StemKind? = nil) -> Bool { self[equalizer: stem].isFlat }
+
+  public mutating func resetEqualizer(_ stem: StemKind? = nil) { self[equalizer: stem].reset() }
+
+  @discardableResult
+  public mutating func addBand(
+    _ kind: EQBand.Kind, frequency: Double, gain: Float, stem: StemKind? = nil
+  ) -> Int? {
+    self[equalizer: stem].addBand(kind, frequency: frequency, gain: gain)
+  }
+
+  public mutating func changeBand(
+    _ slot: Int, stem: StemKind? = nil, _ change: (inout EQBand) -> Void
+  ) {
+    self[equalizer: stem].changeBand(slot, change)
+  }
+
+  public mutating func removeBand(_ slot: Int, stem: StemKind? = nil) {
+    self[equalizer: stem].removeBand(slot)
   }
 }

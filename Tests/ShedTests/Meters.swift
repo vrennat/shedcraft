@@ -82,7 +82,7 @@ private func render(_ graph: OpaquePointer, frames: Int) {
   var p = try await makeProject(dir, fixture(1))
   p.changeBand(2) { $0.gain = 5 }
   #expect(p.bands.map(\.frequency) == [80, 250, 1000, 4000, 12000])
-  #expect(p.bands[2].gain == 5 && !p.isEqualizerFlat)
+  #expect(p.bands[2].gain == 5 && !p.isEqualizerFlat())
 
   let added = p.addBand(.bell, frequency: 50000, gain: 40)
   #expect(added == 5 && p.bands.count == 6)
@@ -97,7 +97,7 @@ private func render(_ graph: OpaquePointer, frames: Int) {
   #expect(copy == p)
 
   p.resetEqualizer()
-  #expect(p.isEqualizerFlat && p.bands.count == 5)
+  #expect(p.isEqualizerFlat() && p.bands.count == 5)
 }
 
 @Test func analyzerFindsATone() throws {
