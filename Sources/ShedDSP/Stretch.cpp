@@ -19,7 +19,6 @@ public:
   void setSpeedAndPitch(double ratio, double pitch) override {
     speed = ratio;
     dsp.setTransposeSemitones(pitch);
-    dsp.setFormantFactor(1, false);
   }
   void reset() override { prime = true; }
   bool process(Source source, double frame, float **out, int count) override {
