@@ -81,6 +81,27 @@ private struct TestTransport: Transport {
     recovery: RecoverySnapshot(in: dir))
 }
 
+@Test @MainActor func stoppingRevealsTheAnchorWhenFollowing() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  defer { s.close() }
+  s.perform(.play)
+  s.frame = s.length - 1
+  s.timeline.follow(s.frame)
+  #expect(s.timeline.visible.start > s.p.anchor)
+  s.perform(.play)
+  #expect(!s.playing && s.frame == s.p.anchor)
+  #expect(s.timeline.visible.start == 0)
+
+  // A manual pan should stay where the musician left it.
+  s.perform(.play)
+  s.timeline.pan(by: s.length)
+  let page = s.timeline.visible
+  s.perform(.play)
+  #expect(s.timeline.visible == page)
+}
+
 @Test @MainActor func timelineGesturesAndKeys() async throws {
   _ = NSApplication.shared
   let dir = try temporary()

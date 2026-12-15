@@ -690,6 +690,10 @@ extension Player: Transport {
     case .bassUp: change(.bass) { $0.octaveUpMonitor.toggle() }
     case .play, .pause:
       if playing {
+        if action == .play {
+          frame = p.anchor
+          if !trackingTime { timeline.follow(frame) }
+        }
         send(frame: action == .play ? p.anchor : -1, playing: 0)
       } else {
         timeline.resume(frame)
@@ -701,7 +705,10 @@ extension Player: Transport {
     case .restart:
       timeline.resume(p.loop ? p.a : p.anchor)
       send(frame: p.loop ? p.a : p.anchor, playing: 1)
-    case .rewind: send(frame: p.anchor)
+    case .rewind:
+      frame = p.anchor
+      timeline.follow(frame)
+      send(frame: frame)
     case .anchor: edit { $0.anchor = frame }
     case .back, .forward:
       seek(timing.adjacentBar(from: frame, forward: action == .forward, in: p))

@@ -475,8 +475,9 @@ final class PracticeWindow: NSWindow {
       }
       opened(editor)
     } catch {
-      window.title = "Shedcraft"
-      NSAlert(error: error).runModal()
+      window.title = previous.map { $0.p.primarySource.name + " — Shedcraft" } ?? "Shedcraft"
+      window.ignoresMouseEvents = false
+      _ = await NSAlert(error: error).beginSheetModal(for: window)
     }
   }
   func exportSheet() {
