@@ -156,7 +156,8 @@ Settings selects the stretch engine for new recordings and for the current
 song, including during a loop. Projects remember the selection.
 Signalsmith is the default. Bungee and Apple's AUTimePitch are alternatives.
 
-Use the source menu under **Stems** → **Import Stem** to load each part into Drums, Bass, Vocals or Other.
+Open **Mix** (or **Original**) beside the stem strips and pick Drums, Bass, Vocals
+or Other under **Replace a stem with a file** to load each part.
 Auto-align searches two seconds either side of the original timing.
 Click the arrows beside an imported part and enter an offset in source frames to adjust it manually. Positive values
 delay the stem. Separated stems play by default. With all four at unity they add up to the
