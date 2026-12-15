@@ -49,7 +49,7 @@ func analyzeHarmony(_ pcm: PCM, beats: [Int64], downbeats: Set<Int64>, meter: Me
 func keyScore(_ key: KeySegment?, tonic: Int, minor: Bool) -> Double {
   guard let key else { return 0 }
   let up = (key.tonicPitchClass - tonic + 12) % 12
-  if key.isMinor == minor { return up == 0 ? 1 : up == 7 || up == 5 ? 0.5 : 0 }
+  if key.isMinor == minor { return up == 0 ? 1 : up == 7 ? 0.5 : 0 }
   if up == (minor ? 3 : 9) { return 0.3 }
   return up == 0 ? 0.2 : 0
 }
@@ -93,6 +93,21 @@ func scores(_ found: Analyzed, against song: Song, rate: Double) -> [String: Dou
     scores["key"] = key
     scores["keyExact"] = key == 1 ? 1 : 0
   }
+  scores["kinds"] = Double(
+    Set(found.chords.map { "\($0.rootPitchClass ?? -1)\($0.quality)" }).count)
+  scores["sections"] = Double(found.sections.count)
+  // Datasets annotate only some things; the rest goes unscored.
+  if !song.sections.isEmpty {
+    scores["boundaryF"] = boundaryF(
+      found.sections.dropFirst().map { Double($0.startFrame) / rate },
+      song.sections.dropFirst().map(\.start))
+    // Sampled twice a second, which needs no beats in the truth.
+    let moments = Array(stride(from: 0.25, to: song.sections.last!.end, by: 0.5))
+    scores["formF"] = pairwiseF(
+      moments.map { t in found.sections.last { Double($0.startFrame) / rate <= t }?.label ?? "" },
+      moments.map { t in song.sections.last { $0.start <= t }?.form ?? -1 })
+  }
+  guard !song.chords.isEmpty else { return scores }
   var root = 0.0
   var majmin = 0.0
   var total = 0.0
@@ -122,16 +137,6 @@ func scores(_ found: Analyzed, against song: Song, rate: Double) -> [String: Dou
     last = name
   }
   scores["changes"] = Double(runs) / Double(song.chords.count)
-  scores["kinds"] = Double(
-    Set(found.chords.map { "\($0.rootPitchClass ?? -1)\($0.quality)" }).count)
-  scores["boundaryF"] = boundaryF(
-    found.sections.dropFirst().map { Double($0.startFrame) / rate },
-    song.sections.dropFirst().map(\.start))
-  let moments = song.beats.indices.filter { $0 % 2 == 0 }.map { song.beats[$0] }
-  scores["formF"] = pairwiseF(
-    moments.map { t in found.sections.last { Double($0.startFrame) / rate <= t }?.label ?? "" },
-    moments.map { t in song.sections.last { $0.start <= t }!.form })
-  scores["sections"] = Double(found.sections.count)
   return scores
 }
 
