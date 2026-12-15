@@ -1,3 +1,4 @@
+import ShedCore
 import ShedAudio
 import SwiftUI
 import UniformTypeIdentifiers
@@ -13,13 +14,19 @@ struct WelcomeView: View {
   @State private var dropping = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 36) {
-      LinkField(youtube: youtube, choose: choose)
-      SongList(shelf: shelf, open: open)
+    Group {
+      if shelf.entries.isEmpty {
+        FirstSong(youtube: youtube, choose: choose)
+      } else {
+        VStack(alignment: .leading, spacing: 36) {
+          LinkField(youtube: youtube, choose: choose)
+          SongList(shelf: shelf, open: open)
+        }
+        .frame(width: 860)
+        .padding(.top, 72)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      }
     }
-    .frame(width: 860)
-    .padding(.top, 72)
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(Color.desk)
     .contentShape(Rectangle())
     .overlay {
@@ -220,5 +227,89 @@ private struct SongWave: View {
       }
     }
     .accessibilityHidden(true)
+  }
+}
+
+/// Before any song: what the window becomes, drawn as the four stems with a loop
+/// on them, above the one thing to do.
+private struct FirstSong: View {
+  @Bindable var youtube: YouTubeImport
+  let choose: () -> Void
+
+  var body: some View {
+    VStack(spacing: 32) {
+      StemSketch().frame(width: 560, height: 176)
+      VStack(spacing: 8) {
+        Text("Practise along with any song").font(.system(size: 26, weight: .semibold))
+        Text("Split it into drums, bass, vocals and the rest. Loop a part and slow it down.")
+          .font(.system(size: 14)).foregroundStyle(Color.ink)
+      }
+      VStack(spacing: 4) {
+        HStack(spacing: 10) {
+          TextField("Paste a YouTube link", text: $youtube.link)
+            .textFieldStyle(.plain).font(.system(size: 15))
+            .padding(.horizontal, 14).frame(height: 40)
+            .background(Color.console, in: RoundedRectangle(cornerRadius: 8))
+            .disabled(youtube.job != nil)
+            .onSubmit { youtube.start() }
+            .onChange(of: youtube.link) { if VideoLink(youtube.link) != nil { youtube.start() } }
+          Button("Choose file…", action: choose).controlSize(.large)
+        }.frame(width: 520)
+        DownloadStatus(youtube: youtube).frame(width: 520, height: 18, alignment: .leading)
+          .overlay {
+            if youtube.job == nil && youtube.message.isEmpty {
+              Text("or drop a file anywhere").font(.callout).foregroundStyle(Color.ink)
+            }
+          }
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}
+
+/// Four stems of an imagined song in their own colours, with a practice loop.
+private struct StemSketch: View {
+  var body: some View {
+    Canvas { context, size in
+      let lane = (size.height - 3 * 8) / 4
+      let loop = CGRect(x: size.width * 0.42, y: 0, width: size.width * 0.2, height: size.height)
+      context.fill(Path(roundedRect: loop, cornerRadius: 6), with: .color(Color.loopInk.opacity(0.14)))
+      for (row, kind) in StemKind.allCases.enumerated() {
+        let mid = CGFloat(row) * (lane + 8) + lane / 2
+        let bars = Int(size.width / 4)
+        for i in 0..<bars {
+          let x = CGFloat(i) * 4 + 1
+          let amp = Self.peak(kind, i, bars)
+          let h = max(1.5, amp * lane)
+          let inside = loop.minX <= x && x <= loop.maxX
+          context.fill(
+            Path(roundedRect: CGRect(x: x, y: mid - h / 2, width: 2.5, height: h), cornerRadius: 1),
+            with: .color(kind.color.opacity(inside ? 1 : 0.55)))
+        }
+      }
+      for x in [loop.minX, loop.maxX] {
+        context.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: size.height)), with: .color(Color.loopInk))
+      }
+    }
+    .accessibilityHidden(true)
+  }
+
+  private static func noise(_ i: Int, _ seed: Double) -> Double {
+    let v = sin(Double(i) * 12.9898 + seed * 78.233) * 43758.5453
+    return v - v.rounded(.down)
+  }
+
+  /// A believable level for each kind of part: hits, a steady line, phrases, a wash.
+  private static func peak(_ kind: StemKind, _ i: Int, _ count: Int) -> CGFloat {
+    let t = Double(i) / Double(count)
+    let swell = 0.8 + 0.2 * sin(t * .pi * 3.2 + 2.2)
+    switch kind {
+    case .drums: return CGFloat((i % 8 == 0 ? 0.95 : 0.15 + 0.3 * noise(i, 1)) * swell)
+    case .bass: return CGFloat((0.35 + 0.3 * abs(sin(t * 38))) * swell)
+    case .vocals:
+      let phrase = sin(t * .pi * 7) > -0.2 ? 1.0 : 0.0
+      return CGFloat(phrase * (0.25 + 0.6 * noise(i, 3)) * swell)
+    case .other: return CGFloat((0.3 + 0.55 * noise(i, 5)) * swell)
+    }
   }
 }
