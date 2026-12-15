@@ -261,6 +261,8 @@ and the default sets need about 45 GB with archives and unpacked copies. Keep it
 out of the repository. Several licenses forbid commercial use or redistribution;
 see [the manifest](scripts/eval-data.json).
 
+Releases are cut with `scripts/release.sh`; the steps are in [docs/RELEASING.md](docs/RELEASING.md).
+
 Run `scripts/package-dmg.sh` without release variables for an ad-hoc signed local
 image in .build/distribution. Move an existing image before rerunning. For an
 authorized release, SHED_DEVELOPER_ID selects a Developer ID Application
