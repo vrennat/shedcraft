@@ -9,7 +9,7 @@ import Testing
 @testable import ShedApp
 @testable import ShedAudio
 
-private struct SilentTransport: Transport {
+struct SilentTransport: Transport {
   var renderFailed: Bool { false }
   func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {

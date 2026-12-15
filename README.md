@@ -291,7 +291,8 @@ scripts/test-dsp.sh --rtsan
 ```
 
 The offline runner checks for an explicit socket denial before running Swift
-Testing and the C++ render probe. Use `--already-restricted` inside an existing
+Testing and the C++ render probe. Set `SHED_TEST_OUTPUT=1` to exercise the
+Mac’s active audio output as CI does. Use `--already-restricted` inside an existing
 outbound-denied sandbox. RTSan requires a compatible Clang or Homebrew LLVM 20+.
 See the [M1 results and manual checks](docs/m1-verification.md),
 [M2 results](docs/m2-verification.md), [M3 results](docs/m3-verification.md),

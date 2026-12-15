@@ -22,3 +22,17 @@ import Testing
   // Well before the stalled work ends, even with the other tests loading the pool.
   #expect(Date().timeIntervalSince(started) < 3)
 }
+
+/// Exercise real output separately, through the same bounded startup as the app.
+/// An unavailable audio device must not hang unrelated import or mixer tests.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_TEST_OUTPUT"] == "1"))
+@MainActor func deviceOutputStarts() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "test.wav")
+  try fixture(1).write(file)
+  let track = try await Track.open(file)
+  let player = try await Player.open(track)
+  #expect(player.send(track.project, tone: false, frame: 0, playing: 0))
+  #expect(!player.renderFailed)
+}
