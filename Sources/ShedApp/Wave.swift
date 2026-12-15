@@ -260,10 +260,9 @@ struct SectionStrip: View {
           let span = max(0, song.x(section.endFrame, width) - x - 1)
           let tint = Color.section(section, in: sections)
           Button {
-            s.select(section.startFrame, section.endFrame)
+            s.practise(section.startFrame, section.endFrame)
           } label: {
-            Text(section.label).font(.callout.bold()).lineLimit(1)
-              .minimumScaleFactor(0.72).allowsTightening(true)
+            SectionName(label: section.label)
               .foregroundStyle(tint).frame(width: span, height: 24)
               .background(tint.opacity(0.14))
               .overlay(alignment: .bottom) {
@@ -272,12 +271,28 @@ struct SectionStrip: View {
                 }
               }
               .clipped().contentShape(Rectangle())
-          }.buttonStyle(.plain).tip("Section \(section.label)", "Click to loop this part.").offset(
+          }.buttonStyle(.plain).tip("Section \(section.label)", "Click to loop this part and zoom to it.").offset(
             x: x)
         }
       }.frame(width: width, alignment: .leading)
         .overlay { TimeNeedle(s: s, page: song) }
     }.frame(height: 24)
+  }
+}
+
+/// "Part K" shortens to "K" where the whole name would be cut off.
+private struct SectionName: View {
+  let label: String
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      Text(label).fixedSize()
+      if label.hasPrefix("Part ") {
+        Text(label.dropFirst(5)).fixedSize()
+      }
+      Text(label).minimumScaleFactor(0.72).allowsTightening(true)
+    }
+    .font(.callout.bold()).lineLimit(1)
   }
 }
 

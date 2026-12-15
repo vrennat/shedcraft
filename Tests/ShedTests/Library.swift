@@ -429,3 +429,21 @@ private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
   #expect(try await Track.open(file, library: shelf.library).project.speedRatio == 0.6)
   session.close()
 }
+
+@Test @MainActor func practisingAPartFramesItInTheWaveform() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try fixture(40).write(file)
+  let shelf = Shelf(Library(folder: dir.appending(path: "Library")))
+  let session = Session(
+    try await Track.open(file, library: shelf.library), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: shelf)
+  let second = Int64(session.rate)
+  #expect(session.timeline.visible.end < 30 * second)
+  session.practise(20 * second, 30 * second)
+  let page = session.timeline.visible
+  #expect(page.start == 20 * second - second / 2 && page.end == 30 * second + second / 2)
+  #expect(session.loopBounds == 20 * second...30 * second && !session.timeline.paused)
+  session.close()
+}

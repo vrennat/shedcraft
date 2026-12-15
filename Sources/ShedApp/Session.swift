@@ -545,6 +545,15 @@ extension Player: Transport {
     timeline.reveal(a)
     send(frame: a)
   }
+  /// Loops a part and zooms to it, with a little of what surrounds it. Following
+  /// stays on, so the view moves again if playback leaves the part.
+  func practise(_ a: Int64, _ b: Int64) {
+    guard p.validLoop(a, b) else { return }
+    select(a, b)
+    let margin = (b - a) / 20
+    timeline.fit(a - margin..<b + margin)
+    timeline.resume(a)
+  }
   /// Fills in a new recording's tempo. It is recomputed on each open, so it
   /// neither dirties the document nor enters undo.
   @discardableResult func estimateTempo() -> Task<Void, Never> {
@@ -624,7 +633,7 @@ extension Player: Transport {
         let index = p.sections.lastIndex { $0.startFrame <= position } ?? 0
         let count = p.sections.count
         let section = p.sections[(index + (action == .next ? 1 : count-1)) % count]
-        select(section.startFrame, section.endFrame)
+        practise(section.startFrame, section.endFrame)
         return
       }
       let starts = Array(
@@ -635,7 +644,7 @@ extension Player: Transport {
         action == .next
         ? (starts.first { $0 > current } ?? starts[0])
         : (starts.last { $0 < current } ?? starts.last!)
-      select(a, starts.first { $0 > a } ?? length)
+      practise(a, starts.first { $0 > a } ?? length)
     case .start:
       edit {
         $0.a = frame
