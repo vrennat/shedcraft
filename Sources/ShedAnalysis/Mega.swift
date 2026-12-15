@@ -11,14 +11,29 @@ public enum MegaSeparator {
     ("synth", .synth),
   ]
 
-  static let outputs = heads.map(\.0) + ["double_bass"]
+  static let outputs = heads.map(\.0) + ["double_bass", "woodwind"]
+  private static let resolved = heads.map(\.0) + ["woodwind"]
 
   /// Instrument estimates at the recording's sample rate and frame count, before selection or balancing.
-  public static func separate(_ pcm: PCM, package: URL, progress: ProgressHandler) async throws
+  public static func separate(
+    _ pcm: PCM, package: URL, isolating target: StemKind? = nil, progress: ProgressHandler
+  ) async throws
     -> [StemKind: PCM]
   {
     let parts = try await predict(pcm, package: package, progress: progress, rawOutputs: false)
-    return Dictionary(uniqueKeysWithValues: zip(heads.map(\.1), parts))
+    // A manual request for Horns should still be able to audition the
+    // wind estimate when Auto would have folded it into Strings.
+    if target == .horns { return Dictionary(uniqueKeysWithValues: zip(heads.map(\.1), parts)) }
+    return try instruments(parts, mix: pcm)
+  }
+
+  static func instruments(_ parts: [PCM], mix: PCM) throws -> [StemKind: PCM] {
+    guard parts.count == resolved.count, let woodwinds = parts.last else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    var result = Dictionary(uniqueKeysWithValues: zip(heads.map(\.1), parts))
+    try InstrumentOverlap.resolveWinds(&result, woodwinds: woodwinds, mix: mix)
+    return result
   }
 
   static func predict(
@@ -41,7 +56,7 @@ public enum MegaSeparator {
     let provider = try MLDictionaryFeatureProvider(dictionary: [
       "spec": MLFeatureValue(multiArray: transform.input)
     ])
-    let order = rawOutputs ? outputs : heads.map(\.0)
+    let order = rawOutputs ? outputs : resolved
     let raw = try SegmentPipeline.rawStems(
       pcm, count: order.count, progress: progress, length: MegaSpectrum.length, fade: MegaSpectrum.fade
     ) { block in

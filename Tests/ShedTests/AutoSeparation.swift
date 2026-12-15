@@ -465,3 +465,119 @@ private final class AutoTransport: Transport {
   #expect(try await Track.open(copy).project.bpm == 112)
 }
 #endif
+
+@Test func windOverlapSeparatesSaxFromBowedStrings() throws {
+  let sax = note(440, level: 0.2), cello = note(220, level: 0.2)
+  let strings = note(220, level: 0.05)
+  let winds = sum([sax, note(220, level: 0.15)])
+  let mix = sum([sax, cello])
+  var raw: [StemKind: PCM] = [.horns: winds, .strings: strings]
+  try InstrumentOverlap.resolveWinds(&raw, woodwinds: sax, mix: mix)
+  #expect(try closeTo(#require(raw[.strings]), cello))
+  #expect(try closeTo(#require(raw[.horns]), sax))
+  #expect(try InstrumentSelection.choose(raw, in: mix) == [.horns, .strings])
+  #expect(throws: Error.self) {
+    try InstrumentOverlap.resolveWinds(&raw, woodwinds: fixture(), mix: mix)
+  }
+}
+
+@Test func windOverlapKeepsIndependentPlayers() throws {
+  let sax = note(440, level: 0.2), strings = note(220, level: 0.5)
+  let shared = note(220, level: 0.15)
+  let bright = note(1460, level: 0.25)
+  let brass = note(330, level: 0.2)
+  let late = note(460, level: 0.04, start: 44000)
+  let silence = note(200, level: 0)
+  // A real sax doubles a bowed line. The specialist can remove
+  // the overlap from Horns, but the sax must stay audible on its own.
+  var doubling: [StemKind: PCM] = [.horns: sum([sax, shared]), .strings: strings]
+  try InstrumentOverlap.resolveWinds(
+    &doubling, woodwinds: sax, mix: sum([sax, strings, shared]))
+  #expect(try closeTo(#require(doubling[.horns]), sax))
+  #expect(try closeTo(#require(doubling[.strings]), sum([strings, shared])))
+
+  let cases: [(PCM, PCM, PCM, PCM?)] = [
+    (sum([sax, shared]), strings, sax, sum([sax, strings])),
+    // A quiet solo in the last half second still needs its fader.
+    (sum([note(220, level: 0.15, end: 44000), late]), strings, silence, nil),
+    // Dark brass with faint leakage into an independent string part.
+    (sum([sax, brass]), sum([note(220, level: 0.2), note(330, level: 0.012)]), sax, nil),
+    // Bright brass, even if the strings mask follows the note.
+    (sum([sax, bright]), note(1460, level: 0.06), sax, nil),
+    (sum([sax, brass]), silence, sax, nil),
+  ]
+  for (wind, bowed, woodwind, mix) in cases {
+    var raw: [StemKind: PCM] = [.horns: wind, .strings: bowed]
+    try InstrumentOverlap.resolveWinds(&raw, woodwinds: woodwind, mix: mix ?? sum([wind, bowed]))
+    #expect(try closeTo(#require(raw[.horns]), wind))
+    #expect(try closeTo(#require(raw[.strings]), bowed))
+  }
+}
+
+@Test func windOverlapCountsTheSharedPhraseOnce() throws {
+  let cello = note(226, level: 0.4)
+  let leak = note(226, level: 0.08)
+  for level in [0.32, 0.40] {
+    var parts: [StemKind: PCM] = [.strings: note(226, level: level), .horns: leak]
+    try InstrumentOverlap.resolveWinds(&parts, woodwinds: leak, mix: cello)
+    #expect(try closeTo(#require(parts[.strings]), cello))
+    #expect(try InstrumentSelection.choose(parts, in: cello) == [.strings])
+  }
+}
+
+private func plucked(_ frequency: Double, decay: Double) -> PCM {
+  let wave = (0..<48000).map { i -> Float in
+    let t = Double(i % 4000) / 8000
+    return Float(0.3 * sin(2 * .pi * frequency * t) * exp(-t / decay))
+  }
+  return PCM(rate: 8000, left: wave, right: wave)
+}
+
+@Test func guitarBodyBelongsWithTheAttack() throws {
+  let low = plucked(100, decay: 0.07), guitar = plucked(425, decay: 0.009)
+  let mix = sum([low, guitar]), silent = note(100, level: 0)
+  let initial: [StemKind: PCM] = [.guitar: guitar, .bass: low, .drums: silent]
+  var standalone = initial
+  #expect(try InstrumentOverlap.recoverGuitar(&standalone))
+  #expect(try closeTo(#require(standalone[.guitar]), mix))
+  #expect(try InstrumentSelection.choose(standalone, in: mix) == [.guitar])
+  for model in [SeparationModel.four, .six] {
+    let fixed: [StemKind: PCM] = [.bass: low, .drums: silent]
+    var automatic = initial
+    let providers = try InstrumentModel.combine(&automatic, with: fixed, model: model)
+    #expect(providers[.guitar] == nil && providers[.bass] == nil)
+    #expect(try closeTo(#require(automatic[.guitar]), mix))
+    #expect(try closeTo(#require(automatic[.bass]), silent))
+    var manual = initial
+    try InstrumentModel.combine(&manual, with: fixed, model: model, isolating: .bass)
+    #expect(try closeTo(#require(manual[.bass]), low))
+  }
+}
+
+@Test func guitarOverlapKeepsRealBass() throws {
+  let low = plucked(100, decay: 0.07), guitar = plucked(425, decay: 0.009)
+  let independent = note(55, level: 0.1)
+  var raw: [StemKind: PCM] = [.bass: low, .guitar: guitar]
+  #expect(try !InstrumentOverlap.recoverGuitar(&raw, companion: independent))
+  #expect(throws: Error.self) { try InstrumentOverlap.recoverGuitar(&raw, companion: fixture()) }
+
+  // Octave doubles, sustained notes and short staccato bass under a chord.
+  func gated(_ frequency: Double, frames: Int) -> PCM {
+    let wave = (0..<98304).map { i -> Float in
+      let t = i % 32768 - 1024
+      return (0..<frames).contains(t) ? Float(sin(2 * .pi * frequency * Double(t) / 44100)) : 0
+    }
+    return PCM(rate: 44100, left: wave, right: wave)
+  }
+  for (bass, upper) in [
+    (plucked(98, decay: 0.1), plucked(196, decay: 0.1)),
+    (plucked(100, decay: 0.3), guitar),
+    (sum([low, note(55, level: 0.05, start: 40000)]), guitar),
+    (gated(100, frames: 3969), gated(400, frames: 23000)),
+  ] {
+    var parts: [StemKind: PCM] = [.bass: bass, .guitar: upper]
+    #expect(try !InstrumentOverlap.recoverGuitar(&parts, companion: bass))
+    #expect(try closeTo(#require(parts[.bass]), bass))
+    #expect(try closeTo(#require(parts[.guitar]), upper))
+  }
+}

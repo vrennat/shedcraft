@@ -43,7 +43,8 @@ public enum InstrumentModel: Sendable {
   /// of the same source once, then calculate Other from the selected parts.
   @discardableResult
   static func combine(
-    _ estimates: inout [StemKind: PCM], with companion: [StemKind: PCM], model: SeparationModel
+    _ estimates: inout [StemKind: PCM], with companion: [StemKind: PCM], model: SeparationModel,
+    isolating target: StemKind? = nil
   ) throws -> [StemKind: String] {
     var providers = [StemKind: String]()
     for kind in model.sources where kind != .other {
@@ -64,6 +65,9 @@ public enum InstrumentModel: Sendable {
           dot(fixed, strings) - dot(mega, strings) > 0.35 * family
         { continue }
       }
+      if kind == .bass, target != .bass, model != .detailed,
+        try InstrumentOverlap.recoverGuitar(&estimates, companion: fixed)
+      { continue }
       // Otherwise keep Detailed's shared parts intact. Mega sometimes misses entire
       // kits, so use the HTDemucs kit alone when their waveforms disagree.
       if let id = model.blendID(for: kind), shouldBlend(kind, fixed: fixed, mega: mega) {
@@ -93,22 +97,26 @@ public enum InstrumentModel: Sendable {
     return dot(fixed, mega) > minimum * sqrt(power * other)
   }
 
-  private func estimates(_ pcm: PCM, source: AudioSourceRef, progress: ProgressHandler) async throws
+  private func estimates(
+    _ pcm: PCM, source: AudioSourceRef, isolating target: StemKind? = nil, progress: ProgressHandler
+  ) async throws
     -> (parts: [StemKind: PCM], providers: [StemKind: String])
   {
     switch self {
     case .mega(let url):
-      return (try await MegaSeparator.separate(pcm, package: url, progress: progress), [:])
+      var parts = try await MegaSeparator.separate(pcm, package: url, isolating: target, progress: progress)
+      if target != .bass { try InstrumentOverlap.recoverGuitar(&parts) }
+      return (parts, [:])
     case .hybrid(let url, let model, let data):
       guard let fixed = SeparationModel(rawValue: model.id) else {
         throw CocoaError(.fileReadCorruptFile)
       }
-      var estimates = try await MegaSeparator.separate(pcm, package: url) { progress(0.5 * $0) }
+      var estimates = try await MegaSeparator.separate(pcm, package: url, isolating: target) { progress(0.5 * $0) }
       try Task.checkCancellation()
       let companion = try await InstrumentModel.archive(model, data).estimates(pcm, source: source) {
         progress(0.5 + 0.5 * $0)
       }
-      let providers = try Self.combine(&estimates, with: companion.parts, model: fixed)
+      let providers = try Self.combine(&estimates, with: companion.parts, model: fixed, isolating: target)
       return (estimates, providers)
     case .archive(let model, let data):
       guard let fixed = SeparationModel(rawValue: model.id) else {
@@ -138,7 +146,7 @@ public enum InstrumentModel: Sendable {
     let input = target == .strings ? originalMix ?? pcm : pcm
     guard input.rate == pcm.rate, input.left.count == pcm.left.count
     else { throw CocoaError(.fileReadCorruptFile) }
-    let raw = try await estimates(input, source: source) { progress($0 * 0.9) }
+    let raw = try await estimates(input, source: source, isolating: target) { progress($0 * 0.9) }
     return try Self.assemble(
       raw.parts, mix: pcm, source: source, providers: raw.providers, isolating: target,
       context: target == .strings ? originalMix : nil, progress: progress)

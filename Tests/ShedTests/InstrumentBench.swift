@@ -36,7 +36,8 @@ func instrumentBench() async throws {
   let input = PCM(rate: 44100, left: left, right: right)
   let source = try AudioSourceRef(url: registry, hash: String(repeating: "a", count: 64),
                                   rate: input.rate, frames: Int64(left.count), tuning: 0)
-  let mega = try await MegaSeparator.separate(input, package: package, progress: { _ in })
+  let mega = try await MegaSeparator.predict(
+    input, package: package, progress: { _ in }, rawOutputs: false)
   for model in SeparationModel.allCases {
     let manager = try ModelDownloadManager(registry: registry, id: model.modelID)
     let raw: [PCM]
@@ -73,14 +74,18 @@ func instrumentBench() async throws {
         }
       }
       let fixed = Dictionary(uniqueKeysWithValues: zip(model.sources, raw.map(excerpt)))
-      var estimates = mega.mapValues(excerpt)
+      var estimates = try MegaSeparator.instruments(mega.map(excerpt), mix: mix)
       func score(_ label: String, _ parts: [StemKind: PCM], fixedModel: SeparationModel? = nil) throws {
         let active = try fixedModel?.sources ?? InstrumentSelection.choose(parts, in: mix)
         try scoreParts(i, label, parts.filter { active.contains($0.key) }, truth: truth,
                        mix: mix, fixedModel: fixedModel)
       }
       try score(model.rawValue, fixed, fixedModel: model)
-      if model == .four { try score("mega", estimates) }
+      if model == .four {
+        var standalone = estimates
+        try InstrumentOverlap.recoverGuitar(&standalone)
+        try score("mega", standalone)
+      }
       try InstrumentModel.combine(&estimates, with: fixed, model: model)
       try score("auto_" + model.rawValue, estimates)
     }
@@ -149,7 +154,8 @@ func instrumentPresence() async throws {
   var hits = 0, extra = 0, missing = 0
   for (i, folder) in folders.enumerated() {
     let mix = try PCM.read(folder.appending(path: "mix.wav"))
-    let estimates = try await MegaSeparator.separate(mix, package: package, progress: { _ in })
+    var estimates = try await MegaSeparator.separate(mix, package: package, progress: { _ in })
+    try InstrumentOverlap.recoverGuitar(&estimates)
     let found = try InstrumentSelection.choose(estimates, in: mix)
     for kind in StemKind.allCases where kind != .other {
       let truth = FileManager.default.fileExists(atPath: folder.appending(path: kind.rawValue + ".wav").path)

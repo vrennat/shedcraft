@@ -63,7 +63,7 @@ struct MegaTests {
     #expect(raw.values.contains { vDSP.maximumMagnitude($0.left) > 0.001 })
   }
 
-  // x.bin and the ten PyTorch estimates are planar stereo, 44.1 kHz float32.
+  // x.bin and the eleven PyTorch estimates are planar stereo, 44.1 kHz float32.
   @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_MEGA_REFERENCE"] != nil))
   func referenceWaveforms() async throws {
     let path = try #require(ProcessInfo.processInfo.environment["SHED_MEGA_MODEL"])

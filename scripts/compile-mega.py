@@ -1,4 +1,4 @@
-"""Stage the verified ten-head Mega conversion for a local release build."""
+"""Stage the verified eleven-head Mega conversion for a local release build."""
 import hashlib
 import json
 import re
@@ -9,9 +9,9 @@ from pathlib import Path
 
 GRAPH = Path("Data/com.apple.CoreML/model.mlmodel")
 WEIGHTS = Path("Data/com.apple.CoreML/weights/weight.bin")
-WEIGHT_SHA = "c2c6e412dc2bff81296e15100701a72a20069a8a728748c43243b08a517e9cb1"
-GRAPH_SHA = "544a967ac15ee75dd3a85f15a2f9af5150f41b641ca80a84ba23f7408d0f0437"
-WEIGHT_SIZE = 300232912
+WEIGHT_SHA = "ba37ef4fb115d475b6a394a25c5eeb679a0c04b2e6cd6e15c0e6afd09c49d492"
+GRAPH_SHA = "784037b1360130f7b3aca846990f8dec5e1a9a9411ede9cc046df8a9f0136368"
+WEIGHT_SIZE = 324979536
 
 
 def verify(path, size, digest):
@@ -57,7 +57,7 @@ def compile_mega(source, stage):
         package = Path(temp) / "Mega.mlpackage"
         (package / WEIGHTS.parent).mkdir(parents=True)
         (package / "Manifest.json").write_text(manifest(source / "Manifest.json"), encoding="utf-8")
-        for path, size, digest in [(GRAPH, 2316145, GRAPH_SHA), (WEIGHTS, WEIGHT_SIZE, WEIGHT_SHA)]:
+        for path, size, digest in [(GRAPH, 2494823, GRAPH_SHA), (WEIGHTS, WEIGHT_SIZE, WEIGHT_SHA)]:
             item = source / path
             if not item.is_file() or item.stat().st_size != size:
                 sys.exit(f"Missing or wrong-sized Mega artifact: {path.name}")

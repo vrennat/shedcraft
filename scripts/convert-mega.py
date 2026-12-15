@@ -15,7 +15,7 @@ import numpy as np
 import torch
 import yaml
 
-HEADS = "drums bass vocal guitar piano wind bowed_strings organ synth double_bass".split()
+HEADS = "drums bass vocal guitar piano wind bowed_strings organ synth double_bass woodwind".split()
 SHAPE = (1, 259, 4100)
 REPO = "ZFTurbo/Music-Source-Separation-Training"
 RAW = f"https://raw.githubusercontent.com/{REPO}/ea7eb9c20ea0e3f94368a30fc1654b51cdd55789"

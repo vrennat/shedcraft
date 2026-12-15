@@ -9,9 +9,9 @@ New projects can have up to nine instrument faders plus Other.
 
 The [MVSep Mega checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.21)
 has overlapping instrument families. Shedcraft converts one shared encoder and
-ten output masks for nine faders. Horns uses the wind family, including
-woodwinds. The double-bass mask helps separate Bass from bowed Strings.
-It adds no fader or extra inference pass.
+eleven output masks for nine faders. Two estimates, double bass and
+woodwinds, help distinguish instruments that overlap. They share the
+same inference pass.
 
 The [author confirmed MIT for these weights](https://github.com/ZFTurbo/Music-Source-Separation-Training/issues/245#issuecomment-5834608838)
 and noted that the training audio has separate rights holders. See
@@ -25,6 +25,18 @@ and noted that the training audio has separate rights holders. See
   estimates nearly coincide, a check in 50 ms slices distinguishes a
   quieter player from bass leakage. This is a heuristic. Quiet, doubled
   or tightly synchronized parts can still be missed.
+- Horns includes both brass and woodwinds. Auto compares the broad wind
+  estimate with the woodwinds after crossfading. If their difference
+  matches a bowed line in short intervals and has little energy at
+  1–2 kHz, it can move to Strings. When both wind estimates follow the
+  same louder strings, Auto can restore the missing part to Strings and
+  drop the extra fader. Dark brass and doubled parts remain ambiguous.
+- A low acoustic guitar resonance can appear on Bass. Auto checks for
+  shared attacks, different decays and a short resonance around 100 Hz
+  before returning it to Guitar. An independent bass phrase or a
+  conflicting companion estimate can veto the change. Detailed keeps
+  its own guitar and bass. Explicit Bass and Horns requests bypass the
+  respective corrections.
 - Auto uses at most one additional local model. With Detailed it normally
   keeps the five named estimates and adds extra families from Mega. Otherwise it
   uses Basic if available, then Standard. Basic was faster in the local
@@ -173,11 +185,49 @@ excerpts to test its absence. These examples guided tuning. Scores include
 | Bass, Auto with Standard | 8 | 7.11 ± 5.79 | 9.12 ± 4.48 |
 | Strings, Auto with Standard | 6 | 5.83 ± 10.38 | 6.78 ± 9.78 |
 
-Both configurations went from 10 of 14 target faders to 13 of 14.
-Unwanted Bass or Strings faders fell from two to one. A cello in a mix
-with tenor sax still went undetected. A guitar and cello mix without bass
-still produced a Bass fader. The small set of rendered arrangements cannot
-predict performance on a particular recording.
+This first revision went from 10 of 14 target faders to 13 of 14
+and reduced unwanted Bass or Strings faders from two to one.
+
+### Cello, sax and acoustic guitar
+
+We revisited two errors on that same set. Each excerpt is 7.8 seconds
+long and was measured once per configuration. Mega alone, Auto
+with Basic and Auto with Standard gave the same scores to two decimals
+for the parts shown. Missing faders score 0 dB.
+
+| Excerpt | Part | Before (dB) | After (dB) |
+| --- | --- | ---: | ---: |
+| Cello and tenor sax | Strings | Missing | 5.27 |
+| Cello and tenor sax | Horns | 2.63 | 10.63 |
+| Acoustic guitar and cello, bass muted | Guitar | 2.40 | 6.27 |
+| Acoustic guitar and cello, bass muted | Strings | 7.31 | 11.82 |
+
+The second mix lost both spurious faders, Bass and Horns. On the 12
+development excerpts, Mega alone and Auto with Standard now found all
+14 labeled Bass and Strings parts without extra faders in those two
+families. Mean Strings score rose to 8.75 ± 9.23 dB (n = 6). The eight
+bass scores stayed the same. These clips guided the changes.
+
+We replayed the selection rules against cached model estimates for
+another 12 tinyAAM arrangements. With Standard, Strings detection rose
+from three to four of seven. Three were still missed and two unwanted
+Horns faders remained. Bass stayed at eight of nine with no extra Bass
+faders. In 12 variations of the two original mixes, changing levels,
+panning or which parts played, Standard still produced two unwanted
+Bass faders and missed one string part. These are related examples.
+Results depend on the arrangement.
+
+On 75 earlier comparison excerpts and 12 brass and woodwind controls,
+the new rules left all standalone Mega estimates and fader choices
+unchanged. This comparison used the same eleven-mask inference on both
+sides to isolate the effect of the assignment rules.
+
+We also fed the guitar check 196 synthesized bass and guitar doubles
+at 44.1 kHz. Seven pitches from 82 to 117 Hz, seven decays from 40 to
+350 ms and four onset offsets produced 196 variations of the same
+rhythm. All retained Bass. As a positive control, the check still
+recovered the guitar body from the original example with estimates
+resampled to 8, 44.1, 48 and 96 kHz. This tests the rule in isolation.
 
 ### Playback
 
@@ -186,17 +236,16 @@ original playback. All 46 solo and mute renders matched their isolated
 or backing references within −121 dB. This checks routing separately
 from the musical accuracy of the estimates.
 
-Three full songs (105, 152 and 279 seconds) took 39.79, 50.49 and
-75.61 seconds with Basic alongside the packaged Mega model. The mean was
-32.80% ± 5.42 percentage points of song duration, one run per song.
-Other separation tests ran concurrently. Two solo runs on the 105-second
-song took 29.23 ± 2.14 seconds, compared with one earlier run at 27.26
-seconds before the extra output. The sample is too small to isolate the
-cost of the change. All three projects saved and reopened with matching
-state and assets. Reconstruction error ranged from −126.7 to −111.3 dB
-relative to the mix.
+On the local 0.1.1 disk image, Mega with Basic took 30.63, 39.57
+and 70.57 seconds to separate three songs lasting 105, 152 and
+279 seconds. The mean was 26.88% ± 2.06 percentage points of song
+duration, one run per song. The earlier ten-mask run averaged 32.80%
+± 5.42 points under heavier concurrent load. These timings do not
+isolate the cost of the extra mask. All three projects saved and
+reopened with matching state and assets. Reconstruction error ranged
+from −126.7 to −111.3 dB relative to the mix.
 
-The ten-channel real-time sanitizer test measured 3.35% ± 0.08 percentage
+The ten-channel real-time sanitizer test measured 3.47% ± 0.02 percentage
 points of CPU over five runs. The release audio bridge and offline tests
 passed. Minimum and wide window renders were inspected in both appearances
 before the model change.
