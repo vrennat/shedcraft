@@ -141,22 +141,4 @@ extension Project {
     let local = display == .concert ? nil : key(at: frame ?? chord.startFrame)
     return chord.label(display, key: local, semitones: semitones)
   }
-
-  public func romanProgression(in section: SongSection) -> [String] {
-    var labels = [String]()
-    for chord in chords
-    where chord.endFrame > section.startFrame && chord.startFrame < section.endFrame {
-      let start = max(chord.startFrame, section.startFrame)
-      let end = min(chord.endFrame, section.endFrame)
-      func append(at frame: SourceFrame) {
-        let label = chordLabel(chord, mode: .roman, at: frame)
-        if labels.last != label { labels.append(label) }
-      }
-      append(at: start)
-      for key in keys where start < key.startFrame && key.startFrame < end {
-        append(at: key.startFrame)
-      }
-    }
-    return labels
-  }
 }

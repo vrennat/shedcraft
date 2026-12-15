@@ -456,6 +456,9 @@ private struct LeadLine: View {
         }
         .menuStyle(.borderlessButton).controlSize(.small).fixedSize().tint(Color.ink)
       }
+      if let section = line.section, let progression = s.chart.progressions[section.id] {
+        ProgressionText(progression: progression)
+      }
     }
     .frame(height: 17).padding(.leading, ChartMetrics.gutter).padding(.top, first ? 1 : 5)
   }
@@ -639,6 +642,36 @@ private struct ChordEditor: View {
   }
 }
 
+private struct ProgressionText: View {
+  let progression: SectionProgression
+
+  private func names(_ labels: [String]) -> Text {
+    Text(labels.joined(separator: "  ").replacingOccurrences(of: "b", with: "♭"))
+  }
+
+  var body: some View {
+    let labels = progression.labels
+    HStack(spacing: 8) {
+      // Shorten between symbols so an accidental or slash bass never gets cut off.
+      ViewThatFits(in: .horizontal) {
+        names(labels)
+        if labels.count > 8 {
+          names(Array(labels.prefix(6)) + ["…"] + labels.suffix(2))
+        }
+        if labels.count > 3 {
+          names(Array(labels.prefix(2)) + ["…"] + labels.suffix(1))
+        }
+      }
+      .accessibilityLabel(names(labels))
+      if progression.repeats > 1 { Text("×\(progression.repeats)").fixedSize() }
+      if let first = progression.firstSection { Text("= \(first)") }
+    }
+    .lineLimit(1).font(.system(size: 11)).foregroundStyle(Color.ink)
+    .frame(maxWidth: 440, alignment: .leading)
+    .accessibilityElement(children: .combine)
+  }
+}
+
 private struct SectionHeading: View {
   let s: Session
   let section: SongSection
@@ -662,6 +695,7 @@ private struct SectionHeading: View {
           .accessibilityLabel("Section name")
       } else {
         Text(section.label)
+          .lineLimit(1).layoutPriority(1)
           .foregroundStyle(Color.section(section, in: s.chart.project))
           .onTapGesture(count: 2) { rename() }
           .contextMenu {
