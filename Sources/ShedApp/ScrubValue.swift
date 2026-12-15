@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension Notification.Name {
+  /// Posted when the space bar is pressed while a number is being typed.
+  static let scrubValueSpace = Notification.Name("ShedcraftScrubValueSpace")
+}
+
 /// A number that reads as text: drag it to change it, click it to type, Option-click to reset.
 struct ScrubValue: View {
   let label: String
@@ -28,6 +33,12 @@ struct ScrubValue: View {
           .focused($focused)
           .onSubmit { commit() }
           .onExitCommand { typing = nil }
+          // A number never holds a space, so the bar keeps meaning play and pause here too.
+          .onKeyPress(.space) {
+            commit()
+            NotificationCenter.default.post(name: .scrubValueSpace, object: nil)
+            return .handled
+          }
           .onChange(of: focused) { _, on in if !on { commit() } }
           .onDisappear { stopWatching() }
       } else {
