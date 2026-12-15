@@ -214,53 +214,53 @@ enum KeyEstimator {
   }
 
   // Weights of a softmax over the 24 keys, fitted on composed and rendered test
-  // songs and on the odd-numbered halves of the GiantSteps key and Schubert
-  // Winterreise datasets. The even-numbered halves are for scoring. The pairs
+  // songs, on band mixes from the AAM dataset and on the odd-numbered halves of
+  // the GiantSteps key and Schubert Winterreise datasets. The even-numbered halves are for scoring. The pairs
   // are indexed major, minor; notes and degrees are counted from the tonic.
-  private static let profileWeight = 4.44
-  private static let diatonicWeight = 1.81
-  private static let homeWeight = 4.26
-  private static let tonicBassWeight = -0.78
-  private static let firstWeight = 0.79
-  private static let lastWeight = 0.14
-  private static let bias = [-0.17, 0.17]
+  private static let profileWeight = 2.81
+  private static let diatonicWeight = 1.92
+  private static let homeWeight = 3.30
+  private static let tonicBassWeight = 0.51
+  private static let firstWeight = 0.41
+  private static let lastWeight = 0.81
+  private static let bias = [0.07, -0.07]
   private static let chromaWeights = [
-    [2.72, -2.23, -7.67, -4.16, 3.99, 4.89, -1.76, 0.53, -4.47, 3.09, -7.43, 2.34],
-    [3.07, 6.17, 1.87, 1.77, -2.26, -7.38, 0.29, -5.42, -1.65, -2.39, 4.39, 6.21],
+    [3.10, -1.85, -4.53, 0.48, 3.26, 2.82, -5.31, 1.78, 0.52, 1.30, -8.54, 1.82],
+    [2.48, 0.77, 2.45, 0.38, -2.23, -7.24, 1.13, -3.38, -0.22, -3.15, 3.91, 4.09],
   ]
   private static let bassWeights = [
-    [-2.37, -0.79, -0.45, -0.20, -1.06, -0.28, -1.00, -0.62, -0.96, 2.33, 3.55, -0.74],
-    [1.76, 3.77, -1.50, 0.56, -1.30, -0.94, -5.07, -0.16, 3.29, 1.12, -0.11, 0.52],
+    [-1.92, -0.15, -1.30, -0.28, -0.79, 0.22, -1.10, 0.01, -0.73, 0.92, 2.76, -1.72],
+    [1.67, 2.47, -2.21, -0.09, -0.01, 0.21, -3.00, 0.52, 3.10, 0.38, 0.23, 0.16],
   ]
   // Per degree above the tonic: chords with a major third, a minor one, neither.
   private static let chordWeights: [[[Double]]] = [
     [
-      [-0.23, 0.53, -0.61],
-      [-0.09, 0.08, -0.00],
-      [0.92, -0.05, -0.08],
-      [-0.39, -0.08, 0.02],
-      [-0.75, 0.00, 0.18],
-      [0.15, -0.50, -0.73],
-      [-0.09, 0.05, 0.03],
-      [0.80, -1.03, 0.09],
-      [-0.25, -0.05, -0.04],
-      [0.02, 0.32, -0.17],
-      [1.98, -0.14, -0.10],
-      [-0.16, -0.38, 0.14],
+      [-0.53, 0.67, -0.65],
+      [-0.32, 0.15, 0.11],
+      [0.25, 0.06, 0.00],
+      [-0.39, 0.14, 0.09],
+      [-0.33, -0.59, 0.08],
+      [-0.02, -0.30, -0.63],
+      [0.23, -0.05, -0.01],
+      [1.09, -0.72, 0.17],
+      [0.18, 0.26, 0.02],
+      [0.35, 0.17, 0.13],
+      [0.94, -0.07, -0.11],
+      [0.02, -0.89, 0.17],
     ],
     [
-      [1.52, 0.44, -0.21],
-      [0.26, 3.11, -0.11],
-      [-0.07, -0.61, -0.20],
-      [-2.22, -0.11, 0.21],
-      [-0.20, -0.47, 0.05],
-      [-1.99, -0.31, 0.39],
-      [-0.32, 0.22, -0.03],
-      [0.54, -1.16, 0.40],
-      [0.09, -0.54, 0.85],
-      [-0.13, 0.77, -0.13],
-      [0.03, -0.78, 0.12],
-      [-0.02, 0.61, -0.06],
+      [1.82, 0.73, -0.37],
+      [-0.33, 2.71, -0.11],
+      [-0.13, -1.06, -0.11],
+      [-2.05, -0.19, 0.17],
+      [-0.06, -0.55, 0.04],
+      [-1.69, -0.23, 0.17],
+      [-0.32, 0.33, -0.07],
+      [0.31, -0.16, 0.39],
+      [0.22, -0.50, 0.74],
+      [-0.03, 0.82, -0.19],
+      [0.24, -1.21, 0.08],
+      [-0.05, 0.31, -0.10],
     ],
   ]
 
