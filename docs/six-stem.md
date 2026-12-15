@@ -30,16 +30,15 @@ Return `time_output` [1, 12, 343980] and `freq_output` [1, 24, 2048, 336] in che
 (drums, bass, other, vocals, guitar, piano). Update the registry pin, attribution and
 quality marker as appropriate, and repeat parity and listening checks.
 
-### Publication pending
+### Published archive
 
-Publish the **existing** `HTDemucs6.mlpackage.zip` as a release asset for
-`vrennat/shedcraft` under tag `models-htdemucs-6s-v1`. The ZIP is **66,097,287 bytes**,
-SHA-256 `81f74eda978a5f586a81c5945b4b5b7bee96496df8b4f0c071a704f1ebe65b05`.
-Replace `PLACEHOLDER` in `Models/registry.json` with that tag and run
-`scripts/generate-notices.sh > ThirdPartyNotices.md`. Until then, an uninstalled
-six-part model returns an unavailable error locally. Verify the published asset from
-a clean install and check interruption/resume. Rebuilding can change archive bytes,
-so recompute both pins if the asset changes.
+[HTDemucs6.mlpackage.zip](https://github.com/vrennat/shedcraft/releases/download/models-htdemucs-6s-v1/HTDemucs6.mlpackage.zip)
+is **66,097,287 bytes**, SHA-256
+`81f74eda978a5f586a81c5945b4b5b7bee96496df8b4f0c071a704f1ebe65b05`.
+Rebuilding can change archive bytes. For a replacement, update the registry URL and
+both pins, then run `scripts/generate-notices.sh > ThirdPartyNotices.md`.
+Run `SHED_VERIFY_SIX_DOWNLOAD=1 swift test --filter publishedSixStemModel`
+to verify a fresh download and Core ML prediction in a temporary directory.
 
 ### Rebuilding outside the repository
 

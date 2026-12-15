@@ -55,10 +55,9 @@ public struct Model: Decodable, Sendable {
 }
 
 enum DownloadError: LocalizedError {
-  case checksum, response, unpublished
+  case checksum, response
   var errorDescription: String? {
     switch self {
-    case .unpublished: "The six-stem model is unavailable."
     case .checksum: "Model checksum failed. Download a fresh copy."
     case .response: "The model server returned unexpected data."
     }
@@ -85,7 +84,6 @@ final class HTTPS: NSObject, URLSessionTaskDelegate {
   }
 
   static func fetch(_ model: Model, _ range: Range<Int>) async throws -> Data {
-    guard !model.url.pathComponents.contains("PLACEHOLDER") else { throw DownloadError.unpublished }
     var request = URLRequest(url: model.url)
     request.setValue("bytes=\(range.lowerBound)-\(range.upperBound-1)", forHTTPHeaderField: "Range")
     request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")

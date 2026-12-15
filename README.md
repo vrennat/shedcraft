@@ -215,7 +215,7 @@ Signalsmith is the default. Bungee and Apple's AUTimePitch are alternatives.
 
 New songs use four stems. In **Mix** (or **Original**), choose **6 stems** and
 run separation to add Guitar and Piano. The [six-stem download](docs/six-stem.md)
-awaits publication. A new split replaces all parts, including imported files.
+is 66 MB. A new split replaces all parts, including imported files.
 Undo restores the previous set. To replace just one, pick it under
 **Replace a stem with a file**.
 Auto-align searches two seconds either side of the original timing.

@@ -15,7 +15,7 @@ private final class MixerTransport: Transport {
   }
 }
 
-@Test func separatorRegistry() async throws {
+@Test func separatorRegistry() throws {
   let registry = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent().appending(path: "Models/registry.json")
   for variant in SeparationModel.allCases {
@@ -33,9 +33,8 @@ private final class MixerTransport: Transport {
   try json.replacingOccurrences(of: "/download/", with: "/download/../../wrong/")
     .write(to: bad, atomically: true, encoding: .utf8)
   #expect(throws: Error.self) { try Model.read(bad, id: .demucs6) }
-  if six.url.pathComponents.contains("PLACEHOLDER") {
-    await #expect(throws: DownloadError.self) { try await HTTPS.fetch(six, 0..<1) }
-  }
+  #expect(six.url.deletingLastPathComponent().lastPathComponent == "models-htdemucs-6s-v1")
+  #expect(six.sha256 == "81f74eda978a5f586a81c5945b4b5b7bee96496df8b4f0c071a704f1ebe65b05")
   #expect(HTTPS.allowed(URL(string: "https://release-assets.githubusercontent.com/file")))
   #expect(!HTTPS.allowed(URL(string: "https://release-assets.githubusercontent.com.example.org/file")))
 }

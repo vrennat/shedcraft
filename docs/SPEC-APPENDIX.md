@@ -299,7 +299,7 @@ SongName.shed/
 | First-Party DSP MIR | A440, `ChordViterbiDSP`, Krumhansl key, chroma SSM + Foote sections | `Apache-2.0` | Calibrated on `CC0` McGill Billboard + synthetic audio | **Bundled** offline chords, key, and `A/B/C` sections (`0` downloads). |
 | `Beat This!` (`small0`) | Variable-tempo beat & downbeat tracking (no DBN) | `MIT` | **Explicit `MIT` grant** (CPJKU copyrighted-audio disclaimer) | **Bundled** (`~8.1 MB` FP32 to Core ML via `Scripts/convert-beat-this.py`); include notice. |
 | `Basic Pitch` | Polyphonic note + pitch-bend contour detection (`SP-01`) | `Apache-2.0` | **Explicit `Apache-2.0` grant** (trained partly on `NC` MAESTRO/MedleyDB) | **Bundled** (`~742 KB` official Core ML `.mlpackage` from `spotify/basic-pitch`). |
-| `HTDemucs v4` (`htdemucs_6s`) | 6 stems including guitar and piano | MIT | Unclear per maintainer | [Optional download](six-stem.md), publication pending. |
+| `HTDemucs v4` (`htdemucs_6s`) | 6 stems including guitar and piano | MIT | Unclear per maintainer | [Optional download](six-stem.md). |
 | `HTDemucs v4` (`htdemucs`) | 4-stem separation (`drums`, `bass`, `vocals`, `other`) | `MIT` | **Unclear** (README "not clear"; `MUSDB18-HQ` research-only/`NC`) | **1-Click Optional Download ONLY** (`~85 MB`); show personal/research-use sheet. |
 | `BTC` (`BTC-ISMIR19`) | Optional large-vocabulary transformer chords (`AN-02`) | `MIT` | **Unstated** (`CC BY-NC-SA` Isophonics + UsPop/RWC labels) | **1-Click Optional Download ONLY**; verify vs Python reference before registry entry. |
 

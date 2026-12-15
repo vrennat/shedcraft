@@ -94,7 +94,7 @@ Code license MIT. The conversion is labeled MIT. Upstream weight rights are uncl
 
 Code license MIT. The Demucs maintainer says the htdemucs_6s weight license is unclear. The code license covers the code only.
 
-[Archive](https://github.com/vrennat/shedcraft/releases/download/PLACEHOLDER/HTDemucs6.mlpackage.zip) · SHA-256 `81f74eda978a5f586a81c5945b4b5b7bee96496df8b4f0c071a704f1ebe65b05`
+[Archive](https://github.com/vrennat/shedcraft/releases/download/models-htdemucs-6s-v1/HTDemucs6.mlpackage.zip) · SHA-256 `81f74eda978a5f586a81c5945b4b5b7bee96496df8b4f0c071a704f1ebe65b05`
 
 ### [Beat This! · beats and downbeats](https://github.com/CPJKU/beat_this)
 

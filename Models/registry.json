@@ -12,7 +12,7 @@
   }, {
     "id": "htdemucs_v4_6stem",
     "displayName": "HTDemucs v4 · 6 stems",
-    "url": "https://github.com/vrennat/shedcraft/releases/download/PLACEHOLDER/HTDemucs6.mlpackage.zip",
+    "url": "https://github.com/vrennat/shedcraft/releases/download/models-htdemucs-6s-v1/HTDemucs6.mlpackage.zip",
     "sha256": "81f74eda978a5f586a81c5945b4b5b7bee96496df8b4f0c071a704f1ebe65b05",
     "sizeBytes": 66097287,
     "codeLicense": "MIT",
