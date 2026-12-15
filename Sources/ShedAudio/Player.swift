@@ -11,7 +11,7 @@ extension Project {
     case .bungee: s.engine = Int32(ShedBungee)
     }
     let solo = stems.contains(where: \.isSoloed)
-    var voices = Array(repeating: ShedVoice(), count: 4)
+    var voices = Array(repeating: ShedVoice(), count: Int(ShedStemCount))
     let config = resolvedPractice
     s.holdBeats = config.holdBeats
     s.restartBeats = Int32(config.countIn)
@@ -26,7 +26,7 @@ extension Project {
         voices[i].gain = Float(pow(10, stem.gainDB / 20))
       }
     }
-    s.voices = (voices[0], voices[1], voices[2], voices[3])
+    s.voices = (voices[0], voices[1], voices[2], voices[3], voices[4], voices[5])
     s.speed = speedRatio
     s.pitch = pitch
     s.bpm = bpm
@@ -176,7 +176,7 @@ public final class Player {
     return stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
   }
   public func meterLevels() -> Levels {
-    var stems = [Float](repeating: 0, count: 4)
+    var stems = [Float](repeating: 0, count: Int(ShedStemCount))
     var output = [Float](repeating: 0, count: 2)
     var scope = [Float](repeating: 0, count: Int(ShedScopeSize))
     shedMeters(graph, &stems, &output)

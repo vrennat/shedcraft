@@ -47,12 +47,13 @@ int main() {
   allocations = deletions = 0;
 #endif
   practice();
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < ShedStemCount; ++i) {
     assert(shedStage(graph, i, signal, signal, rate));
     s.voices[i] = {i ? -3.0 : 0.0, .25f, 0};
     s.stemBands[i][i] = {ShedBandBell, 500.f * (i + 1), 4, 1};
   }
-  s.mask = 15;
+  s.mask = (1 << ShedStemCount) - 1;
+  s.targetStem = ShedStemCount;
   s.click = true;
   int64_t beats[] = {0, 10000, 28000, 41000};
   assert(shedStageBeats(graph, beats, 4));
@@ -81,7 +82,7 @@ int main() {
       total += cpu;
       sumSquares += cpu * cpu;
     }
-    std::printf("%s four-stem CPU n=5 %.3f ± %.3f %%\n", engine == ShedBungee ? "Bungee" : "Signalsmith", total / 5,
+    std::printf("%s six-stem CPU n=5 %.3f ± %.3f %%\n", engine == ShedBungee ? "Bungee" : "Signalsmith", total / 5,
                 std::sqrt((sumSquares - total * total / 5) / 4));
   }
   assert(!shedFailed(graph));
@@ -92,8 +93,8 @@ int main() {
     s.pitch = (i % 25) - 12;
     s.engine = i % 2 ? ShedSignalsmith : ShedBungee;
     s.voices[1].pitch = s.pitch + 12.5;
-    s.stemBands[i % 4][5] = i % 3 ? ShedBand{ShedBandLowCut, 100, 0, .7f, 4} : ShedBand{};
-    shedScopeSource(graph, i % 5);
+    s.stemBands[i % ShedStemCount][5] = i % 3 ? ShedBand{ShedBandLowCut, 100, 0, .7f, 4} : ShedBand{};
+    shedScopeSource(graph, i % (ShedStemCount + 1));
     assert(shedSend(graph, s, i % 3 ? -1 : i * 500, -1));
 #ifndef RTSAN
     watching = true;

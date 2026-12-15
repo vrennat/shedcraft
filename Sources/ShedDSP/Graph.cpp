@@ -164,8 +164,8 @@ struct Voice {
 // stays live until the callback releases it after the last crossfade sample.
 struct Bank {
   std::atomic<bool> retired{false};
-  Voice voices[4];
-  std::shared_ptr<const shed::Activity> activity[4];
+  Voice voices[ShedStemCount];
+  std::shared_ptr<const shed::Activity> activity[ShedStemCount];
   int mask = 0, kind = 0;
   void reset() {
     for (auto &v : voices)
@@ -173,7 +173,7 @@ struct Bank {
         v.engine->reset();
   }
   void configure(const ShedSettings &s, double speed, int ramp) {
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < ShedStemCount; ++i)
       if (voices[i].engine)
         voices[i].configure(speed, mask ? s.voices[i] : ShedVoice{s.pitch, 1, 0}, ramp);
   }
@@ -240,7 +240,7 @@ struct Command {
   int64_t frame;
   int playing;
   Coefficients eq[ShedBandCount][ShedStageCount];
-  StemEQ stems[4];
+  StemEQ stems[ShedStemCount];
   BeatTable *beats = nullptr;
   uint64_t serial = 0;
 };
@@ -269,14 +269,14 @@ struct AudioTransportGraph {
   }
   Queue<Command> commands;
   Queue<ShedStatus> statuses;
-  Peak stemPeaks[4], outputPeaks[2];
+  Peak stemPeaks[ShedStemCount], outputPeaks[2];
   std::atomic<float> scope[ShedScopeSize]{};
   std::atomic<unsigned> scoped{0};
   std::atomic<int> scopeSource{0}, scopeShown{0};
   // Each stem's sections to filter. A section that went flat runs one more
   // active block with pass-through coefficients, so its memory drains as the
   // output equalizer's does.
-  uint64_t running[4]{};
+  uint64_t running[ShedStemCount]{};
   bool draining = false;
   Command config{};
   Biquad filters[2][ShedBandCount][ShedStageCount]{};
@@ -301,8 +301,8 @@ struct AudioTransportGraph {
   }
   // Producer-only state. Reclaim retired banks and build replacements here,
   // never on the render thread.
-  std::shared_ptr<Stereo> master, stems[4];
-  std::shared_ptr<shed::Activity> activity[4];
+  std::shared_ptr<Stereo> master, stems[ShedStemCount];
+  std::shared_ptr<shed::Activity> activity[ShedStemCount];
   std::vector<std::unique_ptr<Bank>> banks;
   std::unique_ptr<BeatTable> staged;
   std::vector<std::unique_ptr<BeatTable>> tables;
@@ -326,7 +326,7 @@ struct AudioTransportGraph {
       auto next = std::make_unique<Bank>();
       next->mask = s.mask;
       next->kind = s.engine;
-      for (int i = 0; i < 4; ++i) {
+      for (int i = 0; i < ShedStemCount; ++i) {
         next->activity[i] = activity[i];
         if (!((s.mask ? s.mask : 1) & (1 << i)))
           continue;
@@ -381,7 +381,7 @@ struct AudioTransportGraph {
     }
     if (draining) {
       draining = false;
-      for (int i = 0; i < 4; ++i)
+      for (int i = 0; i < ShedStemCount; ++i)
         running[i] = config.stems[i].live;
     }
   }
@@ -455,7 +455,7 @@ struct AudioTransportGraph {
       else
         releasePrevious();
     } else if (s.mask) {
-      for (int i = 0; i < 4; ++i)
+      for (int i = 0; i < ShedStemCount; ++i)
         if (s.voices[i].pitch != old.voices[i].pitch ||
             s.voices[i].offset != old.voices[i].offset) {
           transition();
@@ -463,7 +463,7 @@ struct AudioTransportGraph {
         }
     }
     current->configure(s, speed, cmd.bank || !playing || restart ? 0 : int(rate * .01));
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < ShedStemCount; ++i) {
       uint64_t live = cmd.stems[i].live, fresh = live & ~running[i];
       for (Bank *bank : {current, previous})
         if (bank)
@@ -528,7 +528,7 @@ struct AudioTransportGraph {
     status.end = s.loop ? s.b : length;
     status.back = s.loop ? s.a : -1;
     int source = scopeSource.load(std::memory_order_relaxed);
-    int tapSlot = source >= 1 && source <= 4 && s.mask && current &&
+    int tapSlot = source >= 1 && source <= ShedStemCount && s.mask && current &&
                           current->voices[source - 1].engine
                       ? source - 1 : -1;
     scopeShown.store(tapSlot + 1, std::memory_order_relaxed);
@@ -703,7 +703,7 @@ AudioTransportGraph *shedCreate(double rate, const float *l, const float *r,
   return new AudioTransportGraph(rate, l, r, frames);
 }
 bool shedStage(AudioTransportGraph *g, int slot, const float *l, const float *r, int64_t n) {
-  if (slot < 0 || slot >= 4 || n != g->length || !l || !r)
+  if (slot < 0 || slot >= ShedStemCount || n != g->length || !l || !r)
     return false;
   g->stems[slot] = std::make_shared<Stereo>(l, r, n);
   g->activity[slot] = std::make_shared<shed::Activity>(l, r, n, g->rate);
@@ -759,10 +759,10 @@ bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
   if (s.loop && (s.a < 0 || s.b > g->length || s.b <= s.a ||
                  s.b - s.a < std::ceil(g->rate / 20)))
     return false;
-  if (s.targetStem < 0 || s.targetStem > 4 || s.restartBeats < 0 ||
+  if (s.targetStem < 0 || s.targetStem > ShedStemCount || s.restartBeats < 0 ||
       s.restartBeats > 4 || !(s.holdBeats >= 0 && s.holdBeats <= 4))
     return false;
-  if (s.mask < 0 || s.mask > 15)
+  if (s.mask < 0 || s.mask >= (1 << ShedStemCount))
     return false;
   for (auto &v : s.voices)
     if (!(fabs(v.pitch) <= 24.51 && v.gain >= 0 && v.gain <= 4 &&
@@ -772,7 +772,7 @@ bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
   for (int i = 0; i < ShedBandCount; i++)
     for (int j = 0; j < ShedStageCount; j++)
       c.eq[i][j] = Coefficients::of(s.bands[i], g->rate, j);
-  for (int stem = 0; stem < 4; ++stem) {
+  for (int stem = 0; stem < ShedStemCount; ++stem) {
     auto &e = c.stems[stem];
     for (int k = 0; k < ShedSections; ++k) {
       e.k[k] = Coefficients::of(s.stemBands[stem][k / ShedStageCount], g->rate,
@@ -792,14 +792,14 @@ uint64_t shedSerial(const AudioTransportGraph *g) { return g->sent; }
 bool shedPoll(AudioTransportGraph *g, ShedStatus *status) {
   return g->statuses.pop(*status);
 }
-void shedMeters(AudioTransportGraph *g, float stems[4], float output[2]) {
-  for (int i = 0; i < 4; ++i)
+void shedMeters(AudioTransportGraph *g, float stems[ShedStemCount], float output[2]) {
+  for (int i = 0; i < ShedStemCount; ++i)
     stems[i] = g->stemPeaks[i].take();
   for (int i = 0; i < 2; ++i)
     output[i] = g->outputPeaks[i].take();
 }
 void shedScopeSource(AudioTransportGraph *g, int source) {
-  g->scopeSource.store(std::clamp(source, 0, 4), std::memory_order_relaxed);
+  g->scopeSource.store(std::clamp(source, 0, int(ShedStemCount)), std::memory_order_relaxed);
 }
 int shedScope(const AudioTransportGraph *g, float *samples, int count) {
   count = std::clamp(count, 0, int(ShedScopeSize));

@@ -25,16 +25,28 @@ private func render(_ graph: OpaquePointer, frames: Int) {
   var settings = ShedSettings()
   settings.speed = 1
   settings.bpm = 120
-  settings.mask = 3
+  #expect(StemKind.allCases.count == Int(ShedStemCount))
+  #expect(shedStage(graph, 4, tone, tone, 48000))
+  #expect(shedStage(graph, 5, tone, tone, 48000))
+  #expect(!shedStage(graph, 6, tone, tone, 48000))
+  settings.mask = 64
+  #expect(!shedSend(graph, settings, 0, 1))
+  settings.mask = 51
+  settings.targetStem = 7
+  #expect(!shedSend(graph, settings, 0, 1))
+  settings.targetStem = 6
+  settings.voices.4.gain = 0.25
+  settings.voices.5.gain = 0.5
   settings.voices.0 = ShedVoice(pitch: 0, gain: 1, offset: 0)
   settings.voices.1 = ShedVoice(pitch: 0, gain: 0, offset: 0)
   #expect(shedSend(graph, settings, 0, 1))
   render(graph, frames: 8192)
 
-  var stems = [Float](repeating: 0, count: 4)
+  var stems = [Float](repeating: 0, count: Int(ShedStemCount))
   var output = [Float](repeating: 0, count: 2)
   shedMeters(graph, &stems, &output)
   #expect(stems[0] > 0.3 && stems[0] < 0.7)
+  #expect(stems[4] > 0.09 && abs(stems[5] - 2 * stems[4]) < 0.001)
   #expect(stems[1] == 0 && stems[2] == 0)
   #expect(output[0] > 0.3 && output[1] > 0.3)
 
