@@ -142,8 +142,8 @@ private func render(_ graph: OpaquePointer, frames: Int) {
   var project = Project(source)
   project.changeBand(0) { $0.gain = 6 }
   let bands = project.bands
-  #expect(EQ.isActive(project))
+  #expect(!EQ.applied(project).isEmpty)
   project.equalizerBypassed = true
-  #expect(project.bands == bands && !EQ.isActive(project))
+  #expect(project.bands == bands && EQ.applied(project).isEmpty)
   try project.validate()
 }
