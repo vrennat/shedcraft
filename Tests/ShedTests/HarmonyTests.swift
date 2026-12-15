@@ -219,7 +219,7 @@ extension HarmonyTests {
       let norm = sqrt(x.reduce(0) { $0 + $1 * $1 })
       return BeatFeatures(
         start: 0, end: 1, chroma: x.map { $0 / norm }, bass: [Double](repeating: 0, count: 12),
-        downbeat: false)
+        downbeat: false, level: 1)
     }
     let engine = ChordViterbiDSP()
     let weak = feature(0.54)

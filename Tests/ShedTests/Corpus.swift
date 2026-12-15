@@ -103,20 +103,31 @@ private let styles: [Style] = [
     bridge: [(5, minorTriad), (7, maj), (0, minorTriad), (0, minorTriad)]),
 ]
 
-/// Verse, chorus, verse, chorus, bridge, chorus, each eight bars of four. The
-/// chorus is busier and louder and only it has the crash, as in a real song.
-/// Seeds below 1000 are for tuning; report changes against 1000 and up too.
+/// Sections of verse (0), chorus (1) and bridge (2), sometimes with an intro and
+/// outro (3) and of 4 to 16 bars. The chorus is louder in only half the songs,
+/// so form has to be heard from more than volume. Seeds below 1000 are for
+/// tuning; report changes against 1000 and up too.
 func compose(seed: Int) -> Song {
   var rng = Random(state: UInt64(seed) &* 0x2545_F491_4F6C_DD1D &+ 1)
   let style = styles[seed % styles.count]
   let tonic = Int.random(in: 0..<12, using: &rng)
   let bpm = Double(Int.random(in: 76...168, using: &rng))
   let beat = 60 / bpm
-  let forms = [0, 1, 0, 1, 2, 1]
+  var forms = [
+    [0, 1, 0, 1, 2, 1], [0, 0, 1, 0, 1, 2, 1, 1], [1, 0, 1, 0, 1, 1], [0, 1, 0, 1, 2, 0, 1],
+  ].randomElement(using: &rng)!
+  var lengths = (0..<3).map { _ in [8, 8, 8, 16].randomElement(using: &rng)! }
+  lengths[2] = [4, 8, 8, 12].randomElement(using: &rng)!
+  lengths.append([2, 4, 8].randomElement(using: &rng)!)
+  if Bool.random(using: &rng) { forms.insert(3, at: 0) }
+  if Bool.random(using: &rng) { forms.append(3) }
   var bars = [(Bar, Int)]()
+  // The bar each section starts at, and the end.
+  var starts = [0]
   for form in forms {
-    let loop = [style.verse, style.chorus, style.bridge][form]
-    for i in 0..<8 { bars.append((loop[i % loop.count], form)) }
+    let loop = [style.verse, style.chorus, style.bridge, style.verse][form]
+    for i in 0..<lengths[form] { bars.append((loop[i % loop.count], form)) }
+    starts.append(bars.count)
   }
   var notes = [Song.Note]()
   func play(_ part: Song.Part, _ midi: Int, at beats: Double, for length: Double, _ velocity: Int) {
@@ -127,8 +138,11 @@ func compose(seed: Int) -> Song {
   }
 
   // How each section comps, so verse and chorus differ in more than harmony.
-  let comping = (0..<3).map { _ in Int.random(in: 0..<3, using: &rng) }
-  let loud = [78, 100, 88]
+  let comping = (0..<4).map { _ in Int.random(in: 0..<3, using: &rng) }
+  var loud = [78, 100, 88, 74]
+  if Bool.random(using: &rng) {
+    loud = (0..<4).map { _ in Int.random(in: 84...96, using: &rng) }
+  }
   var chords = [Song.Chord]()
   for (bar, entry) in bars.enumerated() {
     let (degree, intervals) = entry.0
@@ -166,7 +180,7 @@ func compose(seed: Int) -> Song {
       play(.bass, low + offset, at: start + Double(k), for: 0.875, loud[form])
     }
     // Eighth notes: mostly chord tones, otherwise anything in the scale.
-    for k in 0..<8 where Double.random(in: 0..<1, using: &rng) < 0.6 {
+    for k in 0..<8 where form != 3 && Double.random(in: 0..<1, using: &rng) < 0.6 {
       let pitch =
         Double.random(in: 0..<1, using: &rng) < 0.6
         ? root + intervals.randomElement(using: &rng)!
@@ -182,13 +196,15 @@ func compose(seed: Int) -> Song {
         play(.drums, form == 1 ? 51 : 42, at: start + Double(k) + half, for: 0.25, loud[form] - 30)
       }
     }
-    if bar % 8 == 0 && form == 1 { play(.drums, 49, at: start, for: 2, 96) }
+    if starts.contains(bar) && form == 1 { play(.drums, 49, at: start, for: 2, 96) }
   }
   return Song(
     bpm: bpm, tonic: tonic, minor: style.minor,
     beats: (0..<bars.count * 4).map { Double($0) * beat }, chords: chords,
     sections: forms.indices.map {
-      .init(start: Double($0 * 32) * beat, end: Double($0 * 32 + 32) * beat, form: forms[$0])
+      .init(
+        start: Double(starts[$0] * 4) * beat, end: Double(starts[$0 + 1] * 4) * beat,
+        form: forms[$0])
     },
     notes: notes)
 }

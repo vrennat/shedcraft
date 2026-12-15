@@ -7,6 +7,8 @@ struct BeatFeatures: Sendable {
   let start, end: SourceFrame
   let chroma, bass: [Double]
   let downbeat: Bool
+  /// Root mean square of the audio.
+  let level: Double
 
   static func extract(_ pcm: PCM, grid: BeatGrid, tuning: Double, progress: ProgressHandler) throws
     -> [BeatFeatures]
@@ -57,10 +59,15 @@ struct BeatFeatures: Sendable {
                 lastReport = b
               }
             }
+            var power = 0.0
+            for i in Int(start)..<min(l.count, Int(end)) {
+              let mono = Double(l[i] + r[i]) / 2
+              power += mono * mono
+            }
             events.append(
               BeatFeatures(
-                start: start, end: end, chroma: normalized(full),
-                bass: normalized(low), downbeat: downbeat))
+                start: start, end: end, chroma: normalized(full), bass: normalized(low),
+                downbeat: downbeat, level: sqrt(power / Double(end - start))))
           }
           start = end
           downbeat = beat?.isDownbeat ?? false
