@@ -475,7 +475,7 @@ final class PracticeWindow: NSWindow {
       options.item(at: i)?.isEnabled = !session.p.chords.isEmpty
     }
     let noteStart = options.numberOfItems
-    options.addItems(withTitles: ["Notes · raw MIDI", "Notes · beat-quantized MIDI"])
+    options.addItems(withTitles: NoteFormat.allCases.map { "Notes · " + $0.rawValue })
     for i in noteStart..<options.numberOfItems {
       options.item(at: i)?.isEnabled = session.canExportNotes
     }
@@ -489,7 +489,7 @@ final class PracticeWindow: NSWindow {
         !session.suspended else { return }
       let i = options.indexOfSelectedItem
       if i >= noteStart {
-        session.exportNotes(snapped: i > noteStart)
+        session.exportNotes(NoteFormat.allCases[i - noteStart])
       } else if i >= audio.count {
         session.exportChart(ChartFormat.allCases[i - audio.count])
       } else {

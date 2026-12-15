@@ -4,6 +4,12 @@ import ShedCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum NoteFormat: String, CaseIterable {
+  case raw = "Raw MIDI"
+  case snapped = "Beat-quantized MIDI"
+  case xml = "MusicXML"
+}
+
 extension Session {
   var rollRange: Range<Int64> {
     guard let loop = timelineLoop else { return 0..<length }
@@ -18,17 +24,22 @@ extension Session {
     return currentNotes.contains { $0.end > range.lowerBound && $0.start < range.upperBound }
   }
 
-  func exportNotes(snapped: Bool) {
+  func exportNotes(_ format: NoteFormat) {
     let range = rollRange
     let notes = currentNotes.compactMap { $0.clipped(to: range) }
     guard !suspended, !notes.isEmpty else { return }
     let panel = NSSavePanel()
-    panel.allowedContentTypes = [UTType(filenameExtension: "mid") ?? .data]
-    panel.nameFieldStringValue = snapped ? "Beats.mid" : "Notes.mid"
-    panel.message = "Choose a new file for the detected notes at source pitch."
+    panel.allowedContentTypes = [UTType(filenameExtension: format == .xml ? "musicxml" : "mid") ?? .data]
+    panel.nameFieldStringValue = format == .xml ? "Notes.musicxml" : "Notes.mid"
+    panel.message = "Choose a new file for the visible notes at source pitch."
     guard panel.runModal() == .OK, let url = panel.url, !suspended else { return }
     do {
-      let data = try NoteMIDI.encode(notes, range: range, rate: rate, grid: snapped ? timing : nil)
+      let data: Data
+      if format == .xml {
+        data = try ChartScore(p).musicXML(notes: notes, range: range)
+      } else {
+        data = try NoteMIDI.encode(notes, range: range, rate: rate, grid: format == .snapped ? timing : nil)
+      }
       try data.write(to: url, options: .withoutOverwriting)
     } catch { NSAlert(error: error).runModal() }
   }
@@ -57,12 +68,13 @@ struct RollOptions: View {
         .tip(
           "Fit keys",
           "Fit visible notes. Scroll on the piano keys to move, pinch or ⌘/⌥-scroll to zoom.")
-      Menu("Export MIDI") {
-        Button("Raw") { s.exportNotes(snapped: false) }
-        Button("Beat-quantized") { s.exportNotes(snapped: true) }
+      Menu("Export") {
+        ForEach(NoteFormat.allCases, id: \.self) { format in
+          Button(format.rawValue) { s.exportNotes(format) }
+        }
       }.disabled(!s.canExportNotes).fixedSize()
         .tip(
-          "Export MIDI",
+          "Export notes",
           "Export the notes of the parts shown, at source pitch, in the active loop or the whole recording."
         )
     }
