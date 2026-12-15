@@ -11,9 +11,9 @@ template <class T, unsigned N = 256> struct Queue {
   static_assert(std::atomic<unsigned>::is_always_lock_free);
   std::atomic<unsigned> head{0}, tail{0};
   T values[N]{};
-  bool push(T value) {
+  bool push(T value, unsigned reserve = 0) {
     auto i = head.load(std::memory_order_relaxed);
-    if (i - tail.load(std::memory_order_acquire) == N)
+    if (i - tail.load(std::memory_order_acquire) >= N - reserve)
       return false;
     values[i % N] = value;
     head.store(i + 1, std::memory_order_release);
@@ -321,6 +321,8 @@ struct AudioTransportGraph {
   }
   bool enqueue(Command cmd) {
     const auto &s = cmd.settings;
+    // A stalled output can leave a full queue of edits ahead of the stop.
+    const unsigned reserveForStop = cmd.playing == 0 && !s.tone ? 0 : 1;
     std::erase_if(banks, [](auto &p) { return p->retired.load(std::memory_order_acquire); });
     if (!submitted || modified || submitted->mask != s.mask) {
       auto next = std::make_unique<Bank>();
@@ -337,7 +339,7 @@ struct AudioTransportGraph {
       }
       cmd.bank = next.get();
       banks.push_back(std::move(next));
-      if (!commands.push(cmd)) {
+      if (!commands.push(cmd, reserveForStop)) {
         banks.pop_back();
         return false;
       }
@@ -345,7 +347,7 @@ struct AudioTransportGraph {
       modified = false;
       return true;
     }
-    return commands.push(cmd);
+    return commands.push(cmd, reserveForStop);
   }
 
   BeatTable *beats = nullptr;

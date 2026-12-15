@@ -1,6 +1,7 @@
 import AVFoundation
 import ShedCore
 import ShedDSP
+import Synchronization
 
 extension Project {
   func settings(tone: Bool = false) -> ShedSettings {
@@ -69,7 +70,7 @@ private func stage(
 public struct AudioStartTimeout: LocalizedError {
   public var errorDescription: String? { "Shedcraft could not start audio output." }
   public var recoverySuggestion: String? {
-    "If macOS is asking for microphone access, you can choose “Don’t Allow” for playback. Check the output in System Settings → Sound, then reopen the song."
+    "If macOS is asking for microphone access, you can choose “Don’t Allow” for playback. Check the output in System Settings → Sound, then relaunch Shedcraft."
   }
 }
 
@@ -108,6 +109,89 @@ func offMain<T>(
   }
 }
 
+/// Core Audio can block on a route change, even for a latency query or stop.
+/// Keep device calls off the UI and serialize teardown behind pending queries.
+private final class DeviceOutput: Sendable {
+  private let queue = DispatchQueue(label: "org.shedcraft.output", qos: .userInitiated)
+  private let engine = AVAudioEngine()
+  private let node: AVAudioSourceNode
+  private let timing = Mutex((latency: 0.0, pending: false, closed: false))
+  private let storage: Mutex<OpaquePointer>
+
+  // Player is the sole producer. Ownership passes to the queue only on close.
+  var graph: OpaquePointer { storage.withLock { $0 } }
+  var latency: Double { timing.withLock { $0.latency } }
+
+  init(_ pcm: PCM) throws {
+    guard let ptr = shedCreate(pcm.rate, pcm.left, pcm.right, Int64(pcm.left.count)) else {
+      throw CocoaError(.featureUnsupported)
+    }
+    guard let format = AVAudioFormat(standardFormatWithSampleRate: pcm.rate, channels: 2),
+      let source = shedSourceNode(ptr, format)
+    else {
+      shedDestroy(ptr)
+      throw CocoaError(.featureUnsupported)
+    }
+    storage = Mutex(ptr)
+    node = source
+    engine.attach(node)
+    engine.connect(node, to: engine.mainMixerNode, format: node.outputFormat(forBus: 0))
+    engine.prepare()
+    do { try engine.start() } catch {
+      tearDown()
+      throw error
+    }
+    let seconds = engine.outputNode.presentationLatency
+    timing.withLock { $0.latency = seconds }
+  }
+
+  func observeChanges() -> NSObjectProtocol {
+    NotificationCenter.default.addObserver(
+      forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+    ) { [weak self] _ in self?.refresh(reconfigure: true) }
+  }
+
+  func refresh(reconfigure: Bool = false) {
+    let schedule = timing.withLock { state in
+      guard !state.closed, reconfigure || !state.pending else { return false }
+      state.pending = true
+      return true
+    }
+    guard schedule else { return }
+    queue.async { [self] in
+      guard !timing.withLock({ $0.closed }) else { return }
+      // The default mixer follows the new hardware format when restarted.
+      if reconfigure && !engine.isRunning { try? engine.start() }
+      let seconds = engine.outputNode.presentationLatency
+      timing.withLock {
+        $0.latency = seconds
+        $0.pending = false
+      }
+    }
+  }
+
+  func close() {
+    timing.withLock { $0.closed = true }
+    queue.async { [self] in tearDown() }
+  }
+
+  private func tearDown() {
+    engine.stop()
+    engine.detach(node)
+    storage.withLock { shedDestroy($0) }
+  }
+}
+
+struct OutputHealth {
+  private var lastBlock: Double?
+  private(set) var stalled = false
+
+  mutating func update(at time: Double, received: Bool) {
+    if received || lastBlock == nil { lastBlock = time }
+    stalled = time - (lastBlock ?? time) > 2
+  }
+}
+
 public final class Player {
   /// Starting the engine waits on CoreAudio, which can stall behind a system prompt or a slow
   /// device, so the app never does it on the main thread.
@@ -131,35 +215,19 @@ public final class Player {
   private var loaded = [StemKind: UUID]()
   public var renderFailed: Bool { shedFailed(graph) }
   private var clock = PlaybackClock()
-  /// Seconds from a block's host time to the speaker.
-  private var latency = 0.0
-  private let graph: OpaquePointer
-  private let engine = AVAudioEngine()
-  private let node: AVAudioSourceNode
+  private let output: DeviceOutput
+  private let changes: NSObjectProtocol
+  private var graph: OpaquePointer { output.graph }
+  private var health = OutputHealth()
+  public var outputStalled: Bool { health.stalled }
   public init(_ track: Track) throws {
-    let pcm = track.pcm
-    guard let ptr = shedCreate(pcm.rate, pcm.left, pcm.right, Int64(pcm.left.count)) else {
-      throw CocoaError(.featureUnsupported)
-    }
-    graph = ptr
-    guard let format = AVAudioFormat(standardFormatWithSampleRate: pcm.rate, channels: 2),
-      let source = shedSourceNode(ptr, format)
-    else {
-      shedDestroy(ptr)
-      throw CocoaError(.featureUnsupported)
-    }
-    node = source
-    engine.attach(node)
-    engine.connect(node, to: engine.mainMixerNode, format: node.outputFormat(forBus: 0))
-    engine.prepare()
-    try engine.start()
-    latency = engine.outputNode.presentationLatency
+    output = try DeviceOutput(track.pcm)
+    changes = output.observeChanges()
   }
   deinit {
+    NotificationCenter.default.removeObserver(changes)
     stopInput()
-    engine.stop()
-    engine.detach(node)
-    shedDestroy(graph)
+    output.close()
   }
   public func send(
     _ p: Project, audio: StemAudio = [:], tone: Bool, frame: Int64 = -1, playing: Int32 = -1
@@ -171,7 +239,7 @@ public final class Player {
       stagedGrid = timing
     }
     // The device can change between plays.
-    if frame >= 0 || playing >= 0 { latency = engine.outputNode.presentationLatency }
+    if frame >= 0 || playing >= 0 { output.refresh() }
     return stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
   }
   /// Take the peaks without copying the equalizer's scope samples.
@@ -197,8 +265,13 @@ public final class Player {
   public func poll(at time: Double) -> Position? {
     clock.expect(shedSerial(graph))
     var s = ShedStatus()
-    while shedPoll(graph, &s) { clock.add(s) }
-    return clock.position(at: time - latency)
+    var received = false
+    while shedPoll(graph, &s) {
+      received = true
+      clock.add(s)
+    }
+    health.update(at: time, received: received)
+    return health.stalled ? nil : clock.position(at: time - output.latency)
   }
 }
 

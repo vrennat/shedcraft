@@ -51,6 +51,7 @@ enum Action: String, CaseIterable {
 }
 
 protocol Transport {
+  var outputStalled: Bool { get }
   var renderFailed: Bool { get }
   func poll(at time: Double) -> Position?
   func levels(includeScope: Bool) -> Levels?
@@ -58,6 +59,7 @@ protocol Transport {
   func scope(_ stem: StemKind?)
 }
 extension Transport {
+  var outputStalled: Bool { false }
   // Test transports have no audio to meter.
   func levels(includeScope: Bool) -> Levels? { nil }
   func scope(_ stem: StemKind?) {}
@@ -129,6 +131,7 @@ extension Player: Transport {
     }
   }
   var playbackFailure = ""
+  @ObservationIgnored private var lostOutput = false
   var importProgress: ImportProgress?
   /// When the import's chart landed, so what it brings can fade in rather than pop.
   @ObservationIgnored var chartLanded: ContinuousClock.Instant?
@@ -337,7 +340,20 @@ extension Player: Transport {
       meteredAt = time
     }
     if player.renderFailed { playbackFailure = "Could not render audio." }
-    guard let pos = player.poll(at: time) else { return }
+    let position = player.poll(at: time)
+    if player.outputStalled {
+      if !lostOutput {
+        lostOutput = true
+        pauseOutput()
+        playbackFailure = Self.outputWarning
+      }
+      return
+    }
+    if lostOutput {
+      lostOutput = false
+      if playbackFailure == Self.outputWarning { playbackFailure = "" }
+    }
+    guard let pos = position else { return }
     if mic.armed != pos.armed { mic.armed = pos.armed }
     if mic.signalPresent != pos.signalPresent { mic.signalPresent = pos.signalPresent }
     frame = pos.frame
@@ -350,12 +366,18 @@ extension Player: Transport {
     if speed != pos.speed { speed = pos.speed }
     if count != pos.count { count = pos.count }
   }
+  private static let outputWarning = "Audio stopped. Check Sound settings and relaunch Shedcraft."
+
+  // A queued restart may not yet have reached the display.
+  private func pauseOutput() {
+    tone = false
+    send(playing: 0)
+    playing = false
+  }
+
   func close() {
     mic.stop()
-    if playing {
-      send(playing: 0)
-      playing = false
-    }
+    pauseOutput()
     suspended = true
     if location != nil || libraryFailure == nil {
       remember()
@@ -395,6 +417,7 @@ extension Player: Transport {
       if libraryFailure != nil { libraryFailed(libraryFailure) }
       return false
     }
+    pauseOutput()
     suspended = true
     return true
   }
@@ -446,6 +469,7 @@ extension Player: Transport {
     }
   }
   func send(frame: Int64 = -1, playing: Int32 = -1) {
+    if lostOutput && tone { tone = false }
     if !player.send(monitor, audio: audio, tone: tone, frame: frame, playing: playing) {
       playbackFailure = "Could not update playback."
     }
@@ -681,6 +705,10 @@ extension Player: Transport {
     }
   }
   func perform(_ action: Action, fine: Bool = false) {
+    if lostOutput && (action == .play || action == .pause || action == .restart) {
+      playbackFailure = Self.outputWarning
+      return
+    }
     switch action {
     case .soloDrums, .soloBass, .soloVocals, .soloOther, .soloGuitar, .soloPiano:
       change(StemKind.allCases[Action.solos.firstIndex(of: action)!]) { $0.isSoloed.toggle() }

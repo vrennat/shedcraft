@@ -1,5 +1,6 @@
 import Foundation
 import QuartzCore
+import ShedDSP
 import Testing
 
 @testable import ShedAudio
@@ -22,6 +23,19 @@ import Testing
   }
   // Well before the stalled work ends, even with the other tests loading the pool.
   #expect(Date().timeIntervalSince(started) < 3)
+}
+
+@Test func outputHealthUsesCallbacksEvenDuringSilence() {
+  var health = OutputHealth()
+  health.update(at: 500, received: false)
+  #expect(!health.stalled)
+  health.update(at: 501.5, received: true)
+  health.update(at: 503, received: false)
+  #expect(!health.stalled)
+  health.update(at: 504, received: false)
+  #expect(health.stalled)
+  health.update(at: 505, received: true)
+  #expect(!health.stalled)
 }
 
 /// Exercise real output separately, through the same bounded startup as the app.
@@ -49,4 +63,27 @@ import Testing
   #expect(advanced, "Output opened but playback did not advance by 100 ms.")
   #expect(player.send(track.project, tone: false, frame: 0, playing: 0))
   #expect(!player.renderFailed)
+}
+
+@Test func stopStillFitsWhenRenderingIsInterrupted() throws {
+  let pcm = fixture()
+  let graph = try #require(shedCreate(pcm.rate, pcm.left, pcm.right, Int64(pcm.left.count)))
+  defer { shedDestroy(graph) }
+  var settings = ShedSettings()
+  settings.speed = 1
+  settings.bpm = 120
+  settings.tone = true
+  try #require(shedSend(graph, settings, 0, 1))
+  // A drag can saturate the command queue while no audio callback drains it.
+  var updates = 0
+  while updates < 1024 && shedSend(graph, settings, -1, -1) { updates += 1 }
+  #expect(updates > 0 && updates < 1024)
+  settings.tone = false
+  try #require(shedSend(graph, settings, -1, 0))
+  var left = [Float](repeating: 0, count: 512)
+  var right = left
+  shedRender(graph, &left, &right, 512)
+  var status = ShedStatus()
+  #expect(shedPoll(graph, &status) && !status.playing)
+  #expect(left.allSatisfy { $0 == 0 } && right.allSatisfy { $0 == 0 })
 }
