@@ -269,7 +269,10 @@ private struct TestTransport: Transport {
   #expect(resized.note.end == 54000 && resized.note.key == 65)
   change { s.replaceNote(resized, with: nil) }
   #expect(s.currentNotes == [original])
-  s.edit { $0.speedRatio = 0.7; $0.loop = true }
+  s.edit {
+    $0.speedRatio = 0.7
+    $0.loop = true
+  }
   s.undo.undo()
   #expect(s.currentNotes.last == resized.note && s.p.loop && s.p.speedRatio == 0.7)
   let file = dir.appendingPathComponent("notes.shed")
@@ -287,4 +290,122 @@ private struct TestTransport: Transport {
   s.retranscribe()
   await s.rollCache.notesTask?.value
   #expect(s.p.noteParts[nil] == [original])
+}
+
+@Test @MainActor func rollPointerAndDelete() async throws {
+  _ = NSApplication.shared
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  s.refreshRollSources()
+  s.rollCache.entries[RollInput()]?.notes = []
+  let window = PracticeWindow(
+    contentRect: CGRect(x: 0, y: 0, width: 800, height: 200),
+    styleMask: .titled, backing: .buffered, defer: false)
+  window.session = s
+  window.isReleasedWhenClosed = false
+  defer {
+    window.close()
+    s.close()
+  }
+  let view = TimelineInputView(s, .roll)
+  window.contentView = view
+  view.keys = KeyRange(low: 56, count: 10)
+  func key(_ text: String, _ code: UInt16) throws {
+    window.sendEvent(
+      try #require(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, characters: text,
+          charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)))
+  }
+  func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, clicks: Int = 1) throws
+    -> NSEvent
+  {
+    try #require(
+      NSEvent.mouseEvent(
+        with: type, location: CGPoint(x: x, y: y),
+        modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
+  }
+  try key("n", 45)
+  #expect(s.notationVisible && !s.chartVisible && !s.rollVisible)
+  try key("p", 35)
+  #expect(s.rollVisible && !s.notationVisible)
+  view.mouseDown(with: try event(.leftMouseDown, 201, 90, clicks: 2))
+  view.mouseUp(with: try event(.leftMouseUp, 201, 90, clicks: 2))
+  #expect(s.currentNotes == [PitchNote(key: 60, start: 6000, end: 18000)])
+  view.mouseDown(with: try event(.leftMouseDown, 260, 90))
+  view.mouseDragged(with: try event(.leftMouseDragged, 450, 130))
+  #expect(s.notePreview?.key == 62 && s.currentNotes.first?.key == 60)
+  view.mouseUp(with: try event(.leftMouseUp, 450, 130))
+  #expect(s.currentNotes == [PitchNote(key: 62, start: 12000, end: 24000)])
+  view.mouseDown(with: try event(.leftMouseDown, 798, 130))
+  view.mouseDragged(with: try event(.leftMouseDragged, 590, 130))
+  view.mouseUp(with: try event(.leftMouseUp, 590, 130))
+  #expect(s.currentNotes.first?.end == 18000 && s.notePreview == nil)
+  try key("\u{7f}", 51)
+  #expect(s.currentNotes.isEmpty && !s.trackingTime)
+}
+
+@Test @MainActor func partEditsSurviveAnalysis() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  defer { s.close() }
+  s.refreshRollSources()
+  func install() throws {
+    let bass = try StemAsset(
+      s.track.pcm, kind: .bass, generator: "fixture", source: s.p.primarySource)
+    s.assets[bass.track.id] = bass
+    s.edit(arriving: true) { $0.stems = [bass.track] }
+  }
+  try install()
+  s.rollShown = [.bass]
+  let first = s.rollLayers[0]
+  s.rollCache.entries[first]?.notes = []
+  s.addNote(key: 41, at: 24000, to: first)
+  let before = s.currentNotes
+  try install()
+  #expect(first != s.rollLayers[0] && s.currentNotes == before)
+  let newGrid = try BeatGrid.detected(
+    [0, 22000, 46000, 69000, 91000], downbeats: [0, 91000],
+    generator: "fixture", source: s.p.primarySource)
+  s.edit(arriving: true) {
+    $0.beatGrid = newGrid
+    $0.setKey(tonic: 1, minor: true)
+  }
+  #expect(s.currentNotes == before)
+  s.rollCache.use { _, _ in throw CocoaError(.fileReadUnknown) }
+  s.retranscribe()
+  await s.rollCache.notesTask?.value
+  #expect(s.currentNotes == before)
+  s.rollCache.use { _, _ in [PitchNote(key: 38, start: 0, end: 11000)] }
+  s.retranscribe()
+  s.addNote(key: 43, at: 46000, to: s.rollLayers[0])
+  await s.rollCache.notesTask?.value
+  #expect(s.currentNotes.map(\.key) == [41, 43])
+  #expect(s.p.noteParts[nil] == nil)
+}
+
+@Test @MainActor func undoFreshTranscription() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let s = try await makeSession(dir)
+  defer { s.close() }
+  s.refreshRollSources()
+  let first = PitchNote(key: 62, start: 0, end: 10000)
+  let second = PitchNote(key: 63, start: 0, end: 12000)
+  s.rollCache.entries[RollInput()]?.notes = [first]
+  s.rollCache.use { _, _ in [second] }
+  s.undo.groupsByEvent = false
+  s.undo.beginUndoGrouping()
+  s.retranscribe()
+  await s.rollCache.notesTask?.value
+  s.undo.endUndoGrouping()
+  #expect(s.currentNotes == [second])
+  s.undo.undo()
+  #expect(s.currentNotes == [first])
+  s.undo.redo()
+  #expect(s.currentNotes == [second])
 }

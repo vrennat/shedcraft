@@ -110,8 +110,9 @@ struct RollInput: Hashable, Sendable {
     guard !Task.isCancelled, detecting == input else { return }
     let apply = replacements.removeValue(forKey: input)
     if let notes {
-      entries[input]?.notes = notes
-      apply?(notes)
+      // Undoing the first explicit transcription falls back to this cache.
+      // Preserve the original pass even if the new one finishes after an edit.
+      if let apply { apply(notes) } else { entries[input]?.notes = notes }
     }
     entries[input]?.noteError = error
     clearNoteTask()

@@ -61,6 +61,7 @@ extension Session {
   private func commit(_ notes: [PitchNote], to input: RollInput, selecting note: PitchNote?) {
     let next = notes.sorted { $0.start < $1.start }
     edit { $0.noteParts[input.kind] = next }
+    guard p.noteParts[input.kind] == next else { return }
     noteSelection = note.flatMap { value in
       next.lastIndex(of: value).map { NoteSelection(input: input, index: $0, note: value) }
     }
@@ -74,7 +75,7 @@ extension Session {
   func retranscribe(failedOnly: Bool = false) {
     for input in rollLayers {
       if failedOnly && rollCache.entries[input]?.noteError == nil { continue }
-      if failedOnly && p.noteParts[input.kind] == nil {
+      if failedOnly && notes(for: input) == nil {
         rollCache.retry(input)
         continue
       }
