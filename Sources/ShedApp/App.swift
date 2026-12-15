@@ -17,6 +17,8 @@ import UniformTypeIdentifiers
   var preferences: Preferences { document.preferences }
   private var youtubePanel: NSPanel?
   func applicationDidFinishLaunching(_ notification: Notification) {
+    // One window per song; tabs would only add Show Tab Bar and Show All Tabs to View.
+    NSWindow.allowsAutomaticWindowTabbing = false
     let main = NSMenu()
     func menu(_ title: String) -> NSMenu {
       let item = main.addItem(withTitle: title, action: nil, keyEquivalent: "")

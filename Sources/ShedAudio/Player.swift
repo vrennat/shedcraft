@@ -66,11 +66,45 @@ private func stage(
   return true
 }
 
-/// Runs blocking work on a dispatch thread so the caller's actor stays responsive.
-func offMain<T>(_ work: @escaping @Sendable () throws -> sending T) async throws -> sending T {
+/// The audio device did not answer in time.
+public struct AudioStartTimeout: LocalizedError {
+  public var errorDescription: String? { "Shedcraft could not start audio output." }
+  public var recoverySuggestion: String? {
+    "macOS did not answer the audio device. Check that an output is selected in System Settings > Sound, then try again. If it keeps happening, restart your Mac."
+  }
+}
+
+/// Hands one result to whichever of the work or the timer finishes first.
+private final class FirstResult<T>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var done = false
+  func claim() -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    if done { return false }
+    done = true
+    return true
+  }
+}
+
+/// Runs blocking work on a dispatch thread so the caller's actor stays responsive. If the work
+/// has not finished after `timeout`, throws `AudioStartTimeout`; the work is left to finish alone
+/// and its result is dropped.
+func offMain<T>(
+  timeout: TimeInterval, _ work: @escaping @Sendable () throws -> sending T
+) async throws -> sending T {
   try await withCheckedThrowingContinuation { continuation in
+    let first = FirstResult<T>()
     DispatchQueue.global(qos: .userInitiated).async {
-      do { continuation.resume(returning: try work()) } catch { continuation.resume(throwing: error) }
+      do {
+        let value = try work()
+        if first.claim() { continuation.resume(returning: value) }
+      } catch {
+        if first.claim() { continuation.resume(throwing: error) }
+      }
+    }
+    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) {
+      if first.claim() { continuation.resume(throwing: AudioStartTimeout()) }
     }
   }
 }
@@ -79,7 +113,7 @@ public final class Player {
   /// Starting the engine waits on CoreAudio, which can stall behind a system prompt or a slow
   /// device, so the app never does it on the main thread.
   public static func open(_ track: Track) async throws -> sending Player {
-    try await offMain { try Player(track) }
+    try await offMain(timeout: 30) { try Player(track) }
   }
   private var microphone: Microphone?
   public var inputRunning: Bool { microphone?.running == true }
