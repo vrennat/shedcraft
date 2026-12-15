@@ -258,7 +258,7 @@ private struct Strip: View, @MainActor Equatable {
 }
 
 /// The frame the console's popovers share. Solid, so the timeline behind stays out of it.
-private struct Panel<Content: View>: View {
+struct Panel<Content: View>: View {
   @ViewBuilder let content: Content
   var body: some View {
     VStack(alignment: .leading, spacing: 10) { content }
@@ -269,7 +269,7 @@ private struct Panel<Content: View>: View {
 }
 
 /// A setting's name on the left and its control on the right.
-private struct PanelRow<Control: View>: View {
+struct PanelRow<Control: View>: View {
   let title: String
   @ViewBuilder let control: Control
   var body: some View {
