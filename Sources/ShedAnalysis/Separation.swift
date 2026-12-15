@@ -152,6 +152,23 @@ enum SegmentPipeline {
   static let length = 343980
   static let order: [StemKind] = [.drums, .bass, .other, .vocals]
 
+  /// The model's stems don't add up to the recording. Whatever it lost goes into "other",
+  /// so that playing all four at unity is the recording again.
+  private static func balanced(_ stems: [PCM], against mix: PCM) -> [PCM] {
+    guard let other = order.firstIndex(of: .other) else { return stems }
+    var left = mix.left
+    var right = mix.right
+    for (i, stem) in stems.enumerated() where i != other {
+      for j in left.indices {
+        left[j] -= stem.left[j]
+        right[j] -= stem.right[j]
+      }
+    }
+    var result = stems
+    result[other] = PCM(rate: mix.rate, left: left, right: right)
+    return result
+  }
+
   static func split(
     _ pcm: PCM, source: AudioSourceRef, generator: String,
     progress: ProgressHandler, predict: ([Float]) throws -> [[Float]]
@@ -185,8 +202,8 @@ enum SegmentPipeline {
       if start + size == n { break }
       start += length - overlap
     }
-    var assets = [StemAsset]()
-    for (i, kind) in order.enumerated() {
+    var audio = [PCM]()
+    for i in order.indices {
       try Task.checkCancellation()
       let raw = PCM(rate: 44100, left: planes[2 * i], right: planes[2 * i + 1])
       planes[2 * i] = []
@@ -194,9 +211,16 @@ enum SegmentPipeline {
       guard raw.left.allSatisfy(\.isFinite), raw.right.allSatisfy(\.isFinite) else {
         throw CocoaError(.fileReadCorruptFile)
       }
-      let audio = try raw.converted(to: source.sampleRate, frames: Int(source.frameCount))
-      assets.append(try StemAsset(audio, kind: kind, generator: generator, source: source))
-      progress(0.8 + 0.05 * Double(i + 1))
+      audio.append(try raw.converted(to: source.sampleRate, frames: Int(source.frameCount)))
+      progress(0.8 + 0.04 * Double(i + 1))
+    }
+    try Task.checkCancellation()
+    audio = balanced(audio, against: pcm)
+    var assets = [StemAsset]()
+    for (i, kind) in order.enumerated() {
+      try Task.checkCancellation()
+      assets.append(try StemAsset(audio[i], kind: kind, generator: generator, source: source))
+      progress(0.96 + 0.01 * Double(i + 1))
     }
     try Task.checkCancellation()
     return assets

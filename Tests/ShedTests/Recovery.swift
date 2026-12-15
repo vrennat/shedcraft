@@ -122,3 +122,28 @@ private final class SpyPlayer: Transport {
   #expect(throws: Error.self) { try snapshot.discard() }
   #expect(try PackageStore.read(snapshot.url) == newer)
 }
+
+@Test @MainActor func draggingDefersTheRecoveryWrite() async throws {
+  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let url = folder.appending(path: "test.wav")
+  try fixture(1).write(url)
+  let session = Session(
+    try await Track.open(url), url: url, player: SpyPlayer(),
+    recovery: RecoverySnapshot(in: folder.appending(path: "Recovery")))
+  defer { session.close() }
+  var held = true
+  session.holding = { held }
+  func written() -> Int {
+    let files = try? FileManager.default.contentsOfDirectory(
+      atPath: folder.appending(path: "Recovery").path)
+    return files?.filter { $0.hasSuffix(".shed") }.count ?? 0
+  }
+  session.edit { $0.semitones = 2 }
+  session.flushCheckpoint()
+  #expect(written() == 0)
+  held = false
+  session.flushCheckpoint()
+  #expect(written() == 1)
+}

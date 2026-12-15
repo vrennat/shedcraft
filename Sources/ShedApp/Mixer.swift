@@ -274,6 +274,11 @@ extension Session {
     guard !suspended else { return }
     for asset in additions { assets[asset.track.id] = asset }
     edit { project in
+      let wasComplete = project.stems.count == StemKind.allCases.count
+      defer {
+        // A lone imported part would play without the rest of the song.
+        if !wasComplete { project.originalMix = project.stems.count < StemKind.allCases.count }
+      }
       for asset in additions {
         var next = asset.track
         if let old = project.stems.first(where: { $0.kind == next.kind }) {

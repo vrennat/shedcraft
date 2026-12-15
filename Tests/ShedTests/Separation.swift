@@ -31,8 +31,9 @@ private func fixtureSplit(_ song: PCM, _ p: Project, _ progress: ProgressHandler
   try SegmentPipeline.split(song, source: p.primarySource, generator: "fake", progress: progress) {
     input in
     let n = SegmentPipeline.length
-    let left = Array(input.prefix(n))
-    let right = Array(input.suffix(n))
+    // A lossy model: every stem is an eighth of the song.
+    let left = input.prefix(n).map { $0 / 8 }
+    let right = input.suffix(n).map { $0 / 8 }
     return [left, right, left, right, left, right, left, right]
   }
 }
@@ -55,7 +56,7 @@ private func checkReconstruction(_ song: PCM, _ assets: [StemAsset]) {
     func energy(_ x: [Float]) -> Double { x.reduce(0.0) { $0 + Double($1 * $1) } }
     let relative = sqrt(energy(residual) / energy(mix))
     print("Relative RMS residual", relative)
-    #expect(relative < 0.1)
+    #expect(relative < 0.001)
   }
 }
 
@@ -214,7 +215,9 @@ extension StemTests {
     for stem in p.stems {
       let pcm = try PCM.read(root.appendingPathComponent("cache/stems/\(stem.filename)"))
       #expect(pcm.left.count == song.left.count && pcm.rate == song.rate)
-      #expect(abs(pcm.left[300001] - song.left[300001]) < 0.02)
+      // "Other" also takes what the model lost.
+      let share: Float = stem.kind == .other ? 5 / 8 : 1 / 8
+      #expect(abs(pcm.left[300001] - song.left[300001] * share) < 0.01)
     }
     try fm.removeItem(at: root.appendingPathComponent("cache"))
     let missing = try await Track.open(root)

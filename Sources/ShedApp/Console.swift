@@ -205,7 +205,6 @@ struct ConsoleView: View {
       }
       source.fixedSize()
       Spacer(minLength: 2)
-      if s.p.mode != .stereo { channelAlert }
       Picker("Channels", selection: s.binding(\.mode)) {
         ForEach(ChannelMode.allCases, id: \.self) { mode in
           Text(mode.title).tag(mode)

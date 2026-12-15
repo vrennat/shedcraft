@@ -65,6 +65,9 @@ extension Player: Transport {
   let mic = MicControl()
   let meters = Meters()
   @ObservationIgnored private var ticks = 0
+  /// True while a control is being dragged. The level preview and the recovery write wait for it.
+  @ObservationIgnored var holding: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+  @ObservationIgnored private var checkpointDue = false
   @ObservationIgnored private var snapshot: RecoverySnapshot
   private var recovered = false
   let undo = UndoManager()
@@ -180,7 +183,8 @@ extension Player: Transport {
       self.mic.checkInput()
       // Meters redraw at half the transport rate.
       self.ticks += 1
-      if self.ticks % 2 == 0, let levels = self.player.levels() {
+      self.flushCheckpoint()
+      if self.ticks % 2 == 0, !self.holding(), let levels = self.player.levels() {
         self.meters.update(levels, rate: self.rate, elapsed: 1 / 30)
       }
       guard let pos = self.player.poll() else { return }
@@ -226,7 +230,13 @@ extension Player: Transport {
       message = "Could not remove the recovery copy. \(error.localizedDescription)"
     }
   }
+  /// Writing on every movement of a drag stalls the interface.
+  func flushCheckpoint() {
+    guard checkpointDue, !holding() else { return }
+    checkpoint()
+  }
   private func checkpoint() {
+    checkpointDue = false
     if !dirty {
       clearSnapshot()
       return
@@ -280,7 +290,8 @@ extension Player: Transport {
     let restore = (undo.isUndoing || undo.isRedoing) && old.anchor != p.anchor
     if restore { frame = p.anchor }
     if old.engine == next.engine || restore { send(frame: restore ? p.anchor : -1) }
-    checkpoint()
+    checkpointDue = true
+    flushCheckpoint()
     autosave?.cancel()
     if location != nil && dirty {
       autosave = Task { [weak self] in
