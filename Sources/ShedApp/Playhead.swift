@@ -99,7 +99,8 @@ final class NeedleView: PlayheadView {
   }
   required init?(coder: NSCoder) { nil }
   override func place() {
-    marker.setFrameOrigin(NSPoint(x: snap(page.x(frameShown, bounds.width) - 5), y: 18))
+    marker.setFrameOrigin(
+      NSPoint(x: snap(page.x(frameShown, bounds.width) - 5), y: max(0, bounds.height - 6)))
   }
 }
 
@@ -131,7 +132,7 @@ final class LineView: PlayheadView {
 /// The playhead crossing the bar being played.
 final class BarProgressView: PlayheadView {
   var bar: ChartBar { didSet { place() } }
-  private let line = MarkerView(NSSize(width: 2, height: 36)) { bounds in
+  private let line = MarkerView { bounds in
     NSColor(Color.signal).setFill()
     bounds.fill()
   }
@@ -142,14 +143,21 @@ final class BarProgressView: PlayheadView {
   }
   required init?(coder: NSCoder) { nil }
   override func place() {
+    let height = max(16, bounds.height - 8)
+    let size = NSSize(width: 2, height: height)
+    if line.frame.size != size {
+      line.setFrameSize(size)
+      line.needsDisplay = true
+    }
     line.setFrameOrigin(
-      NSPoint(x: snap(bounds.width * bar.progress(at: frameShown)), y: (bounds.height - 36) / 2))
+      NSPoint(x: snap(bounds.width * bar.progress(at: frameShown)), y: (bounds.height - height) / 2)
+    )
   }
 }
 
 /// Elapsed time, redrawn only when its digits change and never resizing anything.
 final class ClockView: PlayheadView {
-  static let font = NSFont.monospacedDigitSystemFont(ofSize: 17, weight: .medium)
+  static let font = NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .medium)
   static let height = ceil(font.ascender - font.descender + font.leading)
   var rate: Double = 1
   private(set) var text = ""
@@ -217,6 +225,6 @@ struct ElapsedTime: View {
   let s: Session
   var body: some View {
     Follower(s: s, make: ClockView.init, update: { $0.rate = s.rate })
-      .frame(width: 106, height: ClockView.height)
+      .frame(width: 96, height: ClockView.height)
   }
 }

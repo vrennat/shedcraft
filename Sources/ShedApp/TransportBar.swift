@@ -50,28 +50,30 @@ struct ChordCue: Equatable {
 struct TransportBar: View {
   let s: Session
   var body: some View {
-    HStack(spacing: 12) {
+    HStack(spacing: 10) {
       Button {
         s.perform(.play)
       } label: {
         Image(systemName: s.playing ? "stop.fill" : "play.fill")
-          .font(.system(size: 17, weight: .bold)).foregroundStyle(.black)
-          .frame(width: 42, height: 42).background(Color.signal, in: .rect(cornerRadius: 8))
+          .font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
+          .frame(width: 36, height: 36).background(Color.signal, in: .rect(cornerRadius: 7))
       }
       .buttonStyle(.plain).accessibilityLabel(s.playing ? "Stop to anchor" : "Play")
       .tip(s.playing ? "Stop" : "Play", "Stopping returns to where you started.", keys: ["Space"])
       PositionReadout(s: s)
-      Divider().frame(height: 42)
+      Divider().frame(height: 32)
       if !s.p.chords.isEmpty || s.importProgress != nil {
         CueReadout(s: s)
-        Divider().frame(height: 42)
+        Divider().frame(height: 32)
       }
       TempoControl(s: s)
       Spacer(minLength: 0)
-      SpeedControl(s: s)
-      PitchControl(s: s)
+      HStack(spacing: 6) {
+        SpeedControl(s: s)
+        PitchControl(s: s)
+      }
     }
-    .padding(.horizontal, 14).frame(height: 74).background(Color.console)
+    .padding(.horizontal, 12).frame(height: 56).background(Color.console)
   }
 }
 
@@ -81,7 +83,7 @@ private struct PositionReadout: View {
   var body: some View {
     let beat = s.readout.beat
     let section = s.readout.section
-    VStack(alignment: .leading, spacing: 3) {
+    VStack(alignment: .leading, spacing: 1) {
       HStack(spacing: 5) {
         if let section {
           Text(section.label).foregroundStyle(Color.section(section, in: s.p))
@@ -93,10 +95,10 @@ private struct PositionReadout: View {
         } else {
           Text("Pickup")
         }
-      }.lineLimit(1).font(.system(size: 13, weight: .bold))
+      }.lineLimit(1).font(.system(size: 12, weight: .bold))
       ElapsedTime(s: s)
     }
-    .frame(width: 106, alignment: .leading)
+    .frame(width: 96, alignment: .leading)
     .tip("Position", "Section, bar and beat above elapsed recording time.")
   }
 }
@@ -106,20 +108,20 @@ private struct CueReadout: View {
 
   var body: some View {
     let cue = s.readout.cue
-    HStack(spacing: 4) {
+    HStack(spacing: 8) {
       chord("Now", name: cue.now, active: true)
-      Image(systemName: "arrow.right").font(.caption.bold()).foregroundStyle(Color.ink)
+      Image(systemName: "arrow.right").font(.caption2.bold()).foregroundStyle(Color.ink)
       chord("Next", name: cue.next, active: false)
-    }.frame(minWidth: 130, maxWidth: 270)
+    }.frame(minWidth: 140, maxWidth: 210)
   }
 
   private func chord(_ title: String, name: String?, active: Bool) -> some View {
     VStack(spacing: 0) {
       caption(title)
-      chordText(name ?? "—", size: active ? 32 : 26)
-        .lineLimit(1).minimumScaleFactor(0.42)
+      chordText(name ?? "—", size: active ? 27 : 22)
+        .lineLimit(1).minimumScaleFactor(0.45)
         .foregroundStyle(active ? Color.cue : .primary)
-        .frame(height: 37)
+        .frame(height: 30)
     }
     .frame(maxWidth: .infinity)
     .accessibilityElement(children: .combine)
@@ -127,7 +129,7 @@ private struct CueReadout: View {
 }
 
 private func caption(_ text: String) -> some View {
-  Text(text).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.ink)
+  Text(text).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.ink)
 }
 
 private struct TempoControl: View {
@@ -137,7 +139,7 @@ private struct TempoControl: View {
   var body: some View {
     let manual = s.timing.generatorID == "manual"
     let bpm = manual ? s.p.bpm : s.timing.typicalBPM(rate: s.rate) ?? s.p.bpm
-    HStack(spacing: 2) {
+    HStack(spacing: 6) {
       // Changing a detected tempo would replace the detected bar lines, so
       // only a manual tempo is dragged and stepped here.
       Dial(
@@ -192,8 +194,8 @@ private struct TempoControl: View {
       Button {
         open.toggle()
       } label: {
-        Text(text).font(.system(size: 17, weight: .semibold).monospacedDigit())
-          .frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle())
+        Text(text).font(.system(size: 15, weight: .semibold).monospacedDigit())
+          .frame(maxWidth: .infinity, minHeight: 24).contentShape(Rectangle())
       }
       .buttonStyle(.plain).accessibilityLabel("Recording tempo").accessibilityValue(text)
       .tip("Detected tempo", "Click for tap tempo or to set it by hand.")
@@ -248,29 +250,32 @@ private struct Dial<Value: View, Title: View, Footer: View>: View {
   @ViewBuilder let footer: Footer
   @State private var hovered = false
 
+  private var hasSteps: Bool { less != nil || more != nil }
+
   var body: some View {
-    VStack(spacing: 2) {
-      HStack(spacing: 4) { title }.lineLimit(1).frame(maxWidth: .infinity, minHeight: 16)
+    VStack(spacing: 1) {
+      HStack(spacing: 4) { title }.lineLimit(1).frame(maxWidth: .infinity, minHeight: 13)
         .overlay(alignment: .trailing) {
           if let reset, reset.enabled {
-            button(reset, "arrow.counterclockwise", size: CGSize(width: 18, height: 16))
+            button(reset, "arrow.counterclockwise", size: CGSize(width: 16, height: 14))
+              .padding(.trailing, hasSteps ? 16 : 0)
           }
         }
       HStack(spacing: 2) {
-        side(less, "minus")
-        value.frame(width: 70)
-        side(more, "plus")
+        if hasSteps { side(less, "minus") }
+        value.frame(width: 64)
+        if hasSteps { side(more, "plus") }
       }
-      footer.lineLimit(1).minimumScaleFactor(0.8).frame(height: 14)
-        .font(.caption.bold().monospacedDigit()).foregroundStyle(Color.ink)
+      footer.lineLimit(1).minimumScaleFactor(0.8).frame(height: 12)
+        .font(.system(size: 10, weight: .semibold).monospacedDigit()).foregroundStyle(Color.ink)
     }
-    .frame(width: 126)
+    .frame(width: hasSteps ? 108 : 76)
     .contentShape(Rectangle())
     .onHover { hovered = $0 }
   }
 
   @ViewBuilder private func side(_ step: Step?, _ symbol: String) -> some View {
-    let size = CGSize(width: 26, height: 30)
+    let size = CGSize(width: 20, height: 24)
     if let step {
       button(step, symbol, size: size).opacity(hovered ? (step.enabled ? 1 : 0.35) : 0)
     } else {

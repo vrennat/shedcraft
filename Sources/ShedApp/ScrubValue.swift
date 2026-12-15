@@ -58,8 +58,8 @@ struct ScrubValue: View {
   /// The size of a headline control, such as the transport's speed and pitch.
   func prominent() -> ScrubValue {
     var copy = self
-    copy.font = .system(size: 17, weight: .semibold).monospacedDigit()
-    copy.height = 30
+    copy.font = .system(size: 15, weight: .semibold).monospacedDigit()
+    copy.height = 24
     return copy
   }
 

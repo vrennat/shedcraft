@@ -222,7 +222,7 @@ struct ChartOptions: View {
     }.fixedSize()
     Picker("Notation", selection: notation) {
       ForEach(ChordDisplayMode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-    }.labelsHidden().pickerStyle(.segmented).frame(width: 215)
+    }.labelsHidden().pickerStyle(.segmented).frame(width: 196)
       .tip("Notation", "Show chords as letters, Roman numerals or Nashville numbers.")
   }
 }
@@ -256,13 +256,18 @@ struct ChordChart: View {
   /// The margin holding the number of the line's first bar, as wide as the piano
   /// keys so both views start under the same edge of the waveform.
   static let gutter = PianoRoll.gutter
-  static let bar: CGFloat = 48
-  static let line: CGFloat = 52
+  static let bar: CGFloat = 31
+  static let line: CGFloat = 34
+  /// Pair two four-bar phrases on one row once each bar has enough width to read cleanly.
+  static let wideThreshold: CGFloat = 940
+  static let spaciousThreshold: CGFloat = 1160
+  static let phraseGap: CGFloat = 12
+  static let tightPhraseGap: CGFloat = 8
 }
 
 private struct Barline: View {
   var body: some View {
-    Rectangle().fill(Color.ink.opacity(0.45)).frame(width: 1, height: 36)
+    Rectangle().fill(Color.ink.opacity(0.38)).frame(width: 1, height: 22)
   }
 }
 
@@ -271,8 +276,8 @@ private struct LineNumber: View {
   var body: some View {
     // A pickup is bar 0 and goes unnumbered.
     Text(bar == 0 ? "" : String(bar))
-      .font(.system(size: 11).monospacedDigit()).foregroundStyle(Color.ink)
-      .padding(.leading, 14).frame(width: ChartMetrics.gutter, alignment: .leading)
+      .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(Color.ink.opacity(0.75))
+      .padding(.leading, 12).frame(width: ChartMetrics.gutter, alignment: .leading)
       .accessibilityHidden(true)
   }
 }
@@ -281,24 +286,52 @@ private struct ChartBody: View {
   let s: Session
   /// The line last clicked. It is under the pointer, so the chart stays put.
   @State private var clicked: SourceFrame?
+  @State private var width: CGFloat = 0
+
+  private var wide: Bool { width >= ChartMetrics.wideThreshold }
+  private var spacious: Bool { width >= ChartMetrics.spaciousThreshold }
+
+  private var rows: [ChartLine] {
+    let base = s.chart.lines
+    guard wide else { return base }
+    var merged = [ChartLine]()
+    var i = 0
+    while i < base.count {
+      let first = base[i]
+      if i + 1 < base.count, first.bars.count == 4, first.bars[0].number != 0,
+        base[i + 1].section == nil
+      {
+        merged.append(ChartLine(bars: first.bars + base[i + 1].bars))
+        i += 2
+      } else {
+        merged.append(first)
+        i += 1
+      }
+    }
+    return merged
+  }
 
   var body: some View {
-    let lines = s.chart.lines
-    let current =
-      s.editingChord.flatMap { draft in lines.first { $0.contains(draft.position) }?.id }
-      ?? s.chart.line
+    let lines = rows
+    let perLine = wide ? 8 : 4
+    let target = s.editingChord?.position ?? s.chart.bar ?? s.chart.line
+    let current = target.flatMap { frame in lines.first { $0.contains(frame) }?.id }
     ScrollViewReader { reader in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
-          ForEach(lines) { line in
-            LeadLine(s: s, line: line) { clicked = line.id }.id(line.id)
+          ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+            LeadLine(
+              s: s, line: line, perLine: perLine, spacious: spacious, first: index == 0
+            ) { clicked = line.id }
+              .id(line.id)
           }
         }
-        .padding(.trailing, 14).padding(.vertical, 6)
+        .padding(.trailing, 12).padding(.vertical, 4)
       }
-      .onGeometryChange(for: CGFloat.self) {
-        $0.size.height
-      } action: { _ in
+      .onGeometryChange(for: CGSize.self) {
+        $0.size
+      } action: { size in
+        if abs(size.width - width) > 1 { width = size.width }
         if let current { reader.scrollTo(current, anchor: .center) }
       }
       .onChange(of: current) { _, id in
@@ -315,24 +348,40 @@ private struct ChartBody: View {
 private struct LeadLine: View {
   let s: Session
   let line: ChartLine
+  let perLine: Int
+  let spacious: Bool
+  let first: Bool
   let clicked: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if let section = line.section { SectionHeading(s: s, section: section) }
+      if let section = line.section { SectionHeading(s: s, section: section, first: first) }
       HStack(spacing: 0) {
         LineNumber(bar: line.bars[0].number)
-        ForEach(Array(line.bars.enumerated()), id: \.element.id) { i, bar in
-          Measure(
-            s: s, bar: bar, repeated: i > 0 && bar.matches(line.bars[i - 1]),
-            playing: s.chart.bar == bar.id, last: i == line.bars.count - 1, clicked: clicked
-          )
-          .modifier(ResultArrival(animate: s.revealing))
-        }
-        ForEach(line.bars.count..<4, id: \.self) { _ in
-          Color.clear.frame(maxWidth: .infinity)
+        phrase(0..<min(4, line.bars.count), slots: 4)
+        if perLine == 8 {
+          Spacer().frame(width: spacious ? ChartMetrics.phraseGap : ChartMetrics.tightPhraseGap)
+          phrase(min(4, line.bars.count)..<line.bars.count, slots: 4)
         }
       }.frame(height: ChartMetrics.line)
+    }
+  }
+
+  private func phrase(_ range: Range<Int>, slots: Int) -> some View {
+    let size: CGFloat = perLine == 8 ? (spacious ? 16.5 : 15) : 18
+    return HStack(spacing: 0) {
+      ForEach(range, id: \.self) { i in
+        let bar = line.bars[i]
+        Measure(
+          s: s, bar: bar, repeated: i > 0 && bar.matches(line.bars[i - 1]),
+          playing: s.chart.bar == bar.id, last: i == range.upperBound - 1,
+          chordSize: size, clicked: clicked
+        )
+        .modifier(ResultArrival(animate: s.revealing))
+      }
+      ForEach(range.count..<slots, id: \.self) { _ in
+        Color.clear.frame(maxWidth: .infinity)
+      }
     }
   }
 }
@@ -345,6 +394,7 @@ private struct Measure: View {
   let repeated: Bool
   let playing: Bool
   let last: Bool
+  let chordSize: CGFloat
   let clicked: () -> Void
 
   private var edited: ChartBar.Span? {
@@ -419,15 +469,15 @@ private struct Measure: View {
       set: { if !$0, edited?.id == span.id { s.editingChord = nil } })
     return Group {
       if let label = span.label {
-        chordText(label, size: 22)
+        chordText(label, size: chordSize)
           .foregroundStyle(active ? Color.cue : span.repeats ? .ink : .primary)
           .opacity(shorthand ? 0 : 1)
       } else {
         Text("–").foregroundStyle(.secondary)
       }
     }
-    .lineLimit(1).minimumScaleFactor(0.30)
-    .padding(.leading, 10).padding(.trailing, 2)
+    .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.30)
+    .padding(.leading, span.id == bar.id ? 6 : 2).padding(.trailing, 1)
     .popover(isPresented: shown, arrowEdge: .bottom) { ChordEditor(s: s) }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -437,14 +487,15 @@ private struct Measure: View {
 private struct RepeatMark: View {
   var body: some View {
     Canvas { context, size in
-      let center = CGPoint(x: size.width / 2, y: size.height / 2 - 2)
+      let center = CGPoint(x: size.width / 2, y: size.height / 2 - 1)
       var slash = Path()
-      slash.move(to: CGPoint(x: center.x - 8, y: center.y + 8))
-      slash.addLine(to: CGPoint(x: center.x + 8, y: center.y - 8))
-      context.stroke(slash, with: .color(.ink), lineWidth: 3)
-      for offset in [-5.0, 5.0] {
-        let dot = CGRect(x: center.x + offset - 2, y: center.y + offset - 2, width: 4, height: 4)
-        context.fill(Path(ellipseIn: dot), with: .color(.ink))
+      slash.move(to: CGPoint(x: center.x - 6, y: center.y + 6))
+      slash.addLine(to: CGPoint(x: center.x + 6, y: center.y - 6))
+      let tint = Color.ink.opacity(0.6)
+      context.stroke(slash, with: .color(tint), lineWidth: 2)
+      for offset in [-4.0, 4.0] {
+        let dot = CGRect(x: center.x + offset - 1.5, y: center.y + offset - 1.5, width: 3, height: 3)
+        context.fill(Path(ellipseIn: dot), with: .color(tint))
       }
     }
   }
@@ -494,6 +545,7 @@ private struct ChordEditor: View {
 private struct SectionHeading: View {
   let s: Session
   let section: SongSection
+  let first: Bool
   @State private var draft = ""
   /// The section being renamed, as it was when renaming began.
   @State private var original: SongSection?
@@ -520,8 +572,8 @@ private struct SectionHeading: View {
           .accessibilityAction(named: "Rename") { rename() }
       }
     }
-    .font(.system(size: 13, weight: .semibold))
-    .frame(height: 22).padding(.leading, ChartMetrics.gutter).padding(.top, 12)
+    .font(.system(size: 12, weight: .semibold))
+    .frame(height: 17).padding(.leading, ChartMetrics.gutter).padding(.top, first ? 1 : 5)
   }
 
   private func rename() {

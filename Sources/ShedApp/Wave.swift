@@ -263,11 +263,11 @@ struct SectionStrip: View {
             s.practise(section.startFrame, section.endFrame)
           } label: {
             SectionName(label: section.label)
-              .foregroundStyle(tint).frame(width: span, height: 24)
+              .foregroundStyle(tint).frame(width: span, height: 20)
               .background(tint.opacity(0.14))
               .overlay(alignment: .bottom) {
                 if selected == section.startFrame...section.endFrame {
-                  Rectangle().fill(Color.signal).frame(height: 3)
+                  Rectangle().fill(Color.signal).frame(height: 2.5)
                 }
               }
               .clipped().contentShape(Rectangle())
@@ -276,7 +276,7 @@ struct SectionStrip: View {
         }
       }.frame(width: width, alignment: .leading)
         .overlay { TimeNeedle(s: s, page: song) }
-    }.frame(height: 24)
+    }.frame(height: 20)
   }
 }
 
@@ -292,7 +292,7 @@ private struct SectionName: View {
       }
       Text(label).minimumScaleFactor(0.72).allowsTightening(true)
     }
-    .font(.callout.bold()).lineLimit(1)
+    .font(.caption.bold()).lineLimit(1)
   }
 }
 
@@ -310,11 +310,11 @@ struct BarRuler: View {
         for bar in bars where bar != moving?.bar {
           let x = page.x(bar.sourceFrame, width)
           let color = bar.isUserLocked ? Color.cue : .ink
-          context.fill(Path(CGRect(x: x, y: 3, width: 1, height: 21)), with: .color(color))
+          context.fill(Path(CGRect(x: x, y: 2, width: 1, height: 18)), with: .color(color))
           if x > right {
             let label = Text(String(bar.barNumber)).font(.caption.monospacedDigit())
               .foregroundColor(color)
-            context.draw(label, at: CGPoint(x: x + 4, y: 12), anchor: .leading)
+            context.draw(label, at: CGPoint(x: x + 4, y: 10), anchor: .leading)
             right = x + 32
           }
         }
@@ -329,27 +329,27 @@ struct BarRuler: View {
           } else {
             flags.append((x, m.label, 0))
             let size = context.resolve(Text(m.label).font(.caption.bold()))
-              .measure(in: CGSize(width: width, height: 24))
+              .measure(in: CGSize(width: width, height: 20))
             edge = x + size.width + 36
           }
         }
         for flag in flags {
           let text = flag.more > 0 ? "\(flag.label) +\(flag.more)" : flag.label
           let label = context.resolve(Text(text).font(.caption.bold()).foregroundColor(.black))
-          let size = label.measure(in: CGSize(width: width, height: 24))
+          let size = label.measure(in: CGSize(width: width, height: 20))
           context.fill(
             Path(
-              roundedRect: CGRect(x: flag.x, y: 3, width: size.width + 8, height: 18),
+              roundedRect: CGRect(x: flag.x, y: 2, width: size.width + 8, height: 16),
               cornerRadius: 3),
             with: .color(Color(red: 0.95, green: 0.52, blue: 0.75)))
-          context.draw(label, at: CGPoint(x: flag.x + 4, y: 12), anchor: .leading)
+          context.draw(label, at: CGPoint(x: flag.x + 4, y: 10), anchor: .leading)
         }
         if let moving {
           let x = page.x(moving.frame, width)
-          context.fill(Path(CGRect(x: x, y: 0, width: 3, height: 24)), with: .color(.orange))
+          context.fill(Path(CGRect(x: x, y: 0, width: 3, height: 20)), with: .color(.orange))
           context.draw(
             Text("\(moving.bar.barNumber)").bold().foregroundColor(.orange),
-            at: CGPoint(x: x + 5, y: 12), anchor: .leading)
+            at: CGPoint(x: x + 5, y: 10), anchor: .leading)
         }
       }
       .background(Color.console)
@@ -368,6 +368,6 @@ struct BarRuler: View {
         "Time ruler",
         "Drag down to zoom in, up to zoom out, and sideways to pan. Shift-drag a barline to lock it. Click to seek."
       )
-    }.frame(height: 24)
+    }.frame(height: 20)
   }
 }

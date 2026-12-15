@@ -41,7 +41,7 @@ struct Deck: View {
   let s: Session
   var body: some View {
     GeometryReader { window in
-      workspace(short: window.size.height < 740)
+      workspace(short: window.size.height < 760)
     }
     .frame(minWidth: 960, minHeight: 600)
     .background(Color.desk).tint(Color.signal)
@@ -56,14 +56,14 @@ struct Deck: View {
         )
         .modifier(ResultArrival(animate: s.revealing))
       } else if s.importProgress != nil {
-        Color.primary.opacity(0.04).frame(height: 24).accessibilityHidden(true)
+        Color.primary.opacity(0.04).frame(height: 20).accessibilityHidden(true)
       }
-      Wave(s: s, overview: true).frame(height: detailed ? 30 : 54)
+      Wave(s: s, overview: true).frame(height: detailed ? 24 : 46)
         .overlay { TimelineInput(s: s, lane: .overview) }
         .tip("Song overview", "Drag the box to pan or its edges to resize. Click to seek.")
       LoopBar(s: s)
       GeometryReader { geo in
-        tracks(maxWave: min(154, max(88, geo.size.height * 0.18)))
+        tracks(height: geo.size.height)
       }
       if !detailed { ViewBar(s: s) }
       Divider()
@@ -72,8 +72,10 @@ struct Deck: View {
     }
   }
 
-  private func tracks(maxWave: CGFloat) -> some View {
-    VSplitView {
+  private func tracks(height: CGFloat) -> some View {
+    // VSplitView stretches the top pane to its maxHeight, so cap it at a quarter of the tracks area.
+    let maxWave = min(164, max(72, height * 0.25))
+    return VSplitView {
       VStack(spacing: 0) {
         HStack(spacing: 0) {
           if detailed {
@@ -86,7 +88,7 @@ struct Deck: View {
           .overlay { TimelineInput(s: s, lane: .waveform) }
           .padding(.leading, detailed ? PianoRoll.gutter : 0)
           .frame(
-            minHeight: 56, idealHeight: min(maxWave, 110), maxHeight: detailed ? maxWave : .infinity
+            minHeight: 56, idealHeight: maxWave, maxHeight: detailed ? maxWave : .infinity
           )
       }
       if detailed {
@@ -94,7 +96,7 @@ struct Deck: View {
           ViewBar(s: s)
           if s.chartVisible { ChordChart(s: s) }
           if s.rollVisible { PianoRoll(s: s) }
-        }.frame(minHeight: 145, idealHeight: 500, maxHeight: .infinity)
+        }.frame(minHeight: 145, idealHeight: max(180, height - maxWave - 20), maxHeight: .infinity)
       }
     }
   }
@@ -111,8 +113,8 @@ struct DeckToggle: ToggleStyle {
       configuration.isOn.toggle()
     } label: {
       configuration.label
-        .font(.system(size: 12, weight: .semibold))
-        .padding(.horizontal, 8).frame(height: 24)
+        .font(.system(size: 11.5, weight: .semibold))
+        .padding(.horizontal, 8).frame(height: 22)
         .foregroundStyle(configuration.isOn ? Color.black : .ink)
         .background(
           configuration.isOn ? color : Color.primary.opacity(0.07),
@@ -139,7 +141,7 @@ private struct ViewBar: View {
       if s.rollVisible { RollOptions(s: s) }
     }
     .controlSize(.small).toggleStyle(DeckToggle(color: Color(red: 0.77, green: 0.81, blue: 0.87)))
-    .padding(.horizontal, 14).frame(height: 40).background(Color.console)
+    .padding(.horizontal, 12).frame(height: 30).background(Color.console)
   }
 }
 
@@ -148,7 +150,7 @@ private struct LoopBar: View {
   @State private var saving = false
 
   var body: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 8) {
       Toggle(isOn: s.binding(\.loop)) { Label("Loop", systemImage: "repeat") }
         .toggleStyle(DeckToggle(color: .cycle))
         .disabled(!s.p.validLoop(s.p.a, s.p.b))
@@ -178,7 +180,7 @@ private struct LoopBar: View {
       markers
       TimelineControls(s: s)
     }
-    .controlSize(.small).padding(.horizontal, 14).frame(height: 36)
+    .controlSize(.small).padding(.horizontal, 12).frame(height: 30)
     .background(Color.console)
   }
 
@@ -267,8 +269,8 @@ private struct ProjectStatus: View {
       Button(s.dirty ? "Save project •" : "Save project") { s.save() }.fixedSize()
         .tip("Save project", "Save the recording's practice settings and chart.", keys: ["⌘S"])
     }
-    .font(.callout).foregroundStyle(Color.ink).controlSize(.small)
-    .padding(.horizontal, 14).frame(height: 32).background(Color.console)
+    .font(.caption).foregroundStyle(Color.ink).controlSize(.small)
+    .padding(.horizontal, 12).frame(height: 26).background(Color.console)
   }
 }
 

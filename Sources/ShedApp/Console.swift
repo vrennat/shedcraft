@@ -76,8 +76,8 @@ struct ConsoleView: View {
   @State private var choosingSource = false
 
   var body: some View {
-    VStack(spacing: 6) {
-      if s.eqOpen { Equalizer(s: s).frame(height: short ? 155 : 185) }
+    VStack(spacing: 5) {
+      if s.eqOpen { Equalizer(s: s).frame(height: short ? 150 : 185) }
       HStack(spacing: 10) {
         source.fixedSize()
         if s.p.mode != .stereo { channelAlert.fixedSize() }
@@ -89,9 +89,9 @@ struct ConsoleView: View {
           Label("EQ", systemImage: s.eqOpen ? "chevron.down" : "chevron.up")
         }.accessibilityLabel(s.eqOpen ? "Close equalizer" : "Open equalizer")
           .tip("Equalizer", "Show the spectrum and edit bands.", keys: ["E"])
-      }.frame(height: 30)
+      }.frame(height: 28)
     }
-    .padding(.horizontal, 12).padding(.vertical, 7)
+    .padding(.horizontal, 12).padding(.vertical, 5)
     .background(Color.console).controlSize(.small)
   }
 

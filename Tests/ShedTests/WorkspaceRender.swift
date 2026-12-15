@@ -275,6 +275,21 @@ private struct SilentTransport: Transport {
   session.rollVisible = false
   try await render(
     session, 1240, 860, light: false, to: folder.appendingPathComponent("chart.png"))
+  let chartCases: [(Int, Int, Bool, Bool)] = [
+    (1440, 900, false, false), (1440, 900, false, true), (1440, 900, true, true),
+    (1280, 1000, false, false), (1280, 1000, false, true),
+    (1000, 700, false, false), (1000, 700, false, true), (1000, 700, true, true),
+    (1000, 660, false, true),
+  ]
+  for (width, height, light, eq) in chartCases {
+    session.eqOpen = eq
+    session.p.originalMix = false
+    let suffix = "-\(eq ? "eq" : "mix")" + (light ? "-light" : "")
+    try await render(
+      session, width, height, light: light,
+      to: folder.appendingPathComponent("chart-\(width)x\(height)\(suffix).png"))
+  }
+  session.eqOpen = false
   try await renderWelcome(to: folder.appendingPathComponent("welcome.png"))
   try await renderPanels(session, to: folder.appendingPathComponent("panels.png"))
 }

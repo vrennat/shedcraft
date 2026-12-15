@@ -8,16 +8,24 @@ struct Equalizer: View {
   @State private var selected: Int? = 2
 
   var body: some View {
-    VStack(spacing: 5) {
-      HStack(spacing: 8) {
-        EQTargets(s: s)
-        EQCaption(s: s, meters: s.meters)
+    // The curve takes the drawer's full height; band controls sit in a card beside it.
+    HStack(spacing: 8) {
+      VStack(spacing: 5) {
+        HStack(spacing: 8) {
+          EQTargets(s: s)
+          EQCaption(s: s, meters: s.meters)
+        }
+        EQGraph(s: s, selected: $selected)
       }
-      EQGraph(s: s, selected: $selected)
-      HStack(spacing: 8) {
+      VStack(alignment: .leading, spacing: 5) {
         EQInspector(s: s, selected: $selected)
-        EQActions(s: s, selected: $selected)
+        Spacer(minLength: 2)
+        Divider().opacity(0.45)
+        HStack(spacing: 6) { EQActions(s: s, selected: $selected) }
       }
+      .padding(.horizontal, 8).padding(.vertical, 6)
+      .frame(width: 244)
+      .background(.primary.opacity(0.04), in: .rect(cornerRadius: 7))
     }
     .onChange(of: s.eqTarget) { selected = nil }
   }
@@ -33,6 +41,7 @@ private struct EQActions: View {
       title: "Bypass",
       isOn: Binding(get: { equalizer.bypassed }, set: { on in s.equalize { $0.bypassed = on } })
     ).tip("Bypass", "Hear the sound without this equalizer. Your bands stay as they are.")
+    Spacer(minLength: 0)
     Button("Flat") {
       selected = nil
       s.equalize { $0.reset() }
@@ -134,17 +143,11 @@ private struct EQInspector: View {
   var body: some View {
     let bands = s.mix[equalizer: s.eqTarget].bands
     if let band = bands.first(where: { $0.slot == selected }) {
-      HStack(spacing: 7) {
-        HStack(spacing: 2) {
-          ForEach(EQBand.Kind.allCases, id: \.self) { kind in
-            ShapeButton(kind: kind, selected: band.kind == kind, tint: color(band.slot)) {
-              change(band) { $0.kind = kind }
-            }
-          }
-        }.frame(width: 158)
+      VStack(alignment: .leading, spacing: 5) {
         HStack(spacing: 6) {
           Circle().fill(color(band.slot)).frame(width: 8, height: 8)
           Text(band.kind.title).font(.caption.weight(.semibold)).fixedSize()
+          Spacer(minLength: 0)
           Chip(
             title: "On",
             isOn: Binding(
@@ -159,17 +162,14 @@ private struct EQInspector: View {
           .buttonStyle(.borderless).accessibilityLabel("Remove band")
           .tip("Remove band", "Option-click a point does the same.")
         }
-        values(band)
-        if band.kind == .lowCut || band.kind == .highCut {
-          Picker(
-            "Slope",
-            selection: Binding(get: { band.slope }, set: { to in change(band) { $0.slope = to } })
-          ) {
-            ForEach(EQBand.slopes, id: \.self) { Text("\($0)").tag($0) }
+        HStack(spacing: 3) {
+          ForEach(EQBand.Kind.allCases, id: \.self) { kind in
+            ShapeButton(kind: kind, selected: band.kind == kind, tint: color(band.slot)) {
+              change(band) { $0.kind = kind }
+            }
           }
-          .labelsHidden().frame(width: 60)
-          .tip("Slope", "How fast the cut falls, in decibels per octave.")
         }
+        values(band)
       }
       .controlSize(.small)
     } else {
@@ -178,7 +178,9 @@ private struct EQInspector: View {
           ? "Double-click to add a band. Drag to shape it."
           : "All \(EQBand.limit) bands are in use."
       )
-      .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+      .font(.caption).foregroundStyle(.secondary)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
     }
   }
   private func values(_ band: EQBand) -> some View {
@@ -209,6 +211,16 @@ private struct EQInspector: View {
           if let q = ScrubValue.number(text) { change(band) { $0.q = Float(q) } }
         },
         reset: { change(band) { $0.q = band.kind.hasGain ? 1 : 0.7 } })
+      if band.kind == .lowCut || band.kind == .highCut {
+        Picker(
+          "Slope",
+          selection: Binding(get: { band.slope }, set: { to in change(band) { $0.slope = to } })
+        ) {
+          ForEach(EQBand.slopes, id: \.self) { Text("\($0)").tag($0) }
+        }
+        .labelsHidden().frame(width: 56)
+        .tip("Slope", "How fast the cut falls, in decibels per octave.")
+      }
     }
   }
   private static func home(_ slot: Int) -> Double {
