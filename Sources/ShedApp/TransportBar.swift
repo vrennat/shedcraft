@@ -127,8 +127,7 @@ private struct CueReadout: View {
 }
 
 private func caption(_ text: String) -> some View {
-  Text(text.uppercased()).font(.system(size: 10, weight: .semibold))
-    .tracking(1.1).foregroundStyle(Color.ink)
+  Text(text).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.ink)
 }
 
 private struct TempoControl: View {
