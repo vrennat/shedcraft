@@ -112,19 +112,8 @@ import UniformTypeIdentifiers
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     youtube.cancel()
-    let session = document.session
-    Task {
-      // Quit waits for the library, and stays if it failed and saving was cancelled.
-      guard await session?.settle() ?? true else {
-        sender.reply(toApplicationShouldTerminate: false)
-        return
-      }
-      let pending = session?.job
-      session?.close()
-      await pending?.value
-      await document.shelf.settled()
-      sender.reply(toApplicationShouldTerminate: true)
-    }
+    let leaving = document.quit()
+    Task { sender.reply(toApplicationShouldTerminate: await leaving.value) }
     return .terminateLater
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -213,7 +202,10 @@ final class PracticeWindow: NSWindow {
   var session: Session? {
     didSet { preferences.current.session = session }
   }
-  var loading = false
+  /// Opening, closing and quitting happen one at a time, each on the song the
+  /// one before left.
+  let changes = SongChanges()
+  var loading: Bool { changes.busy }
   init(shelf: Shelf, youtube: YouTubeImport) {
     self.shelf = shelf
     self.youtube = youtube
@@ -244,26 +236,40 @@ final class PracticeWindow: NSWindow {
     set {}
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    guard !loading else { return false }
-    guard let current = session else { return true }
-    loading = true
-    Task {
-      guard await current.settle() else {
-        loading = false
-        return
-      }
-      let pending = current.job
-      current.close()
-      await pending?.value
-      session = nil
+    guard session != nil else { return true }
+    closeWindow()
+    return false
+  }
+  /// Leaves the song, then closes the window.
+  @discardableResult func closeWindow() -> Task<Bool, Never> {
+    changes.run { [self] in
+      guard await leave() else { return false }
       // The app can outlive this window, so drop the views that retain the session.
       window.contentViewController = nil
       window.title = "Shedcraft"
       welcome()
-      loading = false
       window.close()
+      return true
     }
-    return false
+  }
+  /// Leaves the song before the app quits. False keeps it open.
+  func quit() -> Task<Bool, Never> {
+    changes.run { [self] in
+      guard await leave() else { return false }
+      await shelf.settled()
+      return true
+    }
+  }
+  /// Writes the song to the library, asks to save if that failed or it is a
+  /// project with edits, and closes it. Runs only inside a change.
+  private func leave() async -> Bool {
+    guard let current = session else { return true }
+    guard await current.settle() else { return false }
+    let pending = current.job
+    current.close()
+    await pending?.value
+    session = nil
+    return true
   }
   func choose() {
     let panel = NSOpenPanel()
@@ -272,108 +278,102 @@ final class PracticeWindow: NSWindow {
     ]
     if panel.runModal() == .OK, let url = panel.url { load(url) }
   }
-  private var recoveryDeferred = false
+  /// Waits for any song being opened or closed, so its prompts come first.
   func offerRecovery() {
-    if loading {
-      recoveryDeferred = true
-      return
-    }
-    recoveryDeferred = false
-    do {
-      for var item in try RecoverySnapshot.pending() {
-        guard let state = item.state else { continue }
-        let prompt = NSAlert()
-        prompt.messageText = "Recover edits to “\(state.primarySource.name)”?"
-        prompt.informativeText =
-          "Open a recovered copy and save it as a new project. The original stays unchanged."
-        for title in ["Recover", "Later", "Discard"] { prompt.addButton(withTitle: title) }
-        switch prompt.runModal() {
-        case .alertFirstButtonReturn:
-          load(item.url, recovery: item)
-          return
-        case .alertThirdButtonReturn: try item.discard()
-        default: continue
+    changes.run { [self] in
+      do {
+        for var item in try RecoverySnapshot.pending() {
+          guard let state = item.state else { continue }
+          let prompt = NSAlert()
+          prompt.messageText = "Recover edits to “\(state.primarySource.name)”?"
+          prompt.informativeText =
+            "Open a recovered copy and save it as a new project. The original stays unchanged."
+          for title in ["Recover", "Later", "Discard"] { prompt.addButton(withTitle: title) }
+          switch prompt.runModal() {
+          case .alertFirstButtonReturn:
+            await open(item.url, recovery: item, then: { _ in })
+            return true
+          case .alertThirdButtonReturn: try item.discard()
+          default: continue
+          }
         }
-      }
-    } catch { NSAlert(error: error).runModal() }
+      } catch { NSAlert(error: error).runModal() }
+      return true
+    }
   }
   func load(
     _ url: URL, recovery: RecoverySnapshot = RecoverySnapshot(),
     then opened: @escaping (Session) -> Void = { _ in }
   ) {
     guard !loading else { return }
-    guard let current = session else { return open(url, recovery: recovery, then: opened) }
-    loading = true
-    Task {
-      // The library has the current song before anything reads it.
-      let ready = await current.settle()
-      loading = false
-      if ready { open(url, recovery: recovery, then: opened) }
+    changes.run { [self] in
+      // Asks about the current song while it still plays and can be saved.
+      if let current = session, !(await current.settle()) { return false }
+      await open(url, recovery: recovery, then: opened)
+      return true
     }
   }
   private func open(
     _ url: URL, recovery: RecoverySnapshot, then opened: @escaping (Session) -> Void
-  ) {
+  ) async {
     // A recovered copy is temporary, so it is not worth remembering.
     let shelf = recovery.state == nil ? shelf : nil
     window.makeKeyAndOrderFront(nil)
-    loading = true
-    session?.job?.cancel()
-    session?.suspended = true
+    let previous = session
     window.title = "Opening \(url.lastPathComponent)…"
     window.ignoresMouseEvents = true
     window.session = nil
     if session == nil {
       window.contentView = NSHostingView(rootView: OpeningView(name: url.lastPathComponent))
     }
-    Task {
-      defer {
-        loading = false
-        session?.suspended = false
-        window.ignoresMouseEvents = false
-        window.session = session
-        // Opening failed or was cancelled with nothing to go back to.
-        if session == nil { welcome() }
-        if recoveryDeferred { offerRecovery() }
-      }
-      await session?.job?.value
-      await self.shelf.settled()
+    defer {
+      session?.suspended = false
+      window.ignoresMouseEvents = false
+      window.session = session
+      // Opening failed or was cancelled with nothing to go back to.
+      if session == nil { welcome() }
+    }
+    // Stops the current song and writes its latest state, so a reopen reads it.
+    if let previous, !(await previous.release()) {
+      window.title = previous.p.primarySource.name + " — Shedcraft"
+      return
+    }
+    await self.shelf.settled()
+    do {
+      let track: Track
       do {
-        let track: Track
-        do {
-          track = try await Track.open(url, library: shelf?.library)
-        } catch SourceAccessError.reselect {
-          let panel = NSOpenPanel()
-          panel.message = "Select the original recording to restore access to this project."
-          panel.allowedContentTypes = [.audio, .movie]
-          guard panel.runModal() == .OK, let file = panel.url else {
-            window.title = session?.p.primarySource.name ?? "Shedcraft"
-            return
-          }
-          track = try await Track.open(url, reselecting: file)
+        track = try await Track.open(url, library: shelf?.library)
+      } catch SourceAccessError.reselect {
+        let panel = NSOpenPanel()
+        panel.message = "Select the original recording to restore access to this project."
+        panel.allowedContentTypes = [.audio, .movie]
+        guard panel.runModal() == .OK, let file = panel.url else {
+          window.title = session?.p.primarySource.name ?? "Shedcraft"
+          return
         }
-        window.title = "Starting audio…"
-        // Keep an empty window movable while macOS starts the audio device.
-        window.ignoresMouseEvents = session != nil
-        let player = try await Player.open(track)
-        let editor = Session(
-          live: track, url: url, player: player, recovery: recovery, shelf: shelf)
-        session?.close()
-        session = editor
-        window.contentViewController = practiceWorkspace(editor)
-        window.title = track.project.primarySource.name + " — Shedcraft"
-        // A recovered copy is temporary, so it is not worth returning to.
-        if recovery.state == nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
-        if recovery.state == nil && track.diskState == nil {
-          editor.autoAnalyze(after: editor.estimateTempo())
-        } else if shelf != nil && editor.location == nil && track.project.chartOrigin == nil {
-          editor.resumeImport()
-        }
-        opened(editor)
-      } catch {
-        window.title = "Shedcraft"
-        NSAlert(error: error).runModal()
+        track = try await Track.open(url, reselecting: file)
       }
+      window.title = "Starting audio…"
+      // Keep an empty window movable while macOS starts the audio device.
+      window.ignoresMouseEvents = session != nil
+      let player = try await Player.open(track)
+      let editor = Session(
+        live: track, url: url, player: player, recovery: recovery, shelf: shelf)
+      session?.close()
+      session = editor
+      window.contentViewController = practiceWorkspace(editor)
+      window.title = track.project.primarySource.name + " — Shedcraft"
+      // A recovered copy is temporary, so it is not worth returning to.
+      if recovery.state == nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+      if recovery.state == nil && track.diskState == nil {
+        editor.autoAnalyze(after: editor.estimateTempo())
+      } else if shelf != nil && editor.location == nil && track.project.chartOrigin == nil {
+        editor.resumeImport()
+      }
+      opened(editor)
+    } catch {
+      window.title = "Shedcraft"
+      NSAlert(error: error).runModal()
     }
   }
   func exportSheet() {
@@ -426,5 +426,25 @@ extension Application: NSMenuItemValidation {
       analyzable != nil
     default: true
     }
+  }
+}
+
+/// Runs steps that change the open song one after another. A step starts only
+/// once every earlier one has finished, and sees the song it left.
+@MainActor final class SongChanges {
+  private var last: Task<Bool, Never>?
+  private var waiting = 0
+  var busy: Bool { waiting > 0 }
+
+  @discardableResult func run(_ step: @escaping @MainActor () async -> Bool) -> Task<Bool, Never> {
+    let previous = last
+    waiting += 1
+    let task = Task { @MainActor in
+      _ = await previous?.value
+      defer { self.waiting -= 1 }
+      return await step()
+    }
+    last = task
+    return task
   }
 }

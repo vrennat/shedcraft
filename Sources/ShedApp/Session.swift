@@ -78,6 +78,8 @@ extension Player: Transport {
   @ObservationIgnored private var snapshot: RecoverySnapshot
   /// Keeps an unsaved recording's state in the library, so closing it never asks to save.
   @ObservationIgnored private let memory: Memory?
+  /// Shows a prompt and returns the choice. Tests answer without a window.
+  @ObservationIgnored var ask: (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
   /// Why the library could not keep this song's latest state, if it could not.
   private(set) var libraryFailure: String?
   private var recovered = false
@@ -312,8 +314,9 @@ extension Player: Transport {
   /// Until the library holds the song again, it counts as unsaved: closing asks
   /// first, and edits make a recovery copy.
   private func libraryFailed(_ error: String?) {
-    guard !suspended else { return }
     libraryFailure = error
+    // A song being switched away from is asked about by `release`.
+    guard !suspended else { return }
     if let error, location == nil {
       message = "Shedcraft could not keep this song in its library. Save it as a project. \(error)"
     }
@@ -325,6 +328,20 @@ extension Player: Transport {
   func settle() async -> Bool {
     await rememberNow()
     return confirmClose()
+  }
+  /// Stops the song so another can open, and writes its latest state, including
+  /// edits made while a save prompt was up. If that write fails, asks to save;
+  /// false means stay on this song.
+  func release() async -> Bool {
+    job?.cancel()
+    suspended = true
+    await job?.value
+    await rememberNow()
+    guard location == nil, libraryFailure != nil else { return true }
+    suspended = false
+    guard confirmClose() else { return false }
+    suspended = true
+    return true
   }
   func rememberNow() async {
     guard let memory else { return }
@@ -475,7 +492,7 @@ extension Player: Transport {
     for title in [location == nil ? "Save…" : "Save a Copy…", "Discard", "Cancel"] {
       alert.addButton(withTitle: title)
     }
-    switch alert.runModal() {
+    switch ask(alert) {
     case .alertFirstButtonReturn: return save(copy: location != nil)
     case .alertSecondButtonReturn: return true
     default: return false

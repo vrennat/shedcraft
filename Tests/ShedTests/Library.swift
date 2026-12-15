@@ -340,3 +340,92 @@ private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
   #expect(again.p.bpm == 130 && again.p.grid == 4410)
   again.close()
 }
+
+@MainActor private func blockedSession(_ dir: URL) async throws -> (Session, Shelf) {
+  // A file where the library's folder should be, so every write fails.
+  let blocked = dir.appending(path: "Library")
+  try Data().write(to: blocked)
+  let shelf = Shelf(Library(folder: blocked))
+  let file = dir.appending(path: "Song.wav")
+  try fixture(2).write(file)
+  let session = Session(
+    try await Track.open(file, library: shelf.library), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: shelf)
+  return (session, shelf)
+}
+
+@Test @MainActor func songChangesRunOneAtATime() async {
+  let changes = SongChanges()
+  var log = [String]()
+  let first = changes.run {
+    log.append("first starts")
+    try? await Task.sleep(for: .milliseconds(50))
+    log.append("first ends")
+    return true
+  }
+  let second = changes.run {
+    log.append("second")
+    return false
+  }
+  #expect(changes.busy)
+  let results = (await first.value, await second.value)
+  #expect(results == (true, false))
+  #expect(log == ["first starts", "first ends", "second"] && !changes.busy)
+}
+
+@Test @MainActor func closingThenQuittingAsksOnce() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let (session, shelf) = try await blockedSession(dir)
+  let document = PracticeDocument(shelf: shelf, youtube: YouTubeImport())
+  // The app sets this when it makes the window; the window is never shown here.
+  document.window.isReleasedWhenClosed = false
+  document.session = session
+  var prompts = 0
+  session.ask = { _ in
+    prompts += 1
+    return prompts == 1 ? .alertThirdButtonReturn : .alertSecondButtonReturn
+  }
+  // Cancel keeps the song open and playable.
+  #expect(!(await document.quit().value))
+  #expect(document.session === session && !session.suspended && prompts == 1)
+  // Discard on close; the quit queued behind it finds nothing left to ask about.
+  let close = document.closeWindow()
+  let quit = document.quit()
+  let closed = await close.value
+  let quitted = await quit.value
+  #expect(closed && quitted)
+  #expect(prompts == 2 && document.session == nil && !document.loading)
+}
+
+@Test @MainActor func aFailedWriteWhileSwitchingAsksBeforeLeaving() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let (session, _) = try await blockedSession(dir)
+  var prompts = 0
+  session.ask = { _ in
+    prompts += 1
+    return .alertThirdButtonReturn
+  }
+  #expect(session.libraryFailure == nil)
+  #expect(!(await session.release()))
+  #expect(prompts == 1 && session.libraryFailure != nil && !session.suspended)
+}
+
+@Test @MainActor func editsDuringTheSaveWaitAreWrittenBeforeTheSwitch() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let shelf = Shelf(Library(folder: dir.appending(path: "Library")))
+  let file = dir.appending(path: "Song.wav")
+  try fixture(2).write(file)
+  let session = Session(
+    try await Track.open(file, library: shelf.library), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: shelf)
+  session.edit { $0.speedRatio = 0.7 }
+  #expect(await session.settle())
+  // While the prompt or the write was under way.
+  session.edit { $0.speedRatio = 0.6 }
+  #expect(await session.release())
+  #expect(try await Track.open(file, library: shelf.library).project.speedRatio == 0.6)
+  session.close()
+}

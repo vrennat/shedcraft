@@ -182,5 +182,10 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
 - After review: closing, quitting or switching songs first writes the song to
   the library and waits, so a reopen never reads older state and a failed final
   write turns into the usual save prompt. Unreadable stored state is moved to
-  `Library/Set aside` instead of deleted. The library has no size limit; stems make each analyzed song a few
+  `Library/Set aside` instead of deleted.
+- After re-review: opening, closing, quitting and launch recovery run as one
+  queue of song changes (`SongChanges`), each starting only when the one before
+  has finished, so a quit behind a close or switch never asks about a song
+  already left or still being stopped. Switching writes the old song again after
+  stopping it, and if that write fails it asks to save before leaving. The library has no size limit; stems make each analyzed song a few
   hundred megabytes until its row is removed.
