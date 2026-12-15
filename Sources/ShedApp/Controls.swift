@@ -298,8 +298,6 @@ private struct ProjectStatus: View {
         Text("Shift-drag to scrub    ·    Drag to loop    ·    Space to play or stop")
       }
       Spacer(minLength: 2)
-      Button(s.dirty ? "Save project •" : "Save project") { s.save() }.fixedSize()
-        .tip("Save project", "Save the recording's practice settings and chart.", keys: ["⌘S"])
     }
     .font(.caption).foregroundStyle(Color.ink).controlSize(.small)
     .padding(.horizontal, 12).frame(height: 26).background(Color.console)

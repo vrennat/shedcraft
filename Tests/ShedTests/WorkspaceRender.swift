@@ -116,7 +116,7 @@ private struct SilentTransport: Transport {
   }
   session.rollCache.entries[session.rollInput]?.notes = notes
   session.message =
-    "Detected 400 beats. Bar lines now follow the recording (Undo to revert). Chords and 4 sections are in the chart."
+    "Detected 400 beats. Bar lines now follow the recording (Undo to revert)."
   var scope = [Float]()
   for i in 0..<4096 {
     let t = 2 * Double.pi * Double(i) / source.sampleRate

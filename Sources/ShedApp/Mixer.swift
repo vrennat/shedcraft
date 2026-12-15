@@ -63,10 +63,7 @@ extension Session {
     edit(arriving: true) { $0 = next }
     // The chart is where chords appear, so show it.
     if !rollVisible { chartVisible = true }
-    let found =
-      next.sections.count > 1
-      ? "Chords and \(next.sections.count) sections are in the chart."
-      : "Chords are in the chart. No distinct sections were found."
+    let found = next.sections.count > 1 ? "" : "No distinct sections were found."
     let tip =
       stems.contains { $0.track.external == nil } ? "" : "Separate stems first for better chords."
     message = [lead, found, tip].filter { !$0.isEmpty }.joined(separator: " ")
