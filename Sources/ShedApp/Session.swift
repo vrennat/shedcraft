@@ -169,8 +169,7 @@ extension Player: Transport {
     if dirty && p != snapshot.state { checkpoint() }
     send(frame: frame)
   }
-  convenience init(_ track: Track, url: URL, recovery: RecoverySnapshot) throws {
-    let player = try Player(track)
+  convenience init(live track: Track, url: URL, player: Player, recovery: RecoverySnapshot) {
     self.init(track, url: url, player: player, recovery: recovery)
     prepareRoll()
     do {

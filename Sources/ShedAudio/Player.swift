@@ -65,7 +65,21 @@ private func stage(
   return true
 }
 
+/// Runs blocking work on a dispatch thread so the caller's actor stays responsive.
+func offMain<T>(_ work: @escaping @Sendable () throws -> sending T) async throws -> sending T {
+  try await withCheckedThrowingContinuation { continuation in
+    DispatchQueue.global(qos: .userInitiated).async {
+      do { continuation.resume(returning: try work()) } catch { continuation.resume(throwing: error) }
+    }
+  }
+}
+
 public final class Player {
+  /// Starting the engine waits on CoreAudio, which can stall behind a system prompt or a slow
+  /// device, so the app never does it on the main thread.
+  public static func open(_ track: Track) async throws -> sending Player {
+    try await offMain { try Player(track) }
+  }
   private var microphone: Microphone?
   public var inputRunning: Bool { microphone?.running == true }
   public func startInput() throws -> Bool {
