@@ -32,3 +32,7 @@ conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments
 8. **No backwards compatibility before 1.0** (Tanner). There are no saved projects to protect: change the project format and internal interfaces outright, with no fallbacks, migrations or legacy readers.
 9. **Live displays never pause for input** (Tanner). Anything that redraws on a clock uses `liveTimer`, or `DisplayRefresh` for what follows the screen's refresh rate, so it keeps moving during drags, sliders and menus.
 10. **The app may ship weights** (Tanner, 2026-12-14). Bundling or downloading them is fine wherever it makes sense, especially for anything custom-trained. This replaces "ship no model weights" in amendment 2; the rest of that amendment stands.
+
+## Amendment (2026-12-15)
+
+11. **Build recording-synced notation and piano roll editing now** (Tanner). This supersedes the founding notation schedule for the native staff and guitar/bass tab viewer and editing transcribed notes in the piano roll. Keep edits with the song through analysis and include them in MusicXML and MIDI. Direct score and tab entry remain outside this change.
