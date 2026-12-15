@@ -96,7 +96,7 @@ and always open with the mic off. Shedcraft neither saves nor sends mic audio.
 - Drag the overview box to move the window. Drag either edge to resize it.
 - Scroll horizontally or vertically to pan. Pinch or hold Command or Option
   while scrolling to zoom around the pointer.
-- Command-Plus and Command-Minus zoom at the playhead, or at the centre if the
+- Command-Plus and Command-Minus zoom at the playhead, or at the center if the
   playhead is offscreen. Z fits A–B and X restores the previous window.
 - F toggles Follow. Panning pauses it until you play again or press F.
 

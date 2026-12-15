@@ -639,11 +639,11 @@ private struct EqualizerCurve: View {
       with: .color(Color.signal.opacity(s.mix[equalizer: s.eqTarget].bypassed ? 0.3 : 1)),
       lineWidth: 2)
     for band in bands {
-      let centre = point(band, size)
+      let center = point(band, size)
       let radius: CGFloat = band.slot == selected ? 7 : 5.5
       let knob = Path(
         ellipseIn: CGRect(
-          x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+          x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
       context.fill(knob, with: .color(color(band.slot).opacity(band.isEnabled ? 1 : 0.25)))
       context.stroke(
         knob, with: .color(.white.opacity(band.slot == selected ? 1 : 0.6)),

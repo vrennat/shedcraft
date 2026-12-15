@@ -2,7 +2,7 @@ import ShedCore
 import SwiftUI
 
 extension Color {
-  // Okabe-Ito, so stems stay distinct with colour-vision deficiencies.
+  // Okabe-Ito, so stems stay distinct with color-vision deficiencies.
   static let drums = Color(red: 0.34, green: 0.71, blue: 0.91)
   static let bass = Color(red: 0, green: 0.62, blue: 0.45)
   static let vocals = Color(red: 0.80, green: 0.47, blue: 0.65)
@@ -44,7 +44,7 @@ enum GainTaper {
   }
 }
 
-/// A compact on/off button that fills with colour when on.
+/// A compact on/off button that fills with color when on.
 struct Chip: View {
   let title: String
   @Binding var isOn: Bool

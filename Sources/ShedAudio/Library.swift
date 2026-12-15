@@ -18,7 +18,7 @@ public struct LibrarySummary: Codable, Equatable, Sendable {
   public var opened: Date
   /// The whole song's peaks, 0–255.
   public var waveform: [UInt8]
-  /// The loop being practised, as fractions of the song.
+  /// The loop being practiced, as fractions of the song.
   public var loop: ClosedRange<Double>?
   public var musicalKey: String?
   public var bpm: Double?

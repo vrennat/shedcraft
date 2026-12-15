@@ -60,7 +60,7 @@ final class TipView: NSView {
 }
 
 enum TipPlacement {
-  /// Centred below the control, flipped above it where the bounds end. AppKit coordinates.
+  /// Centered below the control, flipped above it where the bounds end. AppKit coordinates.
   static func origin(anchor: CGRect, size: CGSize, bounds: CGRect) -> CGPoint {
     let gap: CGFloat = 6, margin: CGFloat = 8
     let x = max(

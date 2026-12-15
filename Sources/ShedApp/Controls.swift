@@ -31,7 +31,7 @@ extension Color {
   }
 
   static func section(_ section: SongSection, in sections: [SongSection]) -> Color {
-    // Reprises share their colour even if the lengths differ.
+    // Reprises share their color even if the lengths differ.
     let index = sections.firstIndex { $0.label == section.label } ?? 0
     return palette[index % palette.count]
   }
@@ -345,7 +345,7 @@ private struct TimelineControls: View {
       Button("Zoom out", systemImage: "minus.magnifyingglass") { s.zoomTime(0.5) }
         .tip("Zoom out", "Scroll to pan. Pinch or ⌘/⌥-scroll to zoom at the pointer.", keys: ["⌘−"])
       Button("Zoom in", systemImage: "plus.magnifyingglass") { s.zoomTime(2) }
-        .tip("Zoom in", "Zoom around the playhead or the centre of the view.", keys: ["⌘+"])
+        .tip("Zoom in", "Zoom around the playhead or the center of the view.", keys: ["⌘+"])
       Button("Fit A–B", systemImage: "arrow.left.and.right.square") {
         s.timeline.fit(s.p.a..<s.p.b)
       }.tip("Fit A–B", "Zoom to the selected loop.", keys: ["Z"])

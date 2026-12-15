@@ -13,7 +13,7 @@ private struct QuietPlayer: Transport {
   }
 }
 
-@MainActor private func practise(
+@MainActor private func practice(
   _ url: URL, in dir: URL, shelf: Shelf, _ change: (Session) -> Void = { _ in }
 ) async throws -> Session {
   let track = try await Track.open(url, library: shelf.library)
@@ -37,7 +37,7 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   let file = dir.appending(path: "Night Drive [dQw4w9WgXcQ].wav")
   try fixture(2).write(file)
   var stem: StemAsset?
-  let first = try await practise(file, in: dir, shelf: shelf) { session in
+  let first = try await practice(file, in: dir, shelf: shelf) { session in
     #expect(session.track.diskState == nil)
     let asset = try? StemAsset(
       session.track.pcm, kind: .bass, generator: "fixture", source: session.p.primarySource)
@@ -81,7 +81,7 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   let file = dir.appending(path: "Song.wav")
   try fixture(2).write(file)
   let project = dir.appending(path: "Song.shed")
-  let session = try await practise(file, in: dir, shelf: shelf) { session in
+  let session = try await practice(file, in: dir, shelf: shelf) { session in
     session.select(12000, 36000)
     session.flushCheckpoint()
     try? session.write(to: project, copy: false)
@@ -109,8 +109,8 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   let project = dir.appending(path: "Saved.shed")
   let opened = try await Track.open(file)
   try opened.save(opened.project, to: project)
-  _ = try await practise(file, in: dir, shelf: shelf)
-  _ = try await practise(project, in: dir, shelf: shelf)
+  _ = try await practice(file, in: dir, shelf: shelf)
+  _ = try await practice(project, in: dir, shelf: shelf)
   await shelf.reload()
   #expect(Set(shelf.entries.map(\.summary.origin)) == [.file, .project])
   for entry in shelf.entries { shelf.remove(entry) }
@@ -150,7 +150,7 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
 
   #expect(library.entries().isEmpty)
   #expect(library.state(for: hash) == nil)
-  _ = try await practise(file, in: dir, shelf: shelf) { session in
+  _ = try await practice(file, in: dir, shelf: shelf) { session in
     #expect(session.track.diskState == nil)
     session.select(12000, 36000)
   }
@@ -172,7 +172,7 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   let shelf = Shelf(Library(folder: dir.appending(path: "Library")))
   let file = dir.appending(path: "Song.wav")
   try fixture(2).write(file)
-  _ = try await practise(file, in: dir, shelf: shelf)
+  _ = try await practice(file, in: dir, shelf: shelf)
   try FileManager.default.removeItem(at: file)
   await shelf.reload()
   #expect(shelf.entries.count == 1 && shelf.entries.first?.location == nil)
@@ -430,7 +430,7 @@ private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
   session.close()
 }
 
-@Test @MainActor func practisingAPartFramesItInTheWaveform() async throws {
+@Test @MainActor func practicingAPartFramesItInTheWaveform() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let file = dir.appending(path: "Song.wav")
@@ -441,7 +441,7 @@ private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
     recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: shelf)
   let second = Int64(session.rate)
   #expect(session.timeline.visible.end < 30 * second)
-  session.practise(20 * second, 30 * second)
+  session.practice(20 * second, 30 * second)
   let page = session.timeline.visible
   #expect(page.start == 20 * second - second / 2 && page.end == 30 * second + second / 2)
   #expect(session.loopBounds == 20 * second...30 * second && !session.timeline.paused)

@@ -260,7 +260,7 @@ struct SectionStrip: View {
           let span = max(0, song.x(section.endFrame, width) - x - 1)
           let tint = Color.section(section, in: sections)
           Button {
-            s.practise(section.startFrame, section.endFrame)
+            s.practice(section.startFrame, section.endFrame)
           } label: {
             SectionName(label: section.label)
               .foregroundStyle(tint).frame(width: span, height: 20)

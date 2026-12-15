@@ -204,7 +204,7 @@ private struct RemoveButton: View {
   }
 }
 
-/// The whole song, with the loop being practised drawn in the loop colour.
+/// The whole song, with the loop being practiced drawn in the loop color.
 private struct SongWave: View {
   let waveform: [UInt8]
   let loop: ClosedRange<Double>?
@@ -240,7 +240,7 @@ private struct FirstSong: View {
     VStack(spacing: 32) {
       StemSketch().frame(width: 560, height: 176)
       VStack(spacing: 8) {
-        Text("Practise along with any song").font(.system(size: 26, weight: .semibold))
+        Text("Practice along with any song").font(.system(size: 26, weight: .semibold))
         Text("Split it into drums, bass, vocals and the rest. Loop a part and slow it down.")
           .font(.system(size: 14)).foregroundStyle(Color.ink)
       }
@@ -267,7 +267,7 @@ private struct FirstSong: View {
   }
 }
 
-/// Four stems of an imagined song in their own colours, with a practice loop.
+/// Four stems of an imagined song in their own colors, with a practice loop.
 private struct StemSketch: View {
   var body: some View {
     Canvas { context, size in
