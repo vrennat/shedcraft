@@ -67,6 +67,7 @@ struct TransportBar: View {
         Divider().frame(height: 42)
       }
       TempoControl(s: s)
+      Spacer(minLength: 0)
       SpeedControl(s: s)
       PitchControl(s: s)
     }
@@ -202,43 +203,93 @@ private struct TempoControl: View {
   }
 }
 
+/// A value between its two step buttons, with its own reset.
+private struct StepGroup<Header: View>: View {
+  let value: ScrubValue
+  let less, more: Step
+  let reset: Step
+  @ViewBuilder let header: Header
+
+  struct Step {
+    let title: String
+    var detail: String?
+    var keys: [String] = []
+    let enabled: Bool
+    let run: () -> Void
+  }
+
+  var body: some View {
+    VStack(spacing: 4) {
+      HStack(spacing: 4) { header }.lineLimit(1).frame(height: 16)
+      HStack(spacing: 4) {
+        button(less, "minus")
+        value.prominent().frame(width: 66)
+        button(more, "plus")
+        button(reset, "arrow.counterclockwise", width: 22, filled: false)
+      }
+    }.frame(width: 152)
+  }
+
+  private func button(_ step: Step, _ symbol: String, width: CGFloat = 26, filled: Bool = true)
+    -> some View
+  {
+    Button(action: step.run) {
+      Image(systemName: symbol).font(.system(size: 12, weight: .bold))
+        .frame(width: width, height: 30)
+        .background(.primary.opacity(filled ? 0.07 : 0), in: .rect(cornerRadius: 5))
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain).disabled(!step.enabled).opacity(step.enabled ? 1 : 0.35)
+    .accessibilityLabel(step.title)
+    .tip(step.title, step.detail, keys: step.keys)
+  }
+}
+
 private struct SpeedControl: View {
   @State private var trainer = false
   let s: Session
 
   var body: some View {
-    VStack(spacing: 4) {
-      HStack(spacing: 4) {
-        Button {
-          trainer.toggle()
-        } label: {
-          HStack(spacing: 4) {
-            caption("Speed")
-            Image(systemName: s.p.trainer ? "arrow.up.right.circle.fill" : "chevron.down")
-              .foregroundStyle(s.p.trainer ? Color.loopInk : .ink)
-            if s.p.trainer { Text("\(s.p.target)%").font(.caption).foregroundStyle(Color.loopInk) }
-          }
-        }.buttonStyle(.plain).accessibilityLabel("Speed trainer")
-          .tip("Speed trainer", "Raise playback speed automatically after repeated loops.")
-          .popover(isPresented: $trainer) { SpeedTrainer(s: s) }
-        Spacer(minLength: 0)
-        Button("\(Int((s.speed * 100).rounded()))%") { s.perform(.normal) }
-          .font(.system(size: 13, weight: .bold).monospacedDigit())
-          .buttonStyle(.plain).accessibilityLabel("Reset playback speed")
-          .tip("Normal speed", "Click for 100%. − and = step slower and faster.", keys: ["0"])
+    // The number is the speed you set. The trainer can be playing a faster one.
+    let percent = (s.p.speedRatio * 100).rounded()
+    let live = (s.speed * 100).rounded()
+    StepGroup(
+      value: ScrubValue.linear(
+        "Playback speed", "\(Int(percent))%",
+        value: Binding(
+          get: { percent },
+          set: { value in s.edit { $0.speedRatio = value / 100 } }),
+        range: 25...200, step: 1, reset: 100, perPoint: 0.5),
+      less: .init(
+        title: "Slower", detail: "5% slower. Option-click for 1%.", keys: ["−"],
+        enabled: percent > 25
+      ) { s.perform(.slower, fine: NSEvent.modifierFlags.contains(.option)) },
+      more: .init(
+        title: "Faster", detail: "5% faster. Option-click for 1%.", keys: ["="],
+        enabled: percent < 200
+      ) { s.perform(.faster, fine: NSEvent.modifierFlags.contains(.option)) },
+      reset: .init(title: "Normal speed", keys: ["0"], enabled: percent != 100) {
+        s.perform(.normal)
       }
-      Fader(
-        position: Binding(
-          get: { (s.p.speedRatio - 0.25) / 1.75 },
-          set: { value in
-            let next = (value * 175 + 25).rounded() / 100
-            if s.p.speedRatio != next { s.edit { $0.speedRatio = next } }
-          }), rest: 75.0 / 175, step: 1.0 / 175
-      )
-      .accessibilityLabel("Speed")
-      .accessibilityValue("\(Int((s.p.speedRatio * 100).rounded())) percent")
-      .tip("Playback speed", "Double-click for normal speed.", keys: ["−", "="])
-    }.frame(minWidth: 100, maxWidth: .infinity)
+    ) {
+      Button {
+        trainer.toggle()
+      } label: {
+        HStack(spacing: 4) {
+          caption("Speed")
+          Image(systemName: s.p.trainer ? "arrow.up.right.circle.fill" : "chevron.down")
+            .font(.system(size: s.p.trainer ? 11 : 8))
+            .foregroundStyle(s.p.trainer ? Color.loopInk : .ink)
+          if s.p.trainer { Text("\(s.p.target)%").font(.caption).foregroundStyle(Color.loopInk) }
+        }
+      }.buttonStyle(.plain).accessibilityLabel("Speed trainer")
+        .tip("Speed trainer", "Raise playback speed automatically after repeated loops.")
+        .popover(isPresented: $trainer) { SpeedTrainer(s: s) }
+      if s.p.trainer && live != percent {
+        Text("now \(Int(live))%").font(.caption.bold().monospacedDigit())
+          .foregroundStyle(Color.cue)
+      }
+    }
   }
 }
 
@@ -247,23 +298,35 @@ private struct PitchControl: View {
   @State private var open = false
 
   var body: some View {
-    VStack(spacing: 4) {
+    let value = ScrubValue.integer(
+      "Pitch in semitones", "\(s.p.semitones) st",
+      value: s.binding(\.semitones), range: -12...12, reset: 0)
+    let tuned = s.tone || s.p.snap || s.p.cents != 0
+    StepGroup(
+      value: value,
+      less: .init(title: "Pitch down", keys: [";"], enabled: s.p.semitones > -12) {
+        s.perform(.down)
+      },
+      more: .init(title: "Pitch up", keys: ["'"], enabled: s.p.semitones < 12) {
+        s.perform(.up)
+      },
+      reset: .init(
+        title: "No transposition", detail: "Fine tuning is kept.",
+        enabled: s.p.semitones != 0
+      ) { s.edit { $0.semitones = 0 } }
+    ) {
       Button {
         open.toggle()
       } label: {
         HStack(spacing: 3) {
           caption("Pitch")
-          Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(Color.ink)
-        }
+          Image(systemName: "chevron.down").font(.system(size: 8))
+        }.foregroundStyle(tuned ? Color.cue : .ink)
       }.buttonStyle(.plain)
         .tip("Tuning", "Fine pitch, concert pitch correction and reference tone.")
         .popover(isPresented: $open) { tuning }
-      ScrubValue.integer(
-        "Pitch in semitones", "\(s.p.semitones) st",
-        value: s.binding(\.semitones), range: -12...12, reset: 0
-      )
-      .foregroundStyle(s.tone || s.p.snap || s.p.cents != 0 ? Color.cue : .primary)
-    }.frame(width: 72)
+      if !s.p.keys.isEmpty { KeyReadout(s: s) }
+    }
   }
 
   private var tuning: some View {
@@ -292,5 +355,24 @@ private struct PitchControl: View {
         .accessibilityValue("\(Int(s.p.cents)) cents")
       }
     }.padding(16).frame(width: 240)
+  }
+}
+
+/// The key being heard, after transposing.
+private struct KeyReadout: View {
+  let s: Session
+
+  var body: some View {
+    // Only a song that changes key needs to follow the playhead.
+    let keys = s.p.keys
+    let key =
+      keys.count > 1
+      ? keys.first { $0.startFrame <= s.frame && s.frame < $0.endFrame } : keys.first
+    if let key {
+      let name = ChordSymbol.name(key.tonicPitchClass + s.p.semitones)
+        .replacingOccurrences(of: "b", with: "♭").replacingOccurrences(of: "#", with: "♯")
+      Text(name + (key.isMinor ? " minor" : " major"))
+        .font(.caption.bold()).foregroundStyle(Color.ink)
+    }
   }
 }

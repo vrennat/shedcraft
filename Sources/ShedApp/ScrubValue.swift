@@ -12,6 +12,8 @@ struct ScrubValue: View {
   let move: (Double) -> Void
   let type: (String) -> Void
   let reset: () -> Void
+  var font = Font.caption.monospacedDigit()
+  var height: CGFloat = 22
   @State private var start: Double?
   @State private var typing: String?
   @FocusState private var focused: Bool
@@ -32,14 +34,22 @@ struct ScrubValue: View {
           .pointerStyle(.frameResize(position: .top))
       }
     }
-    .font(.caption.monospacedDigit())
-    .frame(maxWidth: .infinity, minHeight: 22)
+    .font(font)
+    .frame(maxWidth: .infinity, minHeight: height)
     .background(.primary.opacity(0.07), in: .rect(cornerRadius: 5))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(label)
     .accessibilityValue(text)
     .accessibilityAdjustableAction { move(position + ($0 == .increment ? step : -step)) }
     .tip(label, "Drag to change, Shift for fine steps. Click to type, Option-click to reset.")
+  }
+
+  /// The size of a headline control, such as the transport's speed and pitch.
+  func prominent() -> ScrubValue {
+    var copy = self
+    copy.font = .system(size: 17, weight: .semibold).monospacedDigit()
+    copy.height = 30
+    return copy
   }
 
   private var drag: some Gesture {
