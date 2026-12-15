@@ -13,7 +13,9 @@ import Testing
 /// `SHED_AUDIO=<folder>` first caches any recording in it that is missing,
 /// using the installed models. `SHED_REFERENCE=<file.json>` supplies known
 /// facts per recording: `{"name": {"key": "Dm", "bpm": 136, "chords": ["Dm"]}}`.
-/// Audio, caches and references stay outside the repository. A recording with a
+/// `SHED_SPLIT=dev` scores odd-numbered pieces, `held` even-numbered ones, so
+/// that tuning never sees the second half. Audio, caches and references stay
+/// outside the repository. A recording with a
 /// `name.truth.json` beside it (see `Render.swift`) is scored on everything, and
 /// so is one with a `name.json` in the dataset eval layout (times in seconds,
 /// Harte chord and key labels; `scripts/eval-data.py` writes it).
@@ -111,35 +113,39 @@ private func prepare(_ audio: URL, into cache: URL) async throws {
     model: splitModel.model, archive: try #require(try splitModel.installed()))
   for file in missing {
     let name = file.deletingPathExtension().lastPathComponent
-    let track = try await Track.open(file)
-    var project = track.project
-    let beats = try await tracker.track(track.pcm) { _ in }
-    try project.replaceGrid(
-      BeatGrid.detected(
-        beats.beats, downbeats: beats.downbeats, generator: "cache",
-        source: project.primarySource))
-    let stems = try await demucs.split(
-      track.pcm, source: project.primarySource, progress: { _ in })
-    let harmony = try #require(AnalysisActor.harmony(stems, source: project.primarySource))
-    let samples = harmony.left + harmony.right
-    try samples.withUnsafeBufferPointer { Data(buffer: $0) }.write(
-      to: cache.appending(path: name + ".f32"))
-    let grid = project.resolvedGrid
-    let cached = Cached(
-      rate: harmony.rate, typicalBPM: grid.typicalBPM(rate: harmony.rate) ?? 0,
-      beats: grid.beats.map(\.sourceFrame),
-      downbeats: grid.beats.filter(\.isDownbeat).map(\.sourceFrame), meter: grid.meter.numerator)
-    try JSONEncoder().encode(cached).write(to: cache.appending(path: name + ".json"))
-    let composed = file.deletingPathExtension().appendingPathExtension("truth.json")
-    let annotated = file.deletingPathExtension().appendingPathExtension("json")
-    let target = cache.appending(path: name + ".truth.json")
-    if FileManager.default.fileExists(atPath: composed.path) {
-      try FileManager.default.copyItem(at: composed, to: target)
-    } else if let data = try? Data(contentsOf: annotated) {
-      let annotation = try JSONDecoder().decode(Annotation.self, from: data)
-      try JSONEncoder().encode(truth(annotation)).write(to: target)
+    do {
+      let track = try await Track.open(file)
+      var project = track.project
+      let beats = try await tracker.track(track.pcm) { _ in }
+      try project.replaceGrid(
+        BeatGrid.detected(
+          beats.beats, downbeats: beats.downbeats, generator: "cache",
+          source: project.primarySource))
+      let stems = try await demucs.split(
+        track.pcm, source: project.primarySource, progress: { _ in })
+      let harmony = try #require(AnalysisActor.harmony(stems, source: project.primarySource))
+      let samples = harmony.left + harmony.right
+      try samples.withUnsafeBufferPointer { Data(buffer: $0) }.write(
+        to: cache.appending(path: name + ".f32"))
+      let grid = project.resolvedGrid
+      let cached = Cached(
+        rate: harmony.rate, typicalBPM: grid.typicalBPM(rate: harmony.rate) ?? 0,
+        beats: grid.beats.map(\.sourceFrame),
+        downbeats: grid.beats.filter(\.isDownbeat).map(\.sourceFrame), meter: grid.meter.numerator)
+      try JSONEncoder().encode(cached).write(to: cache.appending(path: name + ".json"))
+      let composed = file.deletingPathExtension().appendingPathExtension("truth.json")
+      let annotated = file.deletingPathExtension().appendingPathExtension("json")
+      let target = cache.appending(path: name + ".truth.json")
+      if FileManager.default.fileExists(atPath: composed.path) {
+        try FileManager.default.copyItem(at: composed, to: target)
+      } else if let data = try? Data(contentsOf: annotated) {
+        let annotation = try JSONDecoder().decode(Annotation.self, from: data)
+        try JSONEncoder().encode(truth(annotation)).write(to: target)
+      }
+      print("Tracks cached", name)
+    } catch {
+      print("Tracks skipped", name, error)
     }
-    print("Tracks cached", name)
   }
 }
 
@@ -185,10 +191,15 @@ func tracks() async throws {
   ).filter { $0.pathExtension == "json" && !$0.lastPathComponent.hasSuffix(".truth.json") }
     .sorted { $0.lastPathComponent < $1.lastPathComponent }
   try #require(!metadata.isEmpty)
+  let split = environment["SHED_SPLIT"]
 
   var totals = [String: [Double]]()
   for file in metadata {
     let name = file.deletingPathExtension().lastPathComponent
+    // The piece's number; Schubert's singers of one song share it.
+    let number = Int(
+      name.replacingOccurrences(of: "D911-", with: "").drop { !$0.isNumber }.prefix { $0.isNumber })
+    if let split, let number, (number % 2 == 1) != (split == "dev") { continue }
     let cached = try JSONDecoder().decode(Cached.self, from: Data(contentsOf: file))
     let data = try Data(contentsOf: file.deletingPathExtension().appendingPathExtension("f32"))
     let samples = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
@@ -214,14 +225,20 @@ func tracks() async throws {
       {
         record(metric, value)
       }
-      record("beatF", beatF(cached.beats, truth.beats, rate: cached.rate))
-      record(
-        "downbeatF",
-        beatF(
-          cached.downbeats,
-          truth.downbeats ?? truth.beats.indices.filter { $0 % 4 == 0 }.map { truth.beats[$0] },
-          rate: cached.rate))
-      record("tempo", abs(cached.typicalBPM / truth.bpm - 1) < 0.04 ? 1 : 0)
+      if !truth.beats.isEmpty {
+        record("beatF", beatF(cached.beats, truth.beats, rate: cached.rate))
+      }
+      if !(truth.downbeats ?? truth.beats).isEmpty {
+        record(
+          "downbeatF",
+          beatF(
+            cached.downbeats,
+            truth.downbeats ?? truth.beats.indices.filter { $0 % 4 == 0 }.map { truth.beats[$0] },
+            rate: cached.rate))
+      }
+      if truth.bpm > 0 {
+        record("tempo", abs(cached.typicalBPM / truth.bpm - 1) < 0.04 ? 1 : 0)
+      }
       // Keys that change are scored by the time each found key overlaps them.
       if let keys = truth.keys {
         var right = 0.0
@@ -235,6 +252,10 @@ func tracks() async throws {
           }
         }
         record("key", right / keys.reduce(0) { $0 + $1.end - $1.start })
+        line.append(
+          "(want "
+            + keys.map { pitchClasses[$0.tonic] + ($0.minor ? "m" : "") }.prefix(4)
+            .joined(separator: " ") + ")")
       }
     }
     let key = found.keys.first
