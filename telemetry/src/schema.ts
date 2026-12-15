@@ -26,10 +26,6 @@ const event = z.discriminatedUnion("name", [
     durationMs,
   }),
   z.strictObject({
-    name: z.literal("stretch_engine"),
-    engine: z.enum(["signalsmith", "bungee", "au_time_pitch"]),
-  }),
-  z.strictObject({
     name: z.literal("installed_models"),
     models: boundedArray(model, model.options.length).refine(ids => new Set(ids).size === ids.length),
   }),

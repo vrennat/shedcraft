@@ -113,7 +113,7 @@ extension Player: Transport {
       if stem != nil && p[equalizer: stem] != old { p.originalMix = false }
     }
   }
-  var engineFailure = ""
+  var playbackFailure = ""
   var importProgress: ImportProgress?
   /// When the import's chart landed, so what it brings can fade in rather than pop.
   @ObservationIgnored var chartLanded: ContinuousClock.Instant?
@@ -251,12 +251,7 @@ extension Player: Transport {
     snapshot = recovery
     recovered = recovery.state != nil
     assets = track.assets
-    var project = track.project
-    if track.diskState == nil, let value = UserDefaults.standard.string(forKey: "stretchEngine"),
-      let engine = StretchEngine(rawValue: value)
-    {
-      project.engine = engine
-    }
+    let project = track.project
     timelineAnchor = project.anchor
     timelineSections = project.sections
     timelineMarkers = project.markers
@@ -313,7 +308,7 @@ extension Player: Transport {
       meters.update(levels, rate: rate, elapsed: min(since, 0.1))
       meteredAt = time
     }
-    if player.renderFailed { engineFailure = "Render failed. Try another engine." }
+    if player.renderFailed { playbackFailure = "Could not render audio." }
     guard let pos = player.poll(at: time) else { return }
     if mic.armed != pos.armed { mic.armed = pos.armed }
     if mic.signalPresent != pos.signalPresent { mic.signalPresent = pos.signalPresent }
@@ -434,7 +429,7 @@ extension Player: Transport {
   }
   func send(frame: Int64 = -1, playing: Int32 = -1) {
     if !player.send(monitor, audio: audio, tone: tone, frame: frame, playing: playing) {
-      engineFailure = "Could not start \(p.engine.rawValue). Try another engine."
+      playbackFailure = "Could not update playback."
     }
   }
   func binding<T>(_ key: WritableKeyPath<Project, T>) -> Binding<T> {
@@ -448,15 +443,6 @@ extension Player: Transport {
     var next = p
     change(&next)
     guard old != next, (try? next.validate()) != nil else { return }
-    if old.engine != next.engine {
-      var candidate = next
-      if missingStems { candidate.stems = [] }
-      guard player.send(candidate, audio: audio, tone: tone, frame: -1, playing: -1) else {
-        engineFailure = "\(next.engine.rawValue) unavailable. Keeping \(old.engine.rawValue)."
-        return
-      }
-      engineFailure = ""
-    }
     // Only the first change of a drag is recorded, so undo returns to where it started.
     // Undo and redo always record, to build each other's history.
     // Moving around and practice settings are not edits of the song, so they stay out.
@@ -478,7 +464,7 @@ extension Player: Transport {
     p = next
     let restore = (undo.isUndoing || undo.isRedoing) && old.anchor != p.anchor
     if restore { frame = p.anchor }
-    if old.engine == next.engine || restore { send(frame: restore ? p.anchor : -1) }
+    send(frame: restore ? p.anchor : -1)
     checkpointDue = true
     flushCheckpoint()
     autosave?.cancel()

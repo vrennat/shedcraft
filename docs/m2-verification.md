@@ -77,6 +77,18 @@ test ran. A missing archive skips only that test. The license gate passed.
 
 ## Drum lock and performance
 
+**AUTimePitch follow-up · 2026-12-15.** On Apple Silicon running macOS 27.2,
+the same four-stem fixture passed with AUTimePitch alone. At both 50% and
+100% speed, shifting by −3 semitones left every drum sample bit-identical
+to the zero-shift render at that speed. All five clicks matched at each
+speed, and the 440 Hz channel shifted by −300 cents within 2 cents. The
+same bit comparison passed when the key changed during the second click
+of ongoing playback. Previously that edit reset the entire bank. The graph
+now changes stem pitch in place. A separate test changes pitch, switches
+from original to stems and mutes a stem while checking transport and ramps.
+
+### Historical M2 measurements
+
 The stereo fixture isolates five decaying 1.2 kHz clicks on the left and
 440 Hz on the right across four stem voices. Compare against zero shift at
 the same speed. Each locked drum channel was sample-identical including all
@@ -210,8 +222,8 @@ swift test --build-system native --skip-build --disable-xctest --filter checkSte
    for repeated loads in one process. Measure cold and warm MLX and
    self-converted Core ML against PyTorch FP32, per-stem null residual and
    bass SDR below 200 Hz. No MLX dependency or weights were available here.
-3. Check live engine switching and drum lock by ear including AUTimePitch,
-   bass audition, imported offsets, MIDI and text focus. Complete the blind
-   triplets. Measure 10 minutes of four-stem shifted playback with HAL
+3. Check live pitch changes and drum lock by ear with AUTimePitch,
+   bass audition, imported offsets, MIDI and text focus. Run a human
+   listening test. Measure 10 minutes of four-stem shifted playback with HAL
    overload monitoring, and run RTSan on supported LLVM. Validate window
    layout, quit during separation, scoped bookmarks and signed packaging.

@@ -22,7 +22,6 @@ whole batch. This example includes every event shape.
     { "name": "hang", "maxDurationMs": 2600, "count": 2 },
     { "name": "audio_overload", "count": 4 },
     { "name": "timing", "operation": "open", "durationMs": 140 },
-    { "name": "stretch_engine", "engine": "signalsmith" },
     { "name": "installed_models", "models": ["beat_this_small0", "basic_pitch"] },
     { "name": "feature_use", "feature": "loop", "count": 8 }
   ]
@@ -38,7 +37,7 @@ whole batch. This example includes every event shape.
   counting each event without a count as one. Durations are integer milliseconds
   0–86,400,000. Report the longest hang in `maxDurationMs`.
 - `kind` accepts `signal`, `exception`, `other`. `operation` accepts `open`,
-  `separation`, `analysis`. `engine` accepts `signalsmith`, `bungee`, `au_time_pitch`.
+  `separation`, `analysis`.
 - `models` is a unique subset of `beat_this_small0`, `basic_pitch`,
   `htdemucs_v4_4stem`, `btc`, `roformer`. Use `[]` for none.
 - `feature` accepts `play`, `loop`, `stretch`, `pitch_shift`, `marker`, `export`,

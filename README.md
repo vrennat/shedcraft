@@ -217,9 +217,9 @@ original playing only **All** is heard, and changing a stem's band switches to
 the stems. They are saved with the song and with projects, and exports
 include them.
 
-Settings selects the stretch engine for new recordings and for the current
-song, including during a loop. Projects remember the selection.
-Signalsmith is the default. Bungee and Apple's AUTimePitch are alternatives.
+Shedcraft uses Apple’s AUTimePitch for playback and export. Each stem follows
+the song’s speed. **Follow Global Pitch** starts off for drums and on for the
+other stems, so you can change keys without transposing the drums.
 
 Open **Mix** (or **Original**) beside the stem strips and pick Drums, Bass, Vocals
 or Other under **Replace a stem with a file** to load each part.
@@ -262,7 +262,7 @@ Testing and the C++ render probe. Use `--already-restricted` inside an existing
 outbound-denied sandbox. RTSan requires a compatible Clang or Homebrew LLVM 20+.
 See the [M1 results and manual checks](docs/m1-verification.md),
 [M2 results](docs/m2-verification.md), [M3 results](docs/m3-verification.md),
-[M4 results](docs/m4-verification.md), [M5 results](docs/m5-verification.md) and [blind listening protocol](docs/bakeoff.md).
+[M4 results](docs/m4-verification.md), [M5 results](docs/m5-verification.md) and [blind listening results](docs/bakeoff.md).
 
 To score tempo, beats, chords, keys and sections against public datasets:
 

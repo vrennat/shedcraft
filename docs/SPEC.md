@@ -14,7 +14,7 @@ Shedcraft is a free, open-source, native macOS practice and ear-transcription ap
 | ID | MS | Trace | v1 Capability | Acceptance Check & Measurement |
 |---|---|---|---|---|
 | `PB-01` | M1 | Base | Open `AVFoundation` audio (`WAV`, `AIFF`, `CAF`, `FLAC`, `ALAC`, `MP3`, `M4A`, `.mp4`/`.mov` audio); zoomed + overview waveform; click/drag seek; tape-anchor play/stop. | Repeated seeks to `sourceFrame` `K` (incl. VBR MP3) have `0` sample drift; measure and report 5-min FLAC open-to-play latency (`n=5`, mean ± sd). |
-| `PB-02` | M1 | the first tester #5 | Independent real-time speed (`25–200%`) and pitch (`±12 st`, `±50¢`) behind `TimeStretcher`. | Engine picked by M1 blind test at `25/50/70%`; duration within `±0.5%` at `25/50/150%`; `440 Hz` sine `±7 st` within `±1¢`; live sliders move click-free. |
+| `PB-02` | M1 | the first tester #5 | Independent real-time speed (`25–200%`) and pitch (`±12 st`, `±50¢`) with Apple `AUTimePitch`. | Duration within `±0.5%` at `25/50/150%`; `440 Hz` sine `±7 st` within `±1¢`; live sliders move click-free. |
 | `PB-03` | M1 | Base | Global tuning offset detection (`±50¢`, `A = xxx.x Hz`) on import; 1-click `Snap to A440` + reference tone. | Recovers synthetic detuned fixtures (`-35¢` to `+42¢`) within `±5¢`; enabling snap brings output within `±5¢` of `440.0 Hz`. |
 | `PB-04` | M1 | Base, the first tester #1 | Drag A–B loop (`5 ms` equal-power crossfade), saved named loops, section/bar/beat markers, tap tempo, beat-grid metronome, count-in. | Loop wrap has no step `> -60 dBFS`; marker `sourceFrame`s stay invariant across speed changes; 5 taps at `500 ms` yield `120.0 ± 0.5 BPM`. |
 | `PB-05` | M1 | Base | Single-key transport/loop/stem hotkeys + `CoreMIDI` Note/CC learn (HID keystroke pedals work natively). | Bound MIDI CC toggles transport while a text field holds focus; measure and report MIDI-to-audio response (`n=10`, mean ± sd). |
@@ -23,7 +23,7 @@ Shedcraft is a free, open-source, native macOS practice and ear-transcription ap
 | `LF-01` | M1 | Base | Offline processed audio bounce of active loop or full track (speed, pitch, stem mix, EQ) to `WAV` or `M4A`. | Exporting a `10.0 s` loop at `50%` speed writes a valid `20.00 ± 0.05 s` audio file. |
 | `LF-02` | M1 | Base | `.shed` directory package (`project.json` + `cache/`), security-scoped source bookmark, atomic debounced autosave, `UndoManager`; offline default. | Save/reopen restores state identically without altering source `mtime` or `SHA-256`; test suite passes with outbound network blocked. |
 | `ST-01` | M2 | the first tester #3 | 1-click pinned HTTPS `htdemucs` download (`SHA-256` + license sheet); background 4-stem split with progress/cancel; gain/mute/solo/`+8va` bass; external stem import. | All 4 stem WAVs match `primarySource.frameCount` (`0` mismatch); bad `SHA-256` rejected; cancel deletes `.tmp`; measure and report split time (`n=5`, mean ± sd) and peak RSS. |
-| `ST-02` | M2 | the first tester #6 | Drum-locked pitch shift: per-stem `Follow Global Pitch` toggle (`Drums` off default, harmonic stems on) via matched-latency stretchers. | Drum-click + `440 Hz` sine at `-3 st`: click pitch unchanged, sine `-300 ± 2¢`, click onsets within `<= 1 ms` of unshifted render at `50%` and `100%` speed. |
+| `ST-02` | M2 | the first tester #6 | Drum-locked pitch shift: per-stem `Follow Global Pitch` toggle (`Drums` off default, harmonic stems on) with one `AUTimePitch` per stem. | Drum-click + `440 Hz` sine at `-3 st`: sine `-300 ± 2¢` and locked drum samples bit-identical to the unshifted render at the same speed (`50%` and `100%`). |
 | `AN-01` | M3 | the first tester #1, #2 | Bundled `Beat This!` (`small0` Core ML) variable-tempo beat/downbeat grid, meter selector, draggable user-locked barlines. | Core ML matches upstream PyTorch `small0` beat F1 within `±1%` on 5 fixtures; dragging bar `K` locks it and re-interpolates unlocked beats between locks. |
 | `AN-02` | M3 | the first tester #2 | Beat-aligned chords (bundled CQT-Viterbi DSP; optional `BTC` download), key estimate, inline edit, per-section Roman progressions + Concert/Roman/Nashville toggle. | Emits beat-snapped `ChordEvent`s; `-2 st` global shift transposes Concert labels (`Fm7` to `Ebm7`) with Roman fixed; measure and report WCSR on CC0 Billboard subset. |
 | `AN-03` | M3 | the first tester #1 | Beat-synchronous chroma self-similarity + Foote novelty downbeat-aligned repetition blocks (`A`, `B`, `C`, user-renamable). | Sections tile `[0, frameCount]` contiguously on downbeats with `0` overlap; clicking any section block sets `activeLoop` to `[startFrame, endFrame]`. |
@@ -61,14 +61,14 @@ Target **macOS 15.0+ (Sequoia)** on **Apple Silicon (`arm64`, M1+)** with **Swif
 | Target | Language | Responsibility & Dependency Boundary |
 |---|---|---|
 | `ShedCore` | Swift 6 | Domain models (`Codable`, `Sendable`), `.shed` I/O, MusicXML 4.0 `<harmony>` & MIDI writers, key/Roman math, undo. (`Foundation` only.) |
-| `ShedDSP` | C++20 + `Accelerate` | `TimeStretcher` engines, multi-stem render callback, crossfader, 5-band EQ, M/S matrix, A440, CQT, mic stop detector, `SPSCQueue`. (Zero Swift/ObjC.) |
+| `ShedDSP` | C++20 + `Accelerate` | Apple `AUTimePitch`, multi-stem render callback, crossfader, 5-band EQ, M/S matrix, A440, CQT, mic stop detector, `SPSCQueue`. (Zero Swift/ObjC.) |
 | `ShedAudio` | Swift 6 + Core Audio | `AVAudioEngine`/`AVAudioSourceNode`, duplex mic setup, BT HFP input check, `AVFoundation` decode & offline bounce, `CoreMIDI` learn. (`ShedCore`, `ShedDSP`.) |
 | `ShedAnalysis` | Swift 6 + Core ML/MLX | `ModelDownloadManager`, `AnalysisActor`, `BeatTracker`, `ChordRecognizer`, `SectionSegmenter`, `StemSeparator`, `NoteTranscriber`. (`ShedCore`, `ShedDSP`.) |
 | `ShedApp` | Swift 6 (AppKit/Metal/SwiftUI) | Document window, `MTKView` waveform & piano roll, SwiftUI toolbar/mixer/Chord Chart, `NSPrintOperation` PDF print, settings. |
 
 ### 3.2 Audio Graph & Real-Time Thread Rules
 
-Separate `AVAudioPlayerNode`s cannot hold sub-millisecond phase alignment across 4 stems during live speed, pitch, or loop jumps. One C++20 `AudioTransportGraph::render` callback inside a single `AVAudioSourceNode` drives all active stems from one master `Int64` `sourceFrame` cursor. Decode active audio and stems into contiguous RAM buffers (16-bit PCM or float32; 5 min × 4 stereo stems at 48 kHz int16 is ~230 MB) or stream via a pre-allocated ring buffer (no `mmap` loop-pinning threads in v1). For **drum-locked pitch (`ST-02`)**, run every active stem through its own `TimeStretcher` instance with identical block/window latency at `speedRatio`; stems with `Follow Global Pitch = false` (`Drums` default) pass `pitchSemitones = 0` for sample-matched group delay.
+Separate `AVAudioPlayerNode`s cannot hold sub-millisecond phase alignment across 4 stems during live speed, pitch, or loop jumps. One C++20 `AudioTransportGraph::render` callback inside a single `AVAudioSourceNode` drives all active stems from one master `Int64` `sourceFrame` cursor. Decode active audio and stems into contiguous RAM buffers (16-bit PCM or float32; 5 min × 4 stereo stems at 48 kHz int16 is ~230 MB) or stream via a pre-allocated ring buffer (no `mmap` loop-pinning threads in v1). For **drum-locked pitch (`ST-02`)**, give each active stem its own `AUTimePitch` at the shared `speedRatio`. Discard the reported latency after each reset. Stems with `Follow Global Pitch = false` (drums by default) receive zero global transposition.
 
 **Five mandatory real-time audio-thread rules:**
 1. **No heap activity:** Zero `malloc`, `new`, `free`, Swift COW copies, or ARC retain/release in render or mic callbacks; pre-allocate buffers in `prepare(maxFrames:sampleRate:)`.
@@ -77,9 +77,9 @@ Separate `AVAudioPlayerNode`s cannot hold sub-millisecond phase alignment across
 4. **Click-free transitions:** `5 ms` equal-power crossfades on loop wraps and seeks; `10 ms` linear ramps on stem gain/mute/solo changes.
 5. **Sanitizer verification:** Run `ShedDSPTests` with `-fsanitize=realtime` (RTSan) under Xcode `clang` if supported, otherwise Homebrew LLVM 20+ in CI.
 
-### 3.3 Engine Protocols & Core AI Seam
+### 3.3 Audio Processing and ML Protocols
 
-- **`TimeStretcher` (C++ interface):** `prepare(sampleRate, channels, maxBlockFrames)`, `setSpeedAndPitch(speedRatio, semitones, preserveFormants)`, `latencyFrames()`, `process(...)`, `reset()`. Wraps `SignalsmithStretch`, `Bungee`, and Apple `AUTimePitch` in M1 so one flag swaps engines.
+- **Time stretching:** The C++ graph uses the macOS `NewTimePitch` Audio Unit for live playback and offline export. A counting probe replaces it in the loop test to verify that wraps do not repeat pre-roll.
 - **ML protocols (`Sendable` Swift):** `StemSeparator`, `BeatTracker`, `ChordRecognizer`, `NoteTranscriber`. On macOS 15+, bundled small models (`Beat This!`, `Basic Pitch`) run on `CoreML`, while separation runs via vendored `kylehowells/demucs-mlx-swift` (`MIT`, bundling `mlx.metallib`) benchmarked in M2 against Core ML `htdemucs` (`onnxruntime` + CoreML EP remains a fallback). Isolating inference behind these four protocols lets Shedcraft add `@available(macOS 27, *)` **Apple Core AI** (`torch.export`) runners later without touching domain or UI code.
 
 ### 3.4 Stem-Gated Mic Auto-Restart (`PR-01`, M4)
@@ -98,7 +98,7 @@ v1 scopes `PR-01` to **headphones or direct instrument/line input** (zero speake
 
 ## 4. Dependencies, Models & Licensing Summary
 
-- **System & bundled code:** Apple SDKs (`CoreAudio`, `AVFoundation`, `Accelerate`, `CoreML`, `Metal`, `CoreMIDI`), `Signalsmith Stretch` (`MIT`), `Bungee` (`MPL-2.0` file-level copyleft, compatible with `Apache-2.0`/`MIT`), vendored `mlx-swift` + `kylehowells/demucs-mlx-swift` (`MIT`, bundling `mlx.metallib`), and first-party DSP MIR (`Apache-2.0`, chord templates calibrated only on `CC0` McGill Billboard + synthetic audio).
+- **System & bundled code:** Apple SDKs (`CoreAudio`, `AVFoundation`, `Accelerate`, `CoreML`, `Metal`, `CoreMIDI`), vendored `mlx-swift` + `kylehowells/demucs-mlx-swift` (`MIT`, bundling `mlx.metallib`), and first-party DSP MIR (`Apache-2.0`, chord templates calibrated only on `CC0` McGill Billboard + synthetic audio).
 - **Bundled model weights (explicit permissive grants):** `Beat This! small0` (`MIT` code and weights, ~8.1 MB Core ML converted from official checkpoint via `Scripts/convert-beat-this.py`, with CPJKU training-audio notice) and Spotify `Basic Pitch` (`Apache-2.0` code and weights, ~742 KB official Core ML `.mlpackage`).
 - **1-click optional user downloads only (never in Git or `.dmg`):** `HTDemucs v4` (`MIT` code; upstream weights license "not clear" / `MUSDB18-HQ` research-only, ~85 MB, pre-download personal/research-use disclosure) and optional `BTC-ISMIR19` (`MIT` code; unstated weights license, verified against Python reference before registry inclusion).
 - See [SPEC-APPENDIX.md](SPEC-APPENDIX.md) §A.6 for the full license audit table and disqualified components (`GPL`/`AGPL`/`LGPL` and `NC`/unverified exclusions).
@@ -109,8 +109,8 @@ v1 scopes `PR-01` to **headphones or direct instrument/line input** (zero speake
 
 There is no infrastructure-only `M0`. Every milestone ships a runnable `Shedcraft.app` for the first tester, gated by CI checks.
 
-### M1 — Practice Player & Time-Stretch Bake-Off (No ML)
-- **Day-1 Spike:** Implement `TimeStretcher` for `Signalsmith Stretch`, `Bungee`, and `AUTimePitch`. Render randomized blind WAV triplets at `25%`, `50%`, and `70%` speed on 3 clips (drum groove, acoustic guitar, exposed vocal) and measure/report CPU load (`n=5`, mean ± sd). Tanner and the first tester pick the default (and optional scrub) engine; log choice, clip notes, and author in `docs/decisions-log.md`.
+### M1 — Practice Player & Time Stretching (No ML)
+- **Time stretching:** Tanner chose Apple’s system Audio Unit after the [blind comparison](bakeoff.md) at `25%`, `50%` and `70%` speed. See [amendment 11](DECISIONS.md). Measure and report CPU load (`n=5`, mean ± sample SD).
 - **Deliverables:** `ShedCore`, `ShedDSP`, `ShedAudio`, `ShedApp` (macOS 15+, `arm64`); single-callback C++20 `AVAudioSourceNode`; `PB-01..06`, `PR-02`, `LF-01..02`; `Scripts/check-licenses.sh` CI gate (verified first against a known-positive mock `GPL-3.0` fixture).
 - **Exit Gates:** All §1.1 checks for `PB-01..06`, `PR-02`, `LF-01..02`; 10-min looped soak with `0` Core Audio overload callbacks (`xruns`); RTSan pass on `ShedDSPTests`; full test suite passes under outbound-network sandbox denial (verified first against a known-positive socket attempt); independent `adversarial-reviewer` check on `.shed` persistence and source immutability. Measure and report (`n=5`, mean ± sd): cold launch time, 5-min FLAC open-to-play latency, single-stem DSP CPU %. **Human gate:** the first tester practices one real song for 20 min on a signed/notarized build (§6 Q1) and lists top 3 annoyances; fix all 3 before M2.
 
@@ -138,7 +138,7 @@ There is no infrastructure-only `M0`. Every milestone ships a runnable `Shedcraf
 Ordered by downstream impact (one-way setup and identity decisions first):
 
 1. **Developer ID notarization for the first tester's M1–M5 builds (affects M1 CI immediately):** Ad-hoc builds are free locally, but Gatekeeper blocks downloaded `.dmg`s on the first tester's Mac without `xattr -cr` or System Settings bypasses; notarization needs Tanner's Apple Developer ID certificate (`USD 99/yr`) and App Store Connect API credentials. *Recommendation:* Enable **Developer ID signing and notarization in M1**.
-2. **Repository license — `Apache-2.0` vs `MIT` (one-way once external PRs land):** `MIT` is shorter; `Apache-2.0` links cleanly with `MIT`, `BSD`, and `MPL-2.0` (`Bungee`) while adding an explicit patent grant and patent-litigation termination clause. *Recommendation:* Confirm **`Apache-2.0`**.
+2. **Repository license — `Apache-2.0` vs `MIT` (one-way once external PRs land):** `MIT` is shorter; `Apache-2.0` links cleanly with `MIT`, `BSD`, and `MPL-2.0` while adding an explicit patent grant and patent-litigation termination clause. *Recommendation:* Confirm **`Apache-2.0`**.
 3. **Product name & identifiers — `Shedcraft` (`org.shedcraft.macos`, `.shed`) (one-way at v1 release):** `Shedcraft` has zero music/software collisions (physical garden-shed builders only; Appendix §A.4), whereas `Staffwright` and `PickupBar` have zero cross-industry hits. *Recommendation:* Keep **`Shedcraft`** (switch to `Staffwright` before M5 only if cross-industry uniqueness matters).
 4. **`v1.x` synced score/tab viewer (`NT-02`) — `alphaTab` (`MPL-2.0`) vs `OSMD` (`BSD-3`):** `alphaTab` renders staff + tab, imports `.gp` + MusicXML, and has a sync cursor, but v1.9+ draws a small `alphaTab.net` credit on scores `> 10` bars or `> 2` tracks and plans a `CPAL-1.0` move (existing `MPL-2.0` releases stay `MPL-2.0`). `OSMD` has no badge but supports MusicXML only with weaker tab. *Recommendation:* Target a **pinned `MPL-2.0` `alphaTab`** release if the credit badge is acceptable; else **`OSMD`**.
 5. **External `yt-dlp` helper (`LF-04`) timing — `v1` vs `v1.x`:** [DECISIONS.md](DECISIONS.md#L6) allows calling a user-installed `yt-dlp`, saving Terminal steps at the cost of external-process UI/error handling in v1. *Recommendation:* Defer `LF-04` to **`v1.x`** and keep v1 strictly local files (with a 3-line `yt-dlp` doc snippet).
@@ -149,7 +149,6 @@ Ordered by downstream impact (one-way setup and identity decisions first):
 
 - Local inputs: [DECISIONS.md](DECISIONS.md), 
 - Transcribe! baseline & history: https://www.seventhstring.com/xscribe/overview.html · https://www.seventhstring.com/xscribe/history.html
-- Time-stretchers: https://github.com/Signalsmith-Audio/signalsmith-stretch (`MIT`, `0.75–1.5x` guidance) · https://github.com/bungee-audio-stretch/bungee (`MPL-2.0`)
 - Demucs & MLX Swift: https://github.com/adefossez/demucs · https://huggingface.co/adefossez/HTDemucs/discussions/1 · https://github.com/kylehowells/demucs-mlx-swift · https://github.com/ml-explore/mlx-swift
 - MIR models: https://github.com/CPJKU/beat_this (`MIT` code & weights) · https://github.com/spotify/basic-pitch (`Apache-2.0` Core ML) · https://github.com/jayg996/BTC-ISMIR19 (`MIT` code, unstated weights)
 - Apple WWDC26 Machine Learning / Core AI: https://developer.apple.com/wwdc26/guides/machine-learning/

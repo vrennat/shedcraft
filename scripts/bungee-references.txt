@@ -1,5 +1,0 @@
-Sources/ShedDSP/vendor/bungee/LICENSE:68:    means either the GNU General Public License, Version 2.0, the GNU
-Sources/ShedDSP/vendor/bungee/VENDORED.md:8:| Eigen headers (`eigen/Eigen`) | https://github.com/eigenteam/eigen-git-mirror | c29c800126982c561e8d0b9255dc65474cd98de3 | MPL-2.0; build with `EIGEN_MPL2_ONLY` so no LGPL file can be included |
-Sources/ShedDSP/vendor/bungee/eigen/COPYING.MPL2:68:    means either the GNU General Public License, Version 2.0, the GNU
-Sources/ShedDSP/vendor/bungee/eigen/Eigen/src/IterativeLinearSolvers/IncompleteLUT.h:93: *  released under the terms of the GNU LGPL:
-Sources/ShedDSP/vendor/bungee/pffft/README.md:23:GNU GPL , which means that it cannot be used in non open-source

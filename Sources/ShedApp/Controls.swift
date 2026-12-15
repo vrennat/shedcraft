@@ -272,11 +272,10 @@ private struct ProjectStatus: View {
 
   var body: some View {
     HStack(spacing: 8) {
-      if !s.engineFailure.isEmpty {
+      if !s.playbackFailure.isEmpty {
         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.cue)
-        Text(s.engineFailure).lineLimit(1).tip("Playback engine", s.engineFailure)
-        EnginePicker(label: "Switch engine", selection: s.binding(\.engine)).fixedSize()
-        Button("Dismiss", systemImage: "xmark") { s.engineFailure = "" }
+        Text(s.playbackFailure).lineLimit(1).tip("Playback", s.playbackFailure)
+        Button("Dismiss", systemImage: "xmark") { s.playbackFailure = "" }
           .labelStyle(.iconOnly).buttonStyle(.plain)
       } else if s.job != nil {
         if let progress = s.importProgress {

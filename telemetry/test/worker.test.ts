@@ -118,7 +118,7 @@ it.each([
   { events: [{ name: "hang", maxDurationMs: 10, count: 1, stackTrace: "private" }] },
   { events: [{ name: "crash", kind: "other", count: 1, fileName: "private" }] },
   { events: [{ name: "timing", operation: "open", durationMs: -1 }] },
-  { events: [{ name: "stretch_engine", engine: "/Users/private" }] },
+  { events: [{ name: "stretch_engine", engine: "au_time_pitch" }] },
   { events: [{ name: "installed_models", models: ["secret"] }] },
   { events: [{ name: "installed_models", models: ["btc", "btc"] }] },
   { events: [{ name: "feature_use", feature: "loop", count: 1.5 }] },
