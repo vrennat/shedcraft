@@ -13,7 +13,7 @@ struct Equalizer: View {
       VStack(spacing: 5) {
         HStack(spacing: 8) {
           EQTargets(s: s)
-          EQCaption(s: s, meters: s.meters)
+          EQCaption(s: s)
         }
         EQGraph(s: s, selected: $selected)
       }
@@ -104,21 +104,14 @@ private struct EQTarget: View {
   }
 }
 
-/// What the curve changes and what the spectrum behind it shows.
+/// Says so when a stem is being edited while the original plays.
 private struct EQCaption: View {
   let s: Session
-  let meters: Meters
   var body: some View {
-    Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    let waiting = s.eqTarget != nil && s.p.originalMix
+    Text(waiting ? "Playing the original. Changing a band switches to the stems." : "")
+      .font(.caption).foregroundStyle(.secondary).lineLimit(1)
       .frame(maxWidth: .infinity, alignment: .trailing)
-  }
-  private var text: String {
-    guard let stem = s.eqTarget else { return "Spectrum of what you hear" }
-    let name = stem.rawValue
-    if s.p.originalMix { return "Playing the original. Changing a band switches to the stems." }
-    return meters.spectrumSource == stem
-      ? "Spectrum of the \(name) stem after its equalizer"
-      : "Spectrum of what you hear"
   }
 }
 
