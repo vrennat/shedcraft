@@ -541,11 +541,14 @@ extension Player: Transport {
 }
 
 extension BeatGrid {
-  /// Median beat spacing, so stray detections do not skew the readout.
+  /// The mean of the beat gaps near the median. The median alone snaps to the
+  /// beat model's 20 ms steps, and the plain mean follows missed or extra beats.
   func typicalBPM(rate: Double) -> Double? {
     guard beats.count > 1 else { return nil }
     let gaps = zip(beats, beats.dropFirst()).map { $1.sourceFrame - $0.sourceFrame }.sorted()
-    let median = gaps[gaps.count / 2]
-    return median > 0 ? 60 * rate / Double(median) : nil
+    let median = Double(gaps[gaps.count / 2])
+    let steady = gaps.filter { abs(Double($0) - median) <= 0.15 * median }
+    let mean = Double(steady.reduce(0, +)) / Double(max(1, steady.count))
+    return mean > 0 ? 60 * rate / mean : nil
   }
 }
