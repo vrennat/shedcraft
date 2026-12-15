@@ -68,9 +68,7 @@ extension Session {
       ? "Chords and \(next.sections.count) sections are in the chart."
       : "Chords are in the chart. No distinct sections were found."
     let tip =
-      stems.contains { $0.track.external == nil }
-      ? "Automatic results need checking."
-      : "Separate stems first for better chords."
+      stems.contains { $0.track.external == nil } ? "" : "Separate stems first for better chords."
     message = [lead, found, tip].filter { !$0.isEmpty }.joined(separator: " ")
   }
 
