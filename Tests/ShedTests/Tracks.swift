@@ -191,7 +191,7 @@ func tracks() async throws {
   ).filter { $0.pathExtension == "json" && !$0.lastPathComponent.hasSuffix(".truth.json") }
     .sorted { $0.lastPathComponent < $1.lastPathComponent }
   try #require(!metadata.isEmpty)
-  let split = environment["SHED_SPLIT"]
+  let split = environment["SHED_SPLIT"].flatMap { $0.isEmpty ? nil : $0 }
 
   var totals = [String: [Double]]()
   for file in metadata {
