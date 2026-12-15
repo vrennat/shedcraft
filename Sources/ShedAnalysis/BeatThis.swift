@@ -282,7 +282,7 @@ public struct BeatThis: BeatTracker {
     let positions = downbeats.compactMap { beats.firstIndex(of: $0) }
     if positions.count > 4 {  // too few to establish a meter
       let strength = beats.map { time in
-        let i = Int(time.rounded())
+        let i = Int((time * 50).rounded())  // times are seconds, logits are 50 fps
         return logits.1[max(0, i - 2)...min(logits.1.count - 1, i + 2)].max()!
       }
       downbeats = barlines(strength, meter: meter(positions)).map { beats[$0] }

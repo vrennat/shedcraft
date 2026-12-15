@@ -219,3 +219,18 @@ func museScoreNoteImport() async throws {
   let midi = try NoteMIDI.encode(selected, range: range, rate: 48000, grid: nil)
   #expect(midi.range(of: Data([0, 0x90, 33, 88])) != nil)
 }
+
+@Test func theFittedKeyRangeStaysPutWhileTheNotesStillFit() {
+  func notes(_ keys: [Int]) -> [PitchNote] {
+    keys.map { PitchNote(key: $0, start: 0, end: 100, bends: [], strength: 0.8) }
+  }
+  let fit = KeyFit()
+  let first = fit.range(for: notes([48, 60]), bass: false)
+  // A passage with fewer notes, all still inside, does not change the range.
+  #expect(fit.range(for: notes([50, 58]), bass: false) == first)
+  // A note outside it does.
+  #expect(fit.range(for: notes([48, 72]), bass: false).high >= 72)
+  // So does a range that has become far too wide.
+  let wide = fit.range(for: notes([30, 90]), bass: false)
+  #expect(fit.range(for: notes([60, 64]), bass: false).count < wide.count)
+}

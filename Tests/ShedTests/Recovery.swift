@@ -7,7 +7,7 @@ import Testing
 
 private final class SpyPlayer: Transport {
   var renderFailed = false
-  func poll() -> Position? { nil }
+  func poll(at time: Double) -> Position? { nil }
   var frame: Int64 = -1
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     if frame >= 0 { self.frame = frame }
@@ -67,6 +67,67 @@ private final class SpyPlayer: Transport {
   #expect(player.frame == 4500 && session.frame == 4500)
 }
 
+@Test @MainActor func dragIsOneUndoStep() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let url = dir.appendingPathComponent("test.wav")
+  try fixture().write(url)
+  let session = Session(
+    try await Track.open(url), url: url, player: SpyPlayer(), recovery: RecoverySnapshot(in: dir))
+  var held = false
+  session.holding = { held }
+  // Each pointer movement arrives in its own run loop turn, as in the app.
+  func turn() { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+  func drag(_ speeds: [Double]) {
+    held = true
+    for speed in speeds {
+      session.edit { $0.speedRatio = speed }
+      turn()
+    }
+    held = false
+    session.flushCheckpoint()
+    turn()
+  }
+  drag([0.95, 0.9, 0.85])
+  drag([0.8, 0.75])
+  session.undo.undo()
+  #expect(session.p.speedRatio == 0.85)
+  session.undo.undo()
+  #expect(session.p.speedRatio == 1)
+  session.undo.redo()
+  #expect(session.p.speedRatio == 0.85)
+  session.undo.redo()
+  #expect(session.p.speedRatio == 0.75)
+}
+
+@Test @MainActor func resultArrivingMidDragKeepsItsOwnUndoStep() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let url = dir.appendingPathComponent("test.wav")
+  try fixture().write(url)
+  let session = Session(
+    try await Track.open(url), url: url, player: SpyPlayer(), recovery: RecoverySnapshot(in: dir))
+  var held = false
+  session.holding = { held }
+  func turn() { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+  held = true
+  session.edit { $0.speedRatio = 0.9 }
+  turn()
+  session.edit(arriving: true) { $0.bpm = 97 }
+  turn()
+  session.edit { $0.speedRatio = 0.8 }
+  turn()
+  held = false
+  session.flushCheckpoint()
+  turn()
+  session.undo.undo()
+  #expect(session.p.speedRatio == 0.9 && session.p.bpm == 97)
+  session.undo.undo()
+  #expect(session.p.speedRatio == 0.9 && session.p.bpm == 120)
+  session.undo.undo()
+  #expect(session.p.speedRatio == 1 && session.p.bpm == 120)
+}
+
 @Test @MainActor func recoveredCopyAndCleanup() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
@@ -121,4 +182,29 @@ private final class SpyPlayer: Transport {
   #expect(throws: Error.self) { try snapshot.update(p, assets: [:]) }
   #expect(throws: Error.self) { try snapshot.discard() }
   #expect(try PackageStore.read(snapshot.url) == newer)
+}
+
+@Test @MainActor func draggingDefersTheRecoveryWrite() async throws {
+  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let url = folder.appending(path: "test.wav")
+  try fixture(1).write(url)
+  let session = Session(
+    try await Track.open(url), url: url, player: SpyPlayer(),
+    recovery: RecoverySnapshot(in: folder.appending(path: "Recovery")))
+  defer { session.close() }
+  var held = true
+  session.holding = { held }
+  func written() -> Int {
+    let files = try? FileManager.default.contentsOfDirectory(
+      atPath: folder.appending(path: "Recovery").path)
+    return files?.filter { $0.hasSuffix(".shed") }.count ?? 0
+  }
+  session.edit { $0.semitones = 2 }
+  session.flushCheckpoint()
+  #expect(written() == 0)
+  held = false
+  session.flushCheckpoint()
+  #expect(written() == 1)
 }

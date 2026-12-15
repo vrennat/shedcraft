@@ -18,7 +18,10 @@ public struct Track: Sendable {
     while let data = try file.read(upToCount: 1 << 20), !data.isEmpty { hash.update(data: data) }
     return hash.finalize().map { String(format: "%02x", $0) }.joined()
   }
-  public static func open(_ url: URL, reselecting source: URL? = nil) async throws -> Track {
+  /// A recording the library remembers opens with the state it was left in.
+  public static func open(_ url: URL, reselecting source: URL? = nil, library: Library? = nil)
+    async throws -> Track
+  {
     if url.pathExtension.lowercased() == "shed" {
       let project = try PackageStore.read(url)
       if let source {
@@ -35,11 +38,11 @@ public struct Track: Sendable {
         throw SourceAccessError.reselect
       }
     }
-    return try await load(url, nil, refresh: false)
+    return try await load(url, nil, refresh: false, library: library)
   }
-  static func load(_ url: URL, _ saved: Project?, refresh: Bool, root: URL? = nil) async throws
-    -> Track
-  {
+  static func load(
+    _ url: URL, _ saved: Project?, refresh: Bool, root: URL? = nil, library: Library? = nil
+  ) async throws -> Track {
     guard url.isFileURL, try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
     else { throw CocoaError(.fileReadCorruptFile) }
     let fm = FileManager.default
@@ -48,6 +51,17 @@ public struct Track: Sendable {
     if let saved, saved.primarySource.sha256 != hash { throw CocoaError(.fileReadCorruptFile) }
     let pcm = try await PCM.decode(url)
     let n = pcm.left.count
+    var saved = saved
+    var refresh = refresh
+    var root = root
+    if saved == nil, let library, let state = library.state(for: hash),
+      state.primarySource.frameCount == Int64(n), state.primarySource.sampleRate == pcm.rate
+    {
+      // The recording may have moved since, so it gets a new bookmark.
+      saved = state
+      refresh = true
+      root = library.package(for: hash)
+    }
     var project =
       try saved
       ?? Project(

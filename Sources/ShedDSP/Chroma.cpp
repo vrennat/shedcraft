@@ -36,6 +36,45 @@ struct Kernel {
     return std::sqrt(a * a + b * b);
   }
 };
+
+// A played note sounds its overtones too: the fifth (3rd partial) and major
+// third (5th) otherwise read as notes of their own, which turns minor chords
+// major. Explain each spectrum as a non-negative mix of harmonic notes and
+// keep only the fundamentals (after Mauch and Dixon's NNLS chroma).
+constexpr int kNotes = 72;
+constexpr int kPartials[] = {0, 12, 19, 24, 28, 31};
+constexpr float kDecay = .6f;
+constexpr float kLeak = .55f;
+
+void fundamentals(const float *spectrum, float *x) {
+  float target[kNotes]{}, model[kNotes], ratio[kNotes];
+  float weight = 1;
+  for (int offset : kPartials) {
+    for (int n = 0; n + offset < kNotes; ++n)
+      target[n] += weight * spectrum[n + offset];
+    weight *= kDecay;
+  }
+  std::copy_n(spectrum, kNotes, x);
+  // Multiplicative updates keep every activation non-negative.
+  for (int iteration = 0; iteration < 30; ++iteration) {
+    std::fill_n(model, kNotes, 0.f);
+    weight = 1;
+    for (int offset : kPartials) {
+      for (int n = 0; n + offset < kNotes; ++n)
+        model[n + offset] += weight * x[n];
+      weight *= kDecay;
+    }
+    std::fill_n(ratio, kNotes, 0.f);
+    weight = 1;
+    for (int offset : kPartials) {
+      for (int n = 0; n + offset < kNotes; ++n)
+        ratio[n] += weight * model[n + offset];
+      weight *= kDecay;
+    }
+    for (int n = 0; n < kNotes; ++n)
+      x[n] = ratio[n] > 0 ? x[n] * target[n] / ratio[n] : 0;
+  }
+}
 } // namespace
 
 struct ShedChroma {
@@ -74,13 +113,16 @@ void shedChromaRead(const ShedChroma *bank, const float *left,
                     .5f;
     }
     // Suppress adjacent leakage, retaining both notes of a semitone dyad.
-    for (int i = 0; i < 72; ++i) {
-      float x = bins[i + 1] - .55f * std::max(bins[i], bins[i + 2]);
-      if (x > 0 && std::isfinite(x)) {
-        chroma[i % 12] += x / windows;
-        if (i < 24)
-          bass[i % 12] += x / windows;
-      }
+    float spectrum[kNotes], notes[kNotes];
+    for (int i = 0; i < kNotes; ++i) {
+      float x = bins[i + 1] - kLeak * std::max(bins[i], bins[i + 2]);
+      spectrum[i] = x > 0 && std::isfinite(x) ? x : 0;
+    }
+    fundamentals(spectrum, notes);
+    for (int i = 0; i < kNotes; ++i) {
+      chroma[i % 12] += notes[i] / windows;
+      if (i < 24)
+        bass[i % 12] += notes[i] / windows;
     }
   }
 }

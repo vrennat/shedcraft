@@ -109,7 +109,7 @@ struct HarmonyTests {
     p.bpm = 240
     let actor = AnalysisActor()
     let chart = try await actor.analyze(pcm, project: p) { _ in }
-    #expect(chart.sections.map(\.label) == ["Chorus", "Part B", "Chorus", "Outro"])
+    #expect(chart.sections.map(\.label) == ["Chorus", "Interlude", "Chorus", "Outro"])
     #expect(chart.sections.map(\.startFrame) == [0, 64000, 128000, 192000])
     #expect(chart.sections.map(\.endFrame) == [64000, 128000, 192000, 256000])
     try chart.applying(to: p).validate()
@@ -219,7 +219,7 @@ extension HarmonyTests {
       let norm = sqrt(x.reduce(0) { $0 + $1 * $1 })
       return BeatFeatures(
         start: 0, end: 1, chroma: x.map { $0 / norm }, bass: [Double](repeating: 0, count: 12),
-        downbeat: false)
+        downbeat: false, level: 1)
     }
     let engine = ChordViterbiDSP()
     let weak = feature(0.54)
@@ -284,7 +284,7 @@ extension HarmonyTests {
 private final class HarmonyPlayer: Transport {
   var renderFailed = false
   var seeks = 0
-  func poll() -> Position? { nil }
+  func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     if frame >= 0 { seeks += 1 }
     return true
@@ -351,6 +351,18 @@ private final class HarmonyPlayer: Transport {
 }
 
 extension HarmonyTests {
+  @Test func twoChordsInABar() throws {
+    let beats = (0..<4).flatMap { _ in [c, c, f, f, g, g, am, am] }
+    let pcm = render(beats, lengths: beats.map { _ in 8000 }, rate: 16000, cents: 0)
+    let frames = beats.indices.map { Int64($0 * 8000) }
+    let found = try analyzeHarmony(
+      pcm, beats: frames,
+      downbeats: Set(stride(from: 0, to: beats.count, by: 4).map { frames[$0] }),
+      meter: .common)
+    #expect(
+      found.chords.map(\.rootPitchClass) == beats.map { [c.0: 0, f.0: 5, g.0: 7][$0.0] ?? 9 })
+  }
+
   @Test func repetitionWithVariableBeats() async throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }

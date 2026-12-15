@@ -20,6 +20,17 @@ Tape deck artwork is Apache-2.0. Inter and IBM Plex Mono web fonts retain
 their SIL Open Font License 1.1 notices in Resources/Brand/web/fonts.
 The app uses system text and includes only the icon from the artwork pack.
 
+## Key detection
+
+The weights that score each of the 24 keys (Sources/ShedAnalysis/Harmony.swift) are
+numbers fitted on annotated recordings. The training songs are not included.
+
+* [GiantSteps Key Dataset](https://zenodo.org/records/4153506), key annotations for electronic dance music previews, CC BY-SA 4.0. Credit to its authors as listed on the record.
+* [Schubert Winterreise Dataset](https://zenodo.org/records/10839767), chord and key annotations, CC BY 3.0 on the record. Credit to its authors as listed there.
+* [AAM: Artificial Audio Multitracks Dataset](https://zenodo.org/records/5794629), rendered band mixes, CC BY 4.0. Credit to its authors as listed on the record.
+
+Songs from the RWC Music Database are used only to measure accuracy, never to fit anything.
+
 ## Beat tracking
 
 The log-mel, chunking and minimal postprocessing routines adapt

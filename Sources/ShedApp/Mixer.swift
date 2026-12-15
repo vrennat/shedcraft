@@ -51,8 +51,8 @@ extension Session {
     run("Analyzing chords and sections") { try await $0.chart() }
   }
 
-  private func chart(after lead: String = "", reveal: Bool = true) async throws {
-    phase = reveal ? "Analyzing chords and sections" : "Refining chart from stems"
+  private func chart(after lead: String = "") async throws {
+    phase = "Analyzing chords and sections"
     fraction = 0
     let stems = p.stems.compactMap { assets[$0.id] }
     let result = try await AnalysisActor().analyze(
@@ -60,17 +60,12 @@ extension Session {
     try Task.checkCancellation()
     guard !suspended else { return }
     let next = try result.applying(to: p)
-    edit { $0 = next }
+    edit(arriving: true) { $0 = next }
     // The chart is where chords appear, so show it.
-    if reveal && !rollVisible { chartVisible = true }
-    let found =
-      next.sections.count > 1
-      ? "Chords and \(next.sections.count) sections are in the chart."
-      : "Chords are in the chart. No distinct sections were found."
+    if !rollVisible { chartVisible = true }
+    let found = next.sections.count > 1 ? "" : "No distinct sections were found."
     let tip =
-      stems.contains { $0.track.external == nil }
-      ? "Automatic results need checking."
-      : "Separate stems first for better chords."
+      stems.contains { $0.track.external == nil } ? "" : "Separate stems first for better chords."
     message = [lead, found, tip].filter { !$0.isEmpty }.joined(separator: " ")
   }
 
@@ -157,9 +152,30 @@ extension Session {
     return (manager.model, try await archive(manager))
   }
 
-  func autoAnalyze(after tempo: Task<Void, Never>) {
+  /// Finishes a remembered import that was cut short. Beats are detected again
+  /// only while the timing is still the default or the estimate, never over a
+  /// tempo or bar one set by hand.
+  @discardableResult func resumeImport() -> Task<Void, Never> {
+    let pcm = track.pcm
+    let start = p
+    return Task { [weak self] in
+      let found = await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value
+      guard let self, !suspended else { return }
+      let estimated = found.map { $0.bpm == start.bpm && $0.barOne == start.grid } ?? false
+      let fresh = start.bpm == Project.defaultBPM && start.grid == 0
+      if start.beatGrid == nil && p == start && (fresh || estimated) {
+        autoAnalyze(after: estimateTempo())
+      } else {
+        autoAnalyze(after: Task {}, keepTiming: true)
+      }
+    }
+  }
+
+  func autoAnalyze(after tempo: Task<Void, Never>, keepTiming: Bool = false) {
     guard job == nil, !suspended else { return }
     importProgress = ImportProgress()
+    // The chart takes its place at once, so nothing moves when the chords arrive.
+    if !rollVisible { chartVisible = true }
     run("Estimating tempo") { session in
       defer { session.importProgress = nil }
       await tempo.value
@@ -167,7 +183,7 @@ extension Session {
       let before = session.p
       let pitch = try await session.importModel(.pitch, index: 0)
       if let pitch { session.rollCache.use(pitch.model, pitch.archive) }
-      let beats = try await session.importModel(.beats, index: 1)
+      let beats = keepTiming ? nil : try await session.importModel(.beats, index: 1)
       let demucs = try await session.importModel(.demucs, index: 2)
 
       if let beats {
@@ -179,18 +195,15 @@ extension Session {
           }
         }
       }
-      // The DSP chart works on the estimated or hand-edited grid even offline.
-      try await session.stage(.chart) { try await session.chart() }
       if let demucs {
         try await session.stage(.stems) {
           try await session.splitStems(demucs.model, demucs.archive)
         }
-        if session.importProgress?.failures[.stems] == nil && session.p.chartOrigin != nil {
-          session.importProgress?.refining = true
-          try await session.stage(.stems, failure: .chart) {
-            try await session.chart(reveal: false)
-          }
-        }
+      }
+      // The DSP chart works without stems, and on an estimated or hand-edited grid.
+      try await session.stage(.chart) {
+        try await session.chart()
+        session.chartLanded = .now
       }
       if let progress = session.importProgress, !progress.failures.isEmpty {
         session.message = progress.summary
@@ -220,8 +233,7 @@ extension Session {
   }
 
   private func stage(
-    _ stage: ImportProgress.Stage, failure: ImportProgress.Stage? = nil,
-    work: @MainActor () async throws -> Void
+    _ stage: ImportProgress.Stage, work: @MainActor () async throws -> Void
   ) async throws {
     try Task.checkCancellation()
     reportID += 1
@@ -229,7 +241,7 @@ extension Session {
     fraction = 0
     do { try await work() } catch {
       try Task.checkCancellation()
-      importProgress?.failures[failure ?? stage] = error.localizedDescription
+      importProgress?.failures[stage] = error.localizedDescription
     }
   }
 
@@ -259,7 +271,7 @@ extension Session {
     let detected = try BeatGrid.detected(
       prediction.beats, downbeats: prediction.downbeats,
       generator: ModelID.beats.rawValue, source: p.primarySource)
-    edit { project in
+    edit(arriving: true) { project in
       do {
         try project.replaceGrid(detected)
         message =
@@ -273,7 +285,12 @@ extension Session {
   private func install(_ additions: [StemAsset]) {
     guard !suspended else { return }
     for asset in additions { assets[asset.track.id] = asset }
-    edit { project in
+    edit(arriving: true) { project in
+      let wasComplete = project.stems.count == StemKind.allCases.count
+      defer {
+        // A lone imported part would play without the rest of the song.
+        if !wasComplete { project.originalMix = project.stems.count < StemKind.allCases.count }
+      }
       for asset in additions {
         var next = asset.track
         if let old = project.stems.first(where: { $0.kind == next.kind }) {
@@ -282,6 +299,7 @@ extension Session {
           next.isSoloed = old.isSoloed
           next.followsGlobalPitch = old.followsGlobalPitch
           next.octaveUpMonitor = old.octaveUpMonitor
+          next.equalizer = old.equalizer
           if old.external?.sha256 == next.external?.sha256 {
             next.alignmentOffsetFrames = old.alignmentOffsetFrames
           }

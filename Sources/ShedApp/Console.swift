@@ -2,13 +2,24 @@ import ShedCore
 import SwiftUI
 
 extension Color {
-  // Okabe-Ito, so stems stay distinct with colour-vision deficiencies.
+  // Okabe-Ito, so stems stay distinct with color-vision deficiencies.
   static let drums = Color(red: 0.34, green: 0.71, blue: 0.91)
   static let bass = Color(red: 0, green: 0.62, blue: 0.45)
   static let vocals = Color(red: 0.80, green: 0.47, blue: 0.65)
   static let other = Color(red: 0.90, green: 0.62, blue: 0)
   static let mute = Color(red: 0.84, green: 0.37, blue: 0)
   static let solo = Color(red: 0.94, green: 0.89, blue: 0.26)
+}
+
+extension StemKind {
+  var color: Color {
+    switch self {
+    case .drums: .drums
+    case .bass: .bass
+    case .vocals: .vocals
+    case .other: .other
+    }
+  }
 }
 
 /// Mixing-desk travel: most of the fader covers the range you can hear.
@@ -33,84 +44,7 @@ enum GainTaper {
   }
 }
 
-/// A slider without tick marks that fills from its resting point. Double-click resets it.
-struct Fader: View {
-  @Binding var position: Double
-  let rest: Double
-  var vertical = false
-  var color = Color.signal
-  var step = 0.02
-  @Environment(\.isEnabled) private var enabled
-  private let knob: CGFloat = 14
-
-  private func point(_ p: Double, in size: CGSize) -> CGPoint {
-    let length = max(1, (vertical ? size.height : size.width) - knob)
-    return vertical
-      ? CGPoint(x: size.width / 2, y: knob / 2 + (1 - p) * length)
-      : CGPoint(x: knob / 2 + p * length, y: size.height / 2)
-  }
-
-  private func length(_ size: CGSize) -> CGFloat {
-    max(1, (vertical ? size.height : size.width) - knob)
-  }
-
-  private func drag(to location: CGPoint, in size: CGSize) {
-    let offset: CGFloat = (vertical ? location.y : location.x) - knob / 2
-    let fraction = Double(offset / length(size))
-    position = min(1, max(0, vertical ? 1 - fraction : fraction))
-  }
-
-  // Kept apart from `body`: Xcode 26 cannot type-check it as one expression.
-  private func rail(_ size: CGSize) -> some View {
-    let from: CGPoint = point(rest, in: size)
-    let to: CGPoint = point(position, in: size)
-    var fill = Path()
-    fill.move(to: from)
-    fill.addLine(to: to)
-    let groove = Capsule().fill(Color.primary.opacity(0.12))
-      .frame(width: vertical ? 4 : nil, height: vertical ? nil : 4)
-    let notch = Capsule().fill(Color.primary.opacity(0.35))
-      .frame(width: vertical ? 12 : 2, height: vertical ? 2 : 12)
-      .position(from)
-    let level = fill.stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-    let thumb = Circle().fill(Color.white)
-      .shadow(color: Color.black.opacity(0.35), radius: 1.5, y: 1)
-      .frame(width: knob, height: knob)
-      .position(to)
-    return ZStack {
-      groove
-      notch
-      level
-      thumb
-    }
-  }
-
-  var body: some View {
-    GeometryReader { geo in
-      rail(geo.size)
-        .contentShape(Rectangle())
-        .gesture(
-          DragGesture(minimumDistance: 0).onChanged { drag(to: $0.location, in: geo.size) }
-        )
-        .simultaneousGesture(TapGesture(count: 2).onEnded { position = rest })
-    }
-    .frame(width: vertical ? 24 : nil, height: vertical ? nil : 18)
-    .opacity(enabled ? 1 : 0.4)
-    .focusable(enabled, interactions: .activate)
-    .onMoveCommand { move in
-      switch move {
-      case .up, .right: position = min(1, position + step)
-      case .down, .left: position = max(0, position - step)
-      @unknown default: break
-      }
-    }
-    .accessibilityAdjustableAction {
-      position = min(1, max(0, position + ($0 == .increment ? step : -step)))
-    }
-  }
-}
-
-/// A compact on/off button that fills with colour when on.
+/// A compact on/off button that fills with color when on.
 struct Chip: View {
   let title: String
   @Binding var isOn: Bool
@@ -135,89 +69,36 @@ struct Chip: View {
   }
 }
 
+/// The mixer is one row. The equalizer opens above it.
 struct ConsoleView: View {
   let s: Session
-  let short: Bool
-  private var compact: Bool { s.console == .compact }
-  private var showEQ: Bool { !compact && (!short || s.console == .eq) }
+  let equalizer: CGFloat
+  let range: ClosedRange<CGFloat>
+  let resize: (CGFloat) -> Void
+  @State private var choosingSource = false
 
   var body: some View {
-    Group {
-      if compact {
-        compactBar
-      } else {
-        VStack(spacing: 6) {
-          header
-          HStack(spacing: 12) {
-            if !short || !showEQ {
-              strips(vertical: true)
-                .frame(width: short ? nil : 352)
-            }
-            OutputMeter(meters: s.meters, vertical: true).frame(width: 36)
-            if showEQ { Equalizer(s: s) }
-          }
-        }
-      }
-    }
-    .padding(.horizontal, 12).padding(.vertical, 7)
-    .frame(height: compact ? 60 : (short ? 164 : 202))
-    .background(Color.console).controlSize(.small)
-    .onChange(of: short) { _, small in
-      if !small && s.console == .stems { s.console = .eq }
-    }
-  }
-
-  private var compactBar: some View {
-    HStack(spacing: 10) {
-      VStack(spacing: 4) {
+    VStack(spacing: 5) {
+      if s.eqOpen { Equalizer(s: s).frame(height: equalizer) }
+      HStack(spacing: 10) {
+        source.fixedSize()
+        if s.p.mode != .stereo { channelAlert.fixedSize() }
+        strips
+        OutputMeter(meters: s.meters).frame(width: 74)
         Button {
-          s.console = short ? .stems : .eq
+          s.toggleEQ()
         } label: {
-          Label("Stems", systemImage: "slider.vertical.3")
-        }.buttonStyle(.plain).font(.callout.bold())
-          .tip("Expand console", "Open the mixer and output controls.")
-        source
-      }.frame(width: 78)
-      strips(vertical: false)
-      VStack(spacing: 3) {
-        if s.p.mode != .stereo { channelAlert }
-        OutputMeter(meters: s.meters)
-      }.frame(width: 92)
-      Button {
-        s.toggleEQ()
-      } label: {
-        Label("EQ", systemImage: "chevron.up")
-      }.accessibilityLabel("Open equalizer")
-        .tip("Equalizer", "Show the spectrum and edit bands.", keys: ["E"])
+          Label("EQ", systemImage: s.eqOpen ? "chevron.down" : "chevron.up")
+        }.accessibilityLabel(s.eqOpen ? "Close equalizer" : "Open equalizer")
+          .tip("Equalizer", "Show the spectrum and edit bands.", keys: ["E"])
+      }.frame(height: 28)
     }
-  }
-
-  private var header: some View {
-    HStack(spacing: 10) {
-      if short {
-        Picker("Console", selection: Binding(get: { s.console }, set: { s.console = $0 })) {
-          Text("Stems").tag(Session.Console.stems)
-          Text("EQ").tag(Session.Console.eq)
-        }.labelsHidden().pickerStyle(.segmented).fixedSize()
-          .tip("Console", "Switch between the stem mixer and equalizer.", keys: ["E"])
-      } else {
-        Label("Stems", systemImage: "slider.vertical.3").font(.headline)
+    .padding(.horizontal, 12).padding(.vertical, 5)
+    .background(Color.console).controlSize(.small)
+    .overlay(alignment: .top) {
+      if s.eqOpen {
+        SplitHandle(value: equalizer, range: range, direction: -1, set: resize).offset(y: -5)
       }
-      source.fixedSize()
-      Spacer(minLength: 2)
-      if s.p.mode != .stereo { channelAlert }
-      Picker("Channels", selection: s.binding(\.mode)) {
-        ForEach(ChannelMode.allCases, id: \.self) { mode in
-          Text(mode.title).tag(mode)
-        }
-      }.pickerStyle(.segmented).fixedSize()
-        .tip("Channels", "Monitor stereo, sum to mono, isolate one side or cancel the center.")
-      Spacer(minLength: 2)
-      Button {
-        s.console = .compact
-      } label: {
-        Label("Collapse", systemImage: "chevron.down")
-      }.tip("Collapse console", "Keep the mixer and output meter in a compact strip.")
     }
   }
 
@@ -233,50 +114,59 @@ struct ConsoleView: View {
   }
 
   private var source: some View {
-    Menu {
-      if !s.p.stems.isEmpty && !s.missingStems {
-        Picker("Playback source", selection: s.binding(\.originalMix)) {
-          Text("Stems").tag(false)
-          Text("Original mix").tag(true)
-        }
-        Divider()
-      }
-      Button(s.p.stems.isEmpty ? "Separate Stems…" : "Separate Again…") { s.separate() }
-        .disabled(s.job != nil)
-      Menu("Import Stem…") {
-        ForEach(StemKind.allCases, id: \.self) { kind in
-          Button(kind.rawValue.capitalized) { s.importFile(kind) }
-        }
-      }.disabled(s.job != nil)
+    Button {
+      choosingSource.toggle()
     } label: {
-      Text(s.p.originalMix || s.p.stems.isEmpty || s.missingStems ? "Original" : "Mix")
-    }.accessibilityLabel("Playback source and stem options")
-      .tip("Playback source", "Switch between the original and stems, separate or import parts.")
+      HStack(spacing: 4) {
+        Text(s.p.originalMix || s.p.stems.isEmpty || s.missingStems ? "Original" : "Mix")
+        Image(systemName: "chevron.up").font(.system(size: 8, weight: .bold))
+      }
+    }.accessibilityLabel("Playback source, channels and stem options")
+      .tip("Mix", "Play the stems or the original, choose channels, or separate and import parts.")
+      .popover(isPresented: $choosingSource, arrowEdge: .top) {
+        SourcePanel(s: s) { choosingSource = false }
+      }
   }
 
-  @ViewBuilder private func strips(vertical: Bool) -> some View {
-    if s.missingStems || s.p.stems.isEmpty {
+  @ViewBuilder private var strips: some View {
+    if s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
+      StemPlaceholders(s: s)
+    } else if s.missingStems || s.p.stems.isEmpty {
       Text(
         s.missingStems
           ? "Stem cache missing or damaged. Playing the original. Separate again or reimport."
           : "Playing the original recording"
       )
-      .font(.callout).foregroundStyle(Color.ink).frame(maxWidth: .infinity)
+      .font(.callout).foregroundStyle(Color.ink).lineLimit(1).frame(maxWidth: .infinity)
     } else {
-      HStack(spacing: vertical ? 4 : 10) {
-        ForEach(s.p.stems) { stem in
-          Strip(s: s, stem: stem, vertical: vertical)
-            .modifier(
-              ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
-            )
-            .frame(maxWidth: .infinity)
-        }
+      Strips(s: s)
+    }
+  }
+}
+
+/// Reads the mix itself, so a dragged fader reruns the strips and not the console.
+private struct Strips: View {
+  let s: Session
+
+  var body: some View {
+    HStack(spacing: 10) {
+      ForEach(s.mix.stems) { stem in
+        Strip(s: s, stem: stem)
+          .equatable()
+          .modifier(
+            ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
+          )
+          .frame(maxWidth: .infinity)
       }
     }
   }
 }
 
-private struct Strip: View {
+/// One stem: a bar that is its name, level meter and fader, then mute and solo,
+/// and a button for the options that rarely change. The name is only a label, so
+/// the whole bar is the fader.
+/// Equal while its stem is unchanged, so dragging one fader leaves the other strips be.
+private struct Strip: View, @MainActor Equatable {
   let s: Session
   let stem: StemTrack
   private func binding<T>(_ key: WritableKeyPath<StemTrack, T>) -> Binding<T> {
@@ -284,102 +174,61 @@ private struct Strip: View {
       get: { stem[keyPath: key] },
       set: { value in s.change(stem.kind) { $0[keyPath: key] = value } })
   }
-  private var color: Color {
-    switch stem.kind {
-    case .drums: .drums
-    case .bass: .bass
-    case .vocals: .vocals
-    case .other: .other
-    }
-  }
-  let vertical: Bool
-  @State private var aligning = false
+  @State private var open = false
+  static func == (a: Strip, b: Strip) -> Bool { a.stem == b.stem }
   private var title: String { stem.kind.rawValue.capitalized }
   private var slot: Int { stem.kind.slot }
+  private var level: String { stem.gainDB <= -96 ? "Off" : String(format: "%+.1f", stem.gainDB) }
+  /// Marked while the stem moves with the song's transposition.
+  private var unusualPitch: Bool { stem.followsGlobalPitch }
 
   var body: some View {
-    VStack(spacing: 3) {
-      if vertical {
-        name
-        HStack(spacing: 6) {
-          meter
-          VStack(spacing: 4) {
-            pitch
-            gain
-          }
-        }
-        switches
-      } else {
-        HStack(spacing: 3) {
-          name
-          Spacer(minLength: 0)
-          pitch
-          switches
-        }
-        HStack(spacing: 4) {
-          meter
-          gain
-        }
-      }
-    }
-  }
-
-  private var name: some View {
     HStack(spacing: 3) {
-      Circle().fill(color).frame(width: 7, height: 7)
-      Text(title).font(.system(size: 11, weight: .bold))
-      if let external = stem.external {
-        Button {
-          aligning.toggle()
-        } label: {
-          Image(systemName: "arrow.left.and.right")
-        }
-        .font(.caption).buttonStyle(.plain).accessibilityLabel("Align \(title)")
-        .tip("Stem timing", external.name)
-        .popover(isPresented: $aligning) {
-          VStack(alignment: .leading) {
-            Text(external.name).font(.headline)
-            LabeledContent("Frames") {
-              TextField("Frames", value: binding(\.alignmentOffsetFrames), format: .number)
-                .accessibilityLabel("Offset in frames, positive delays playback")
-            }
-            Button("Auto-align") { s.align(stem) }.disabled(s.job != nil)
-          }.padding(14).frame(width: 240)
-        }
-      }
-    }.fixedSize()
-  }
-
-  private var pitch: some View {
-    let layout =
-      vertical ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 3))
-    return layout {
-      if stem.kind == .bass {
-        Chip(title: "8va", isOn: binding(\.octaveUpMonitor))
-          .tip(
-            "Octave up", "Hear the bass an octave higher to pick out notes. The file is unchanged.",
-            keys: ["⌘8"]
-          )
-          .accessibilityLabel("Bass up one octave")
-      }
-      Chip(title: "♯♭", isOn: binding(\.followsGlobalPitch))
-        .tip(
-          "Follow pitch shift",
-          "When on, this stem moves with the song's semitone and fine tuning controls."
-        )
-        .accessibilityLabel("\(title) follows global pitch")
-    }
-  }
-
-  private var switches: some View {
-    HStack(spacing: 3) {
+      meter
+        .overlay(alignment: .leading) { name }
+      gain.frame(width: 36)
       Chip(title: "M", isOn: binding(\.isMuted), color: .mute)
         .tip("Mute \(title.lowercased())", keys: ["⌥\(slot + 1)"])
         .accessibilityLabel("Mute \(title)")
       Chip(title: "S", isOn: binding(\.isSoloed), color: .solo)
         .tip("Solo \(title.lowercased())", keys: ["⌘\(slot + 1)"])
         .accessibilityLabel("Solo \(title)")
+      options
     }
+  }
+
+  private var name: some View {
+    HStack(spacing: 3) {
+      Text(title).font(.system(size: 11, weight: .bold))
+      if stem.octaveUpMonitor { tag("8va") }
+      if unusualPitch { tag("♯♭") }
+      if let equalizer = stem.equalizer, equalizer.shapesSound {
+        tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+      }
+    }
+    .shadow(color: .console, radius: 2)
+    .padding(.horizontal, 6).frame(maxHeight: .infinity).fixedSize(horizontal: true, vertical: false)
+    .allowsHitTesting(false)
+  }
+
+  private var options: some View {
+    Button {
+      open.toggle()
+    } label: {
+      Image(systemName: "ellipsis").font(.system(size: 11, weight: .bold))
+        .foregroundStyle(Color.ink).frame(width: 18, height: 28).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("\(title) options")
+    .tip("\(title) options", "Pitch following, this stem's equalizer and replacing it.")
+    .popover(isPresented: $open, arrowEdge: .top) {
+      StemPanel(s: s, stem: stem) { open = false }
+    }
+  }
+
+  private func tag(_ text: String) -> some View {
+    Text(text).font(.system(size: 9, weight: .bold)).foregroundStyle(.black)
+      .padding(.horizontal, 3).background(Color.signal, in: .capsule)
   }
 
   private var meter: some View {
@@ -392,7 +241,7 @@ private struct Strip: View {
         set: { value in
           let next = GainTaper.decibels(at: value)
           if next != stem.gainDB { s.change(stem.kind) { $0.gainDB = next } }
-        }), color: color, vertical: vertical
+        }), color: stem.kind.color
     )
     .tip("\(title) level", "Drag to set the volume. Double-click for 0 dB.") {
       AnyView(StemReadout(meters: meters, slot: slot, gain: gain))
@@ -403,10 +252,134 @@ private struct Strip: View {
 
   private var gain: some View {
     ScrubValue.linear(
-      "\(title) gain in dB",
-      stem.gainDB <= -96 ? "Off" : String(format: "%+.1f", stem.gainDB),
-      value: binding(\.gainDB), range: -96...12, step: 0.1, reset: 0, perPoint: 0.25
-    )
-    .frame(width: 42)
+      "\(title) gain in dB", level,
+      value: binding(\.gainDB), range: -96...12, step: 0.1, reset: 0, perPoint: 0.25)
+  }
+}
+
+/// The frame the console's popovers share. Solid, so the timeline behind stays out of it.
+struct Panel<Content: View>: View {
+  @ViewBuilder let content: Content
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) { content }
+      .padding(14).frame(width: 250)
+      .controlSize(.small).tint(Color.signal)
+      .presentationBackground(Color.console)
+  }
+}
+
+/// A setting's name on the left and its control on the right.
+struct PanelRow<Control: View>: View {
+  let title: String
+  @ViewBuilder let control: Control
+  var body: some View {
+    HStack {
+      Text(title)
+      Spacer()
+      control.labelsHidden().fixedSize()
+    }
+  }
+}
+
+struct SourcePanel: View {
+  let s: Session
+  let close: () -> Void
+
+  var body: some View {
+    Panel {
+      if !s.p.stems.isEmpty && !s.missingStems {
+        PanelRow(title: "Play") {
+          Picker("Playback source", selection: s.binding(\.originalMix)) {
+            Text("Stems").tag(false)
+            Text("Original").tag(true)
+          }.pickerStyle(.segmented)
+        }
+      }
+      PanelRow(title: "Channels") {
+        Picker("Channels", selection: s.binding(\.mode)) {
+          ForEach(ChannelMode.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+      }
+      Divider()
+      Text("Replace a stem with a file").foregroundStyle(Color.ink)
+      HStack(spacing: 4) {
+        ForEach(StemKind.allCases, id: \.self) { kind in
+          Button {
+            close()
+            s.importFile(kind)
+          } label: {
+            Text(kind.rawValue.capitalized).frame(maxWidth: .infinity)
+          }
+        }
+      }.disabled(s.job != nil)
+      Button {
+        close()
+        s.separate()
+      } label: {
+        Text(s.p.stems.isEmpty ? "Separate Stems…" : "Separate Again…").frame(maxWidth: .infinity)
+      }.disabled(s.job != nil)
+    }
+  }
+}
+
+struct StemPanel: View {
+  let s: Session
+  let stem: StemTrack
+  let close: () -> Void
+
+  private func binding<T>(_ key: WritableKeyPath<StemTrack, T>) -> Binding<T> {
+    Binding(
+      get: { stem[keyPath: key] },
+      set: { value in s.change(stem.kind) { $0[keyPath: key] = value } })
+  }
+
+  var body: some View {
+    Panel {
+      HStack(spacing: 6) {
+        Circle().fill(stem.kind.color).frame(width: 8, height: 8)
+        Text(stem.external?.name ?? stem.kind.rawValue.capitalized)
+          .font(.headline).lineLimit(1).truncationMode(.middle)
+      }
+      PanelRow(title: "Follow pitch shift") {
+        Toggle("Follow pitch shift", isOn: binding(\.followsGlobalPitch)).toggleStyle(.switch)
+      }
+      .tip(
+        "Follow pitch shift",
+        "When on, this stem moves with the song's semitone and fine tuning controls.")
+      if stem.kind == .bass {
+        PanelRow(title: "Octave up") {
+          Toggle("Octave up", isOn: binding(\.octaveUpMonitor)).toggleStyle(.switch)
+        }
+        .tip(
+          "Octave up", "Hear the bass an octave higher to pick out notes. The file is unchanged.",
+          keys: ["⌘8"])
+      }
+      if stem.external != nil {
+        PanelRow(title: "Offset in frames") {
+          TextField("Frames", value: binding(\.alignmentOffsetFrames), format: .number)
+            .frame(width: 80)
+            .accessibilityLabel("Offset in frames, positive delays playback")
+        }
+        Button {
+          s.align(stem)
+        } label: {
+          Text("Auto-align").frame(maxWidth: .infinity)
+        }.disabled(s.job != nil)
+      }
+      Button {
+        close()
+        s.editEQ(of: stem.kind)
+      } label: {
+        Text("Edit equalizer").frame(maxWidth: .infinity)
+      }
+      .tip("Edit equalizer", "Shape this stem alone, before the stems are summed.")
+      Divider()
+      Button {
+        close()
+        s.importFile(stem.kind)
+      } label: {
+        Text("Replace with a File…").frame(maxWidth: .infinity)
+      }.disabled(s.job != nil)
+    }
   }
 }

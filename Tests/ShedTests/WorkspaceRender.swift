@@ -2,6 +2,7 @@ import AppKit
 import CoreImage
 import MetalKit
 import ShedCore
+import SwiftUI
 import Testing
 
 @testable import ShedAnalysis
@@ -10,7 +11,7 @@ import Testing
 
 private struct SilentTransport: Transport {
   var renderFailed: Bool { false }
-  func poll() -> Position? { nil }
+  func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     true
   }
@@ -115,7 +116,7 @@ private struct SilentTransport: Transport {
   }
   session.rollCache.entries[session.rollInput]?.notes = notes
   session.message =
-    "Detected 400 beats. Bar lines now follow the recording (Undo to revert). Chords and 4 sections are in the chart."
+    "Detected 400 beats. Bar lines now follow the recording (Undo to revert)."
   var scope = [Float]()
   for i in 0..<4096 {
     let t = 2 * Double.pi * Double(i) / source.sampleRate
@@ -133,6 +134,14 @@ private struct SilentTransport: Transport {
 @MainActor private func captureWaves(in view: NSView, root: NSView, into bitmap: NSBitmapImageRep)
   throws
 {
+  if let trace = view as? SpectrumTraceView, let layer = trace.layer,
+    let graphics = NSGraphicsContext(bitmapImageRep: bitmap)
+  {
+    var rect = trace.convert(trace.bounds, to: root)
+    if root.isFlipped { rect.origin.y = root.bounds.height - rect.maxY }
+    graphics.cgContext.translateBy(x: rect.minX, y: rect.minY)
+    layer.render(in: graphics.cgContext)
+  }
   guard let wave = view as? WaveView else {
     for child in view.subviews { try captureWaves(in: child, root: root, into: bitmap) }
     return
@@ -164,6 +173,12 @@ private struct SilentTransport: Transport {
   if root.isFlipped { rect.origin.y = root.bounds.height - rect.maxY }
   let graphics = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
   graphics.cgContext.draw(cgImage, in: rect)
+  // The cursor is a view above the Metal layer, which the image above covered.
+  guard !wave.cursor.isHidden else { return }
+  var cursor = wave.cursor.convert(wave.cursor.bounds, to: root)
+  if root.isFlipped { cursor.origin.y = root.bounds.height - cursor.maxY }
+  graphics.cgContext.setFillColor(red: 1, green: 0.59, blue: 0.28, alpha: 1)
+  graphics.cgContext.fill(cursor)
 }
 
 /// Opt in with SHED_UI_RENDERS pointing to an output directory. Never order a window on screen.
@@ -174,59 +189,266 @@ private struct SilentTransport: Transport {
     fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_UI_RENDERS"]))
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   let session = try rehearsal(URL(fileURLWithPath: #filePath))
-  let cases: [(Int, Int, Bool, Session.Console)] = [
-    (1240, 1330, false, .eq), (1000, 860, true, .eq),
-    (1000, 660, false, .compact), (1000, 660, true, .compact),
-    (1000, 660, true, .eq), (1000, 660, false, .stems),
+  let cases: [(Int, Int, Bool, Bool)] = [
+    (1240, 1330, false, true), (1000, 860, true, true),
+    (1000, 660, false, false), (1000, 660, true, false),
+    (1000, 660, true, true),
   ]
-  for (width, height, light, console) in cases + [(1000, 660, false, .eq)] {
-    let analyzing = height == 660 && console == .eq && !light
-    if analyzing {
-      session.chartVisible = true
-      session.p.stems = []
-      session.importProgress = ImportProgress(
-        active: .stems, failures: [.beats: "Kept manual grid"])
-      session.phase = "Separating stems"
-      session.fraction = 0.58
-      session.job = Task {}
-    }
-    session.console = console
+  let bassScope = (0..<4096).map { i in
+    let t = 2 * Double.pi * Double(i) / 16000
+    return Float(0.3 * sin(t * 77.78) + 0.15 * sin(t * 155.56) + 0.02 * sin(t * 1244))
+  }
+  for (width, height, light, eq) in cases + [(1000, 660, false, true)] {
+    session.eqOpen = eq
     session.p.originalMix = !light
     session.p.mode = light ? .side : .stereo
     session.p.chordDisplayMode = light ? .roman : .concert
     session.p.semitones = light ? -12 : 0
     session.frame = light ? 24 * 32000 - 100 : 17 * 32000 + 21100
-    let workspace = practiceWorkspace(session)
-    let frame = NSRect(x: 0, y: 0, width: width, height: height)
-    let window = PracticeWindow(
-      contentRect: frame, styleMask: [.titled, .closable, .resizable, .miniaturizable],
-      backing: .buffered, defer: false)
-    window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-    window.contentViewController = workspace
-    window.setFrame(frame, display: false)
-    window.title = "After Hours — Shedcraft"
-    let root = try #require(window.contentView?.superview)
-    for _ in 0..<6 {
-      root.layoutSubtreeIfNeeded()
-      window.displayIfNeeded()
-      try await Task.sleep(for: .milliseconds(100))
-    }
-    #expect(root.bounds.size == frame.size)
-    #expect(!window.isVisible)
-    try checkTimeSurfaces(root, roll: session.rollVisible)
-    let bitmap = try #require(
-      NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width),
-        pixelsHigh: Int(root.bounds.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-        isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-    root.cacheDisplay(in: root.bounds, to: bitmap)
-    try captureWaves(in: root, root: root, into: bitmap)
-    let png = try #require(bitmap.representation(using: .png, properties: [:]))
-    let suffix = analyzing ? "-analysis" : "-\(console)" + (light ? "-light" : "")
-    try png.write(to: folder.appendingPathComponent("\(width)x\(height)\(suffix).png"))
-    window.contentViewController = nil
+    let suffix = "-\(eq ? "eq" : "mix")" + (light ? "-light" : "")
+    try await render(
+      session, width, height, light: light,
+      to: folder.appendingPathComponent("\(width)x\(height)\(suffix).png"))
   }
+
+  // One stem's equalizer, with the spectrum of that stem alone.
+  session.p.originalMix = false
+  session.p.changeBand(0, stem: .bass) {
+    $0.kind = .lowShelf
+    $0.gain = 4
+  }
+  session.p.changeBand(3, stem: .bass) { $0.gain = -6 }
+  session.p.addBand(.lowCut, frequency: 30, gain: 0, stem: .bass)
+  session.p.changeBand(2, stem: .vocals) { $0.gain = 3 }
+  session.p[equalizer: .vocals].bypassed = true
+  session.eqStem = .bass
+  session.eqOpen = true
+  session.meters.update(
+    Levels(stems: [0.64, 0.42, 0.09, 0.25], output: [0.74, 0.68], scope: bassScope, scoped: .bass),
+    rate: 16000, elapsed: 1)
+  try await render(
+    session, 1000, 660, light: false, to: folder.appendingPathComponent("1000x660-eq-bass.png"))
+  session.eqStem = nil
+  session.meters.update(
+    Levels(stems: [0.64, 0.42, 0.09, 0.25], output: [0.74, 0.68], scope: bassScope),
+    rate: 16000, elapsed: 1)
+
+  // The states a new recording passes through.
+  let ready = session.p
+  session.eqOpen = false
+  session.p.mode = .stereo
+  session.p.chordDisplayMode = .concert
+  session.p.semitones = 0
+  session.p.chords = []
+  session.p.sections = []
+  session.p.stems = []
+  session.chartVisible = true
+  session.frame = 0
+  session.job = Task {}
+  session.importProgress = ImportProgress(active: .beats)
+  session.phase = "Detecting beats"
+  session.fraction = 0.3
+  try await render(
+    session, 1240, 860, light: false, to: folder.appendingPathComponent("loading-1-beats.png"))
+
+  var found = session.p
+  found.beatGrid = found.resolvedGrid
+  session.p = found
+  session.importProgress?.active = .stems
+  session.phase = "Separating stems"
+  session.fraction = 0.58
+  try await render(
+    session, 1240, 860, light: false, to: folder.appendingPathComponent("loading-2-stems.png"))
+
+  session.p = ready
+  session.p.mode = .stereo
+  session.p.chordDisplayMode = .concert
+  session.p.semitones = 0
+  session.job = nil
+  session.importProgress = nil
+  try await render(
+    session, 1240, 860, light: false, to: folder.appendingPathComponent("loading-3-ready.png"))
   session.rollCache.close()
+
+  // The piano roll and the chart, then the screen an empty window shows.
+  session.rollVisible = true
+  try await render(
+    session, 1240, 860, light: false, to: folder.appendingPathComponent("roll.png"))
+  session.chartVisible = true
+  session.rollVisible = false
+  try await render(
+    session, 1240, 860, light: false, to: folder.appendingPathComponent("chart.png"))
+  let chartCases: [(Int, Int, Bool, Bool)] = [
+    (1440, 900, false, false), (1440, 900, false, true), (1440, 900, true, true),
+    (1280, 1000, false, false), (1280, 1000, false, true),
+    (1000, 700, false, false), (1000, 700, false, true), (1000, 700, true, true),
+    (1000, 660, false, true),
+  ]
+  for (width, height, light, eq) in chartCases {
+    session.eqOpen = eq
+    session.p.originalMix = false
+    let suffix = "-\(eq ? "eq" : "mix")" + (light ? "-light" : "")
+    try await render(
+      session, width, height, light: light,
+      to: folder.appendingPathComponent("chart-\(width)x\(height)\(suffix).png"))
+  }
+  try await renderLayoutExtremes(session, to: folder)
+  session.eqOpen = false
+  try await renderWelcome(to: folder.appendingPathComponent("welcome.png"))
+  try await renderWelcome(to: folder.appendingPathComponent("welcome-empty.png"), empty: true)
+  try await renderPanels(session, to: folder.appendingPathComponent("panels.png"))
+}
+
+/// The chart's smallest and largest sizes and the splits at their limits, at a large and a
+/// small window. These preferences are shared by every song, so they are cleared after.
+@MainActor private func renderLayoutExtremes(_ session: Session, to folder: URL) async throws {
+  let defaults = UserDefaults.standard
+  let keys = [
+    LayoutPreference.chartSize, LayoutPreference.waveShare, LayoutPreference.equalizerHeight,
+  ]
+  defer { for key in keys { defaults.removeObject(forKey: key) } }
+  let windows = [(1440, 900), (1000, 660)]
+  session.eqOpen = false
+  for step in [0, ChartSize.scales.count - 1] {
+    defaults.set(step, forKey: LayoutPreference.chartSize)
+    for (width, height) in windows {
+      try await render(
+        session, width, height, light: false,
+        to: folder.appendingPathComponent("size-chart-\(step)-\(width)x\(height).png"))
+    }
+  }
+  defaults.removeObject(forKey: LayoutPreference.chartSize)
+  for (name, share) in [("strip", 0.01), ("tall", 0.95)] {
+    defaults.set(share, forKey: LayoutPreference.waveShare)
+    for (width, height) in windows {
+      try await render(
+        session, width, height, light: false,
+        to: folder.appendingPathComponent("size-wave-\(name)-\(width)x\(height).png"))
+    }
+  }
+  defaults.removeObject(forKey: LayoutPreference.waveShare)
+  session.eqOpen = true
+  for (name, points) in [("compact", 1.0), ("tall", 2000.0)] {
+    defaults.set(points, forKey: LayoutPreference.equalizerHeight)
+    for (width, height) in windows {
+      try await render(
+        session, width, height, light: false,
+        to: folder.appendingPathComponent("size-eq-\(name)-\(width)x\(height).png"))
+    }
+  }
+  session.eqOpen = false
+}
+
+@MainActor private func renderWelcome(to url: URL, empty: Bool = false) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let shelf = empty ? Shelf(Library(folder: dir.appending(path: "Empty"))) : try await exampleShelf(dir)
+  let view = NSHostingView(
+    rootView: WelcomeView(
+      shelf: shelf, youtube: YouTubeImport(), open: { _, _ in },
+      choose: {}))
+  view.frame = NSRect(x: 0, y: 0, width: 1160, height: 740)
+  view.appearance = NSAppearance(named: .darkAqua)
+  let window = NSWindow(
+    contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+  window.appearance = view.appearance
+  window.contentView = view
+  view.layoutSubtreeIfNeeded()
+  try await Task.sleep(for: .milliseconds(200))
+  #expect(!window.isVisible)
+  let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+  view.cacheDisplay(in: view.bounds, to: bitmap)
+  try #require(bitmap.representation(using: .png, properties: [:])).write(to: url)
+}
+
+/// A temporary library with a few songs, one of them no longer on disk.
+@MainActor private func exampleShelf(_ dir: URL) async throws -> Shelf {
+  let library = Library(folder: dir.appending(path: "Library"))
+  try FileManager.default.createDirectory(
+    at: library.folder.appending(path: "Entries"), withIntermediateDirectories: true)
+  let songs: [(String, LibrarySummary.Origin, Double, ClosedRange<Double>?, String, Double, Double, String)] = [
+    ("Night Drive", .youtube, 2, 0.42...0.51, "Ab major", 92, 221, "Verse ending · 85% speed"),
+    ("Blue in Green", .file, 26, 0.18...0.29, "D minor", 58, 337, "Bars 17–24 · 75% speed"),
+    ("Spain", .project, 80, 0.06...0.11, "B minor", 128, 586, "Intro · 70% speed"),
+    ("Sir Duke", .file, 340, nil, "B major", 118, 233, "Not looped yet"),
+  ]
+  for (i, song) in songs.enumerated() {
+    let file = dir.appending(path: song.0 + (song.1 == .project ? ".shed" : ".m4a"))
+    if song.1 == .project {
+      try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+    } else {
+      try Data().write(to: file)
+    }
+    let waveform = (0..<160).map { j -> UInt8 in
+      let x = Double(j) / 160
+      let swell = 0.55 + 0.3 * sin(x * Double(5 + i) + Double(i)) + 0.1 * sin(Double(j) * 1.7)
+      return UInt8(max(0.08, min(1, swell)) * 255)
+    }
+    var summary = LibrarySummary(
+      title: song.0, origin: song.1, opened: Date() - song.2 * 3600, waveform: waveform,
+      loop: song.3, musicalKey: song.4, bpm: song.5, seconds: song.6, leftOff: song.7)
+    summary.key = String(format: "%064x", i + 1)
+    summary.bookmark = try file.bookmarkData(options: .withoutImplicitSecurityScope)
+    try library.write(summary)
+    if i == songs.count - 1 { try FileManager.default.removeItem(at: file) }
+  }
+  let shelf = Shelf(library)
+  await shelf.reload()
+  #expect(shelf.entries.count == songs.count && shelf.entries.last?.location == nil)
+  return shelf
+}
+
+@MainActor private func renderPanels(_ session: Session, to url: URL) async throws {
+  let view = NSHostingView(
+    rootView: HStack(alignment: .top, spacing: 20) {
+      SourcePanel(s: session) {}
+      ForEach(session.mix.stems.prefix(2)) { StemPanel(s: session, stem: $0) {} }
+    }.padding(20).background(Color(nsColor: .windowBackgroundColor)))
+  view.frame = NSRect(x: 0, y: 0, width: 840, height: 260)
+  view.appearance = NSAppearance(named: .darkAqua)
+  let window = NSWindow(
+    contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+  window.appearance = view.appearance
+  window.contentView = view
+  view.layoutSubtreeIfNeeded()
+  try await Task.sleep(for: .milliseconds(200))
+  #expect(!window.isVisible)
+  let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+  view.cacheDisplay(in: view.bounds, to: bitmap)
+  try #require(bitmap.representation(using: .png, properties: [:])).write(to: url)
+}
+
+@MainActor private func render(
+  _ session: Session, _ width: Int, _ height: Int, light: Bool, to url: URL
+) async throws {
+  let workspace = practiceWorkspace(session)
+  let frame = NSRect(x: 0, y: 0, width: width, height: height)
+  let window = PracticeWindow(
+    contentRect: frame, styleMask: [.titled, .closable, .resizable, .miniaturizable],
+    backing: .buffered, defer: false)
+  window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+  window.contentViewController = workspace
+  window.setFrame(frame, display: false)
+  window.title = "After Hours — Shedcraft"
+  let root = try #require(window.contentView?.superview)
+  for _ in 0..<6 {
+    root.layoutSubtreeIfNeeded()
+    window.displayIfNeeded()
+    try await Task.sleep(for: .milliseconds(100))
+  }
+  #expect(root.bounds.size == frame.size)
+  #expect(!window.isVisible)
+  try checkTimeSurfaces(root, roll: session.rollVisible)
+  let bitmap = try #require(
+    NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width),
+      pixelsHigh: Int(root.bounds.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+      isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+  root.cacheDisplay(in: root.bounds, to: bitmap)
+  try captureWaves(in: root, root: root, into: bitmap)
+  let png = try #require(bitmap.representation(using: .png, properties: [:]))
+  try png.write(to: url)
+  window.contentViewController = nil
 }
 
 @MainActor private func checkTimeSurfaces(_ root: NSView, roll: Bool) throws {

@@ -31,7 +31,7 @@ extension Color {
   }
 
   static func section(_ section: SongSection, in sections: [SongSection]) -> Color {
-    // Reprises share their colour even if the lengths differ.
+    // Reprises share their color even if the lengths differ.
     let index = sections.firstIndex { $0.label == section.label } ?? 0
     return palette[index % palette.count]
   }
@@ -39,42 +39,61 @@ extension Color {
 
 struct Deck: View {
   let s: Session
+  @AppStorage(LayoutPreference.waveShare) private var waveShare = 0.0
+  @AppStorage(LayoutPreference.equalizerHeight) private var equalizerHeight = 0.0
   var body: some View {
     GeometryReader { window in
-      workspace(short: window.size.height < 740)
+      workspace(short: window.size.height < 760, height: window.size.height)
     }
     .frame(minWidth: 960, minHeight: 600)
     .background(Color.desk).tint(Color.signal)
   }
 
-  private func workspace(short: Bool) -> some View {
+  private func workspace(short: Bool, height: CGFloat) -> some View {
     VStack(spacing: 0) {
       TransportBar(s: s)
       if !s.timelineSections.isEmpty {
         SectionStrip(
           s: s, sections: s.timelineSections, song: s.timeline.song, selected: s.timelineLoop
         )
-        .modifier(ResultArrival(animate: s.importProgress != nil))
+        .modifier(ResultArrival(animate: s.revealing))
+      } else if s.importProgress != nil {
+        Color.primary.opacity(0.04).frame(height: 20).accessibilityHidden(true)
       }
-      Wave(s: s, overview: true).frame(height: detailed ? 30 : 54)
+      Wave(s: s, overview: true).frame(height: detailed ? 24 : 46)
         .overlay { TimelineInput(s: s, lane: .overview) }
         .tip("Song overview", "Drag the box to pan or its edges to resize. Click to seek.")
       LoopBar(s: s)
       GeometryReader { geo in
-        tracks(maxWave: min(154, max(88, geo.size.height * 0.18)))
+        tracks(height: geo.size.height)
       }
       if !detailed { ViewBar(s: s) }
       Divider()
-      ConsoleView(s: s, short: short)
+      ConsoleView(
+        s: s,
+        equalizer: Self.equalizerHeight(
+          equalizerHeight, short: short, window: height, detailed: detailed),
+        range: Self.equalizerRange(window: height, detailed: detailed)
+      ) { equalizerHeight = Double($0) }
       ProjectStatus(s: s)
     }
   }
 
-  private func tracks(maxWave: CGFloat) -> some View {
-    VSplitView {
+  /// The waveform can shrink to a strip or take most of the space, leaving the chart or
+  /// piano roll room for its bar and a line.
+  static func waveRange(_ height: CGFloat) -> ClosedRange<CGFloat> { span(56, height - 120) }
+  /// A quarter of the space, kept between 72 and 164 points until a drag sets a share.
+  static func waveHeight(_ height: CGFloat, share: Double) -> CGFloat {
+    let preferred = share > 0 ? height * share : min(164, max(72, height * 0.25))
+    return waveRange(height).hold(preferred)
+  }
+
+  private func tracks(height: CGFloat) -> some View {
+    let wave = Self.waveHeight(height, share: waveShare)
+    return VStack(spacing: 0) {
       VStack(spacing: 0) {
         HStack(spacing: 0) {
-          if s.rollVisible {
+          if detailed {
             Text("Bar").font(.caption.bold()).foregroundStyle(Color.ink).frame(
               width: PianoRoll.gutter)
           }
@@ -82,19 +101,36 @@ struct Deck: View {
         }.background(Color.console)
         Wave(s: s, overview: false)
           .overlay { TimelineInput(s: s, lane: .waveform) }
-          .padding(.leading, s.rollVisible ? PianoRoll.gutter : 0)
-          .frame(
-            minHeight: 56, idealHeight: min(maxWave, 110), maxHeight: detailed ? maxWave : .infinity
-          )
+          .padding(.leading, detailed ? PianoRoll.gutter : 0)
+          .frame(height: detailed ? wave : nil)
+          .frame(maxHeight: detailed ? nil : .infinity)
       }
       if detailed {
+        Divider()
+          .overlay {
+            SplitHandle(value: wave, range: Self.waveRange(height), direction: 1) {
+              waveShare = Double($0 / max(1, height))
+            }
+          }
         VStack(spacing: 0) {
           ViewBar(s: s)
           if s.chartVisible { ChordChart(s: s) }
           if s.rollVisible { PianoRoll(s: s) }
-        }.frame(minHeight: 145, idealHeight: 500, maxHeight: .infinity)
+        }.frame(maxHeight: .infinity)
       }
     }
+  }
+
+  /// From compact to tall, leaving the transport, the waveform and, when shown, a line of the
+  /// chart or piano roll on screen.
+  static func equalizerRange(window: CGFloat, detailed: Bool) -> ClosedRange<CGFloat> {
+    span(110, window - 270 - (detailed ? 170 : 70))
+  }
+  static func equalizerHeight(_ saved: Double, short: Bool, window: CGFloat, detailed: Bool)
+    -> CGFloat
+  {
+    equalizerRange(window: window, detailed: detailed)
+      .hold(saved > 0 ? saved : short ? 150 : 185)
   }
 
   private var detailed: Bool { s.chartVisible || s.rollVisible }
@@ -109,8 +145,8 @@ struct DeckToggle: ToggleStyle {
       configuration.isOn.toggle()
     } label: {
       configuration.label
-        .font(.system(size: 12, weight: .semibold))
-        .padding(.horizontal, 8).frame(height: 24)
+        .font(.system(size: 11.5, weight: .semibold))
+        .padding(.horizontal, 8).frame(height: 22)
         .foregroundStyle(configuration.isOn ? Color.black : .ink)
         .background(
           configuration.isOn ? color : Color.primary.opacity(0.07),
@@ -134,19 +170,10 @@ private struct ViewBar: View {
         .tip("Piano roll", "Show or hide detected notes.", keys: ["P"])
       Spacer(minLength: 4)
       if s.chartVisible && !s.p.chords.isEmpty { ChartOptions(s: s) }
-      Menu("Analyze") {
-        Button("Detect Beats…") { s.detectBeats() }
-        Button("Analyze Chords & Sections…") { s.analyze() }
-          .accessibilityLabel("Analyze chords and sections")
-      }
-      .disabled(s.job != nil).fixedSize()
-      .tip(
-        "Analyze",
-        "Find beats or fill the chart with chords and sections. Separate stems first for better results."
-      )
+      if s.rollVisible { RollOptions(s: s) }
     }
     .controlSize(.small).toggleStyle(DeckToggle(color: Color(red: 0.77, green: 0.81, blue: 0.87)))
-    .padding(.horizontal, 14).frame(height: 40).background(Color.console)
+    .padding(.horizontal, 12).frame(height: 30).background(Color.console)
   }
 }
 
@@ -155,7 +182,7 @@ private struct LoopBar: View {
   @State private var saving = false
 
   var body: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 8) {
       Toggle(isOn: s.binding(\.loop)) { Label("Loop", systemImage: "repeat") }
         .toggleStyle(DeckToggle(color: .cycle))
         .disabled(!s.p.validLoop(s.p.a, s.p.b))
@@ -185,7 +212,7 @@ private struct LoopBar: View {
       markers
       TimelineControls(s: s)
     }
-    .controlSize(.small).padding(.horizontal, 14).frame(height: 36)
+    .controlSize(.small).padding(.horizontal, 12).frame(height: 30)
     .background(Color.console)
   }
 
@@ -271,44 +298,48 @@ private struct ProjectStatus: View {
         Text("Shift-drag to scrub    ·    Drag to loop    ·    Space to play or stop")
       }
       Spacer(minLength: 2)
-      Button(s.dirty ? "Save project •" : "Save project") { s.save() }.fixedSize()
-        .tip("Save project", "Save the recording's practice settings and chart.", keys: ["⌘S"])
     }
-    .font(.callout).foregroundStyle(Color.ink).controlSize(.small)
-    .padding(.horizontal, 14).frame(height: 32).background(Color.console)
+    .font(.caption).foregroundStyle(Color.ink).controlSize(.small)
+    .padding(.horizontal, 12).frame(height: 26).background(Color.console)
   }
 }
 
 struct SpeedTrainer: View {
   let s: Session
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Toggle("Speed trainer", isOn: s.binding(\.trainer))
-        .toggleStyle(.switch).font(.headline)
-        .tip("Speed trainer", "Speeds up a loop step by step after a set number of passes.")
-      LabeledContent("Speed up by") {
-        ScrubValue.integer(
-          "Speed up by", "\(s.p.step)%", value: s.binding(\.step),
-          range: 1...10, reset: 5
-        ).frame(width: 90)
+    Panel {
+      PanelRow(title: "Speed trainer") {
+        Toggle("Speed trainer", isOn: s.binding(\.trainer)).toggleStyle(.switch)
       }
-      LabeledContent("Every") {
-        ScrubValue.integer(
-          "Passes per step", s.p.passes == 1 ? "1 pass" : "\(s.p.passes) passes",
-          value: s.binding(\.passes), range: 1...100, reset: 3
-        ).frame(width: 90)
-      }
-      LabeledContent("Up to") {
-        ScrubValue.integer(
-          "Target speed", "\(s.p.target)%", value: s.binding(\.target),
-          range: 25...200, reset: 100
-        ).frame(width: 90)
-      }
+      .tip("Speed trainer", "Speeds up a loop step by step after a set number of passes.")
+      Divider()
+      Group {
+        PanelRow(title: "Speed up by") {
+          ScrubValue.integer(
+            "Speed up by", "\(s.p.step)%", value: s.binding(\.step), range: 1...10, reset: 5
+          ).frame(width: 90)
+        }
+        PanelRow(title: "Every") {
+          ScrubValue.integer(
+            "Passes per step", s.p.passes == 1 ? "1 pass" : "\(s.p.passes) passes",
+            value: s.binding(\.passes), range: 1...100, reset: 3
+          ).frame(width: 90)
+        }
+        PanelRow(title: "Up to") {
+          ScrubValue.integer(
+            "Target speed", "\(s.p.target)%", value: s.binding(\.target), range: 25...200,
+            reset: 100
+          ).frame(width: 90)
+        }
+      }.disabled(!s.p.trainer)
       if s.p.trainer && !s.p.loop {
-        Button("Enable Loop") { s.edit { $0.loop = true } }
-          .disabled(!s.p.validLoop(s.p.a, s.p.b))
+        Button {
+          s.edit { $0.loop = true }
+        } label: {
+          Text("Turn on Loop").frame(maxWidth: .infinity)
+        }.disabled(!s.p.validLoop(s.p.a, s.p.b))
       }
-    }.padding(16).frame(width: 250)
+    }
   }
 }
 
@@ -320,7 +351,7 @@ private struct TimelineControls: View {
       Button("Zoom out", systemImage: "minus.magnifyingglass") { s.zoomTime(0.5) }
         .tip("Zoom out", "Scroll to pan. Pinch or ⌘/⌥-scroll to zoom at the pointer.", keys: ["⌘−"])
       Button("Zoom in", systemImage: "plus.magnifyingglass") { s.zoomTime(2) }
-        .tip("Zoom in", "Zoom around the playhead or the centre of the view.", keys: ["⌘+"])
+        .tip("Zoom in", "Zoom around the playhead or the center of the view.", keys: ["⌘+"])
       Button("Fit A–B", systemImage: "arrow.left.and.right.square") {
         s.timeline.fit(s.p.a..<s.p.b)
       }.tip("Fit A–B", "Zoom to the selected loop.", keys: ["Z"])

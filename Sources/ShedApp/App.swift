@@ -12,9 +12,9 @@ import UniformTypeIdentifiers
     app.setActivationPolicy(.regular)
     withExtendedLifetime(delegate) { app.run() }
   }
-  let document = PracticeDocument()
-  var preferences: Preferences { document.preferences }
   private let youtube = YouTubeImport()
+  lazy var document = PracticeDocument(shelf: Shelf(.standard()), youtube: youtube)
+  var preferences: Preferences { document.preferences }
   private var youtubePanel: NSPanel?
   func applicationDidFinishLaunching(_ notification: Notification) {
     let main = NSMenu()
@@ -27,6 +27,9 @@ import UniformTypeIdentifiers
     let app = menu("Shedcraft")
     app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target =
       self
+    app.addItem(
+      withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: ""
+    ).target = self
     app.addItem(.separator())
     app.addItem(
       withTitle: "Quit Shedcraft", action: #selector(NSApplication.terminate(_:)),
@@ -53,7 +56,31 @@ import UniformTypeIdentifiers
     ] {
       edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
     }
+    // ⌘+ and ⌘− already zoom the waveform in time, so the chart's size takes Option too.
+    let view = menu("View")
+    for (title, key, action) in [
+      ("Larger Chart", "=", #selector(largerChart)), ("Smaller Chart", "-", #selector(smallerChart)),
+      ("Default Chart Size", "0", #selector(defaultChart)),
+    ] {
+      let item = view.addItem(withTitle: title, action: action, keyEquivalent: key)
+      item.keyEquivalentModifierMask = [.command, .option]
+      item.target = self
+    }
+    // Import runs all of these. They are here to run again, for example after
+    // changing the tempo.
+    let analyze = menu("Analyze")
+    for (title, action) in [
+      ("Detect Beats", #selector(detectBeats)),
+      ("Analyze Chords & Sections", #selector(analyzeChart)),
+      ("Separate Stems", #selector(separateStems)),
+    ] {
+      analyze.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+    }
     NSApp.mainMenu = main
+    youtube.opened = { [weak self] file in
+      self?.youtubePanel?.close()
+      self?.document.load(file)
+    }
     document.makeWindowControllers()
     document.showWindows()
     NSApp.activate(ignoringOtherApps: true)
@@ -69,15 +96,15 @@ import UniformTypeIdentifiers
       panel.isReleasedWhenClosed = false
       panel.hidesOnDeactivate = false
       panel.center()
-      youtube.opened = { [weak self] file in
-        self?.youtubePanel?.close()
-        self?.document.load(file)
-      }
       youtubePanel = panel
     }
     youtubePanel?.makeKeyAndOrderFront(nil)
   }
   @objc func settings() { preferences.open() }
+  @objc func checkForUpdates() { Task { await UpdateCheck.run() } }
+  @objc func largerChart() { ChartSize.change(by: 1) }
+  @objc func smallerChart() { ChartSize.change(by: -1) }
+  @objc func defaultChart() { ChartSize.reset() }
   @objc func openFile() { document.choose() }
   @objc func copyProject() { document.session?.save(copy: true) }
   @objc func saveFile() { document.session?.save() }
@@ -87,6 +114,14 @@ import UniformTypeIdentifiers
     s.beginChordEdit(at: s.frame)
   }
   @objc func exportFile() { document.exportSheet() }
+  @objc func detectBeats() { analyzable?.detectBeats() }
+  @objc func analyzeChart() { analyzable?.analyze() }
+  @objc func separateStems() { analyzable?.separate() }
+  /// The session analysis can start on now.
+  private var analyzable: Session? {
+    guard !document.loading, let session = document.session, session.job == nil else { return nil }
+    return session
+  }
   @objc func undoEdit() { if !document.loading { document.session?.undo.undo() } }
   @objc func redoEdit() { if !document.loading { document.session?.undo.redo() } }
   func application(_ sender: NSApplication, open urls: [URL]) {
@@ -94,15 +129,8 @@ import UniformTypeIdentifiers
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     youtube.cancel()
-    guard let session = document.session else { return .terminateNow }
-    guard session.confirmClose() else { return .terminateCancel }
-    let pending = session.job
-    session.close()
-    guard let pending else { return .terminateNow }
-    Task {
-      await pending.value
-      sender.reply(toApplicationShouldTerminate: true)
-    }
+    let leaving = document.quit()
+    Task { sender.reply(toApplicationShouldTerminate: await leaving.value) }
     return .terminateLater
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -186,10 +214,20 @@ final class PracticeWindow: NSWindow {
     contentRect: NSRect(x: 0, y: 0, width: 1160, height: 740),
     styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
   let preferences = Preferences()
+  let shelf: Shelf
+  private let youtube: YouTubeImport
   var session: Session? {
     didSet { preferences.current.session = session }
   }
-  var loading = false
+  /// Opening, closing and quitting happen one at a time, each on the song the
+  /// one before left.
+  let changes = SongChanges()
+  var loading: Bool { changes.busy }
+  init(shelf: Shelf, youtube: YouTubeImport) {
+    self.shelf = shelf
+    self.youtube = youtube
+    super.init()
+  }
   override func makeWindowControllers() {
     window.title = "Shedcraft"
     window.minSize = NSSize(width: 1000, height: 660)
@@ -201,33 +239,53 @@ final class PracticeWindow: NSWindow {
   }
   func welcome() {
     window.contentView = NSHostingView(
-      rootView: VStack(spacing: 20) {
-        Image(systemName: "waveform").font(.system(size: 64)).foregroundStyle(Color.accentColor)
-        Text("Shedcraft").font(.largeTitle.bold())
-        Text("Open a local recording or a saved practice project.").foregroundStyle(.secondary)
-        Button("Add from YouTube…") { (NSApp.delegate as? Application)?.openVideo() }
-        Button("Open…") { [weak self] in self?.choose() }.buttonStyle(.borderedProminent)
-          .controlSize(.large)
-      }.frame(maxWidth: .infinity, maxHeight: .infinity))
+      rootView: WelcomeView(
+        shelf: shelf, youtube: youtube,
+        open: { [weak self] url, play in
+          self?.load(url) { if play { $0.perform(.play) } }
+        },
+        choose: { [weak self] in self?.choose() }))
+    Task { await shelf.reload() }
+  }
+  /// The window names what is open, not the untitled document behind it.
+  override var displayName: String! {
+    get { window.title }
+    set {}
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    guard !loading, session?.confirmClose() ?? true else { return false }
-    let pending = session?.job
-    session?.close()
-    if let pending {
-      loading = true
-      Task {
-        await pending.value
-        session = nil
-        window.close()
-      }
-      return false
+    guard session != nil else { return true }
+    closeWindow()
+    return false
+  }
+  /// Leaves the song, then closes the window.
+  @discardableResult func closeWindow() -> Task<Bool, Never> {
+    changes.run { [self] in
+      guard await leave() else { return false }
+      // The app can outlive this window, so drop the views that retain the session.
+      window.contentViewController = nil
+      window.title = "Shedcraft"
+      welcome()
+      window.close()
+      return true
     }
+  }
+  /// Leaves the song before the app quits. False keeps it open.
+  func quit() -> Task<Bool, Never> {
+    changes.run { [self] in
+      guard await leave() else { return false }
+      await shelf.settled()
+      return true
+    }
+  }
+  /// Writes the song to the library, asks to save if that failed or it is a
+  /// project with edits, and closes it. Runs only inside a change.
+  private func leave() async -> Bool {
+    guard let current = session else { return true }
+    guard await current.settle() else { return false }
+    let pending = current.job
+    current.close()
+    await pending?.value
     session = nil
-    // The app can outlive this window, so drop the views that retain the session.
-    window.contentViewController = nil
-    window.title = "Shedcraft"
-    welcome()
     return true
   }
   func choose() {
@@ -237,79 +295,102 @@ final class PracticeWindow: NSWindow {
     ]
     if panel.runModal() == .OK, let url = panel.url { load(url) }
   }
-  private var recoveryDeferred = false
+  /// Waits for any song being opened or closed, so its prompts come first.
   func offerRecovery() {
-    if loading {
-      recoveryDeferred = true
-      return
-    }
-    recoveryDeferred = false
-    do {
-      for var item in try RecoverySnapshot.pending() {
-        guard let state = item.state else { continue }
-        let prompt = NSAlert()
-        prompt.messageText = "Recover edits to “\(state.primarySource.name)”?"
-        prompt.informativeText =
-          "Open a recovered copy and save it as a new project. The original stays unchanged."
-        for title in ["Recover", "Later", "Discard"] { prompt.addButton(withTitle: title) }
-        switch prompt.runModal() {
-        case .alertFirstButtonReturn:
-          load(item.url, recovery: item)
-          return
-        case .alertThirdButtonReturn: try item.discard()
-        default: continue
+    changes.run { [self] in
+      do {
+        for var item in try RecoverySnapshot.pending() {
+          guard let state = item.state else { continue }
+          let prompt = NSAlert()
+          prompt.messageText = "Recover edits to “\(state.primarySource.name)”?"
+          prompt.informativeText =
+            "Open a recovered copy and save it as a new project. The original stays unchanged."
+          for title in ["Recover", "Later", "Discard"] { prompt.addButton(withTitle: title) }
+          switch prompt.runModal() {
+          case .alertFirstButtonReturn:
+            await open(item.url, recovery: item, then: { _ in })
+            return true
+          case .alertThirdButtonReturn: try item.discard()
+          default: continue
+          }
         }
-      }
-    } catch { NSAlert(error: error).runModal() }
+      } catch { NSAlert(error: error).runModal() }
+      return true
+    }
   }
-  func load(_ url: URL, recovery: RecoverySnapshot = RecoverySnapshot()) {
-    guard !loading, session?.confirmClose() ?? true else { return }
+  func load(
+    _ url: URL, recovery: RecoverySnapshot = RecoverySnapshot(),
+    then opened: @escaping (Session) -> Void = { _ in }
+  ) {
+    guard !loading else { return }
+    changes.run { [self] in
+      // Asks about the current song while it still plays and can be saved.
+      if let current = session, !(await current.settle()) { return false }
+      await open(url, recovery: recovery, then: opened)
+      return true
+    }
+  }
+  private func open(
+    _ url: URL, recovery: RecoverySnapshot, then opened: @escaping (Session) -> Void
+  ) async {
+    // A recovered copy is temporary, so it is not worth remembering.
+    let shelf = recovery.state == nil ? shelf : nil
     window.makeKeyAndOrderFront(nil)
-    loading = true
-    session?.job?.cancel()
-    session?.suspended = true
+    let previous = session
     window.title = "Opening \(url.lastPathComponent)…"
     window.ignoresMouseEvents = true
     window.session = nil
-    Task {
-      defer {
-        loading = false
-        session?.suspended = false
-        window.ignoresMouseEvents = false
-        window.session = session
-        if recoveryDeferred { offerRecovery() }
-      }
-      await session?.job?.value
+    if session == nil {
+      window.contentView = NSHostingView(rootView: OpeningView(name: url.lastPathComponent))
+    }
+    defer {
+      session?.suspended = false
+      window.ignoresMouseEvents = false
+      window.session = session
+      // Opening failed or was cancelled with nothing to go back to.
+      if session == nil { welcome() }
+    }
+    // Stops the current song and writes its latest state, so a reopen reads it.
+    if let previous, !(await previous.release()) {
+      window.title = previous.p.primarySource.name + " — Shedcraft"
+      return
+    }
+    await self.shelf.settled()
+    do {
+      let track: Track
       do {
-        let track: Track
-        do {
-          track = try await Track.open(url)
-        } catch SourceAccessError.reselect {
-          let panel = NSOpenPanel()
-          panel.message = "Select the original recording to restore access to this project."
-          panel.allowedContentTypes = [.audio, .movie]
-          guard panel.runModal() == .OK, let file = panel.url else {
-            window.title = session?.p.primarySource.name ?? "Shedcraft"
-            return
-          }
-          track = try await Track.open(url, reselecting: file)
+        track = try await Track.open(url, library: shelf?.library)
+      } catch SourceAccessError.reselect {
+        let panel = NSOpenPanel()
+        panel.message = "Select the original recording to restore access to this project."
+        panel.allowedContentTypes = [.audio, .movie]
+        guard panel.runModal() == .OK, let file = panel.url else {
+          window.title = session?.p.primarySource.name ?? "Shedcraft"
+          return
         }
-        window.title = "Starting audio…"
-        // Keep an empty window movable while macOS starts the audio device.
-        window.ignoresMouseEvents = session != nil
-        let player = try await Player.open(track)
-        let editor = Session(live: track, url: url, player: player, recovery: recovery)
-        session?.close()
-        session = editor
-        window.contentViewController = practiceWorkspace(editor)
-        window.title = track.project.primarySource.name + " — Shedcraft"
-        if track.diskState == nil && recovery.state == nil {
-          editor.autoAnalyze(after: editor.estimateTempo())
-        }
-      } catch {
-        window.title = "Shedcraft"
-        NSAlert(error: error).runModal()
+        track = try await Track.open(url, reselecting: file)
       }
+      window.title = "Starting audio…"
+      // Keep an empty window movable while macOS starts the audio device.
+      window.ignoresMouseEvents = session != nil
+      let player = try await Player.open(track)
+      let editor = Session(
+        live: track, url: url, player: player, recovery: recovery, shelf: shelf)
+      session?.close()
+      session = editor
+      window.contentViewController = practiceWorkspace(editor)
+      window.title = track.project.primarySource.name + " — Shedcraft"
+      // A recovered copy is temporary, so it is not worth returning to.
+      if recovery.state == nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+      if recovery.state == nil && track.diskState == nil {
+        editor.autoAnalyze(after: editor.estimateTempo())
+      } else if shelf != nil && editor.location == nil && track.project.chartOrigin == nil {
+        editor.resumeImport()
+      }
+      opened(editor)
+    } catch {
+      window.title = "Shedcraft"
+      NSAlert(error: error).runModal()
     }
   }
   func exportSheet() {
@@ -352,5 +433,35 @@ final class PracticeWindow: NSWindow {
 }
 
 @MainActor func practiceWorkspace(_ session: Session) -> NSViewController {
-  NSHostingController(rootView: Deck(s: session))
+  NSHostingController(rootView: Deck(s: session).background(DisplayRefresh(s: session)))
+}
+
+extension Application: NSMenuItemValidation {
+  func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    switch item.action {
+    case #selector(detectBeats), #selector(analyzeChart), #selector(separateStems):
+      analyzable != nil
+    default: true
+    }
+  }
+}
+
+/// Runs steps that change the open song one after another. A step starts only
+/// once every earlier one has finished, and sees the song it left.
+@MainActor final class SongChanges {
+  private var last: Task<Bool, Never>?
+  private var waiting = 0
+  var busy: Bool { waiting > 0 }
+
+  @discardableResult func run(_ step: @escaping @MainActor () async -> Bool) -> Task<Bool, Never> {
+    let previous = last
+    waiting += 1
+    let task = Task { @MainActor in
+      _ = await previous?.value
+      defer { self.waiting -= 1 }
+      return await step()
+    }
+    last = task
+    return task
+  }
 }

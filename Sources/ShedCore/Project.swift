@@ -96,7 +96,8 @@ public struct Project: Codable, Equatable, Sendable {
   public var schemaVersion = 1
   public var id = UUID()
   public var primarySource: AudioSourceRef
-  public var speedRatio = 1.0, cents = 0.0, bpm = 120.0
+  public static let defaultBPM = 120.0
+  public var speedRatio = 1.0, cents = 0.0, bpm = defaultBPM
   public var semitones = 0, countIn = 0
   public var snap = false, metronome = false, loop = false, trainer = false
   public var anchor: SourceFrame = 0, grid: SourceFrame = 0, a: SourceFrame = 0, b: SourceFrame
@@ -111,7 +112,7 @@ public struct Project: Codable, Equatable, Sendable {
     return config
   }
   /// The recording itself plays until a stem control is used.
-  public var originalMix = true
+  public var originalMix = false
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var bands = EQBand.defaults
@@ -148,7 +149,7 @@ public struct Project: Codable, Equatable, Sendable {
         (-96...12).contains($0.gainDB) && (-n...n).contains($0.alignmentOffsetFrames)
           && $0.sourceSHA256 == primarySource.sha256 && $0.wavSHA256.count == 64
           && $0.wavSHA256.allSatisfy(\.isHexDigit)
-          && (!$0.octaveUpMonitor || $0.kind == .bass)
+          && (!$0.octaveUpMonitor || $0.kind == .bass) && $0.equalizer?.isValid != false
       }),
       Set(markers.map(\.id)).count == markers.count,
       Set(savedLoops.map(\.id)).count == savedLoops.count,
@@ -159,7 +160,7 @@ public struct Project: Codable, Equatable, Sendable {
       (0.25...2).contains(speedRatio), (-12...12).contains(semitones), (-50...50).contains(cents),
       (20...400).contains(bpm), (0...4).contains(countIn), (1...10).contains(step),
       (1...100).contains(passes), (25...200).contains(target),
-      bands.allSatisfy(\.isValid), Set(bands.map(\.slot)).count == bands.count,
+      self[equalizer: nil].isValid,
       markers.allSatisfy({ valid($0.sourceFrame, n) }),
       savedLoops.allSatisfy({
         n < minimumLoopFrames ? valid($0.a, $0.b) : validLoop($0.a, $0.b)

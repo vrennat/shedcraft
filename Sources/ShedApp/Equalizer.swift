@@ -2,29 +2,116 @@ import ShedAudio
 import ShedCore
 import SwiftUI
 
-/// A parametric equalizer over a live spectrum of what you hear.
+/// A parametric equalizer over a live spectrum, for the whole mix or one stem.
 struct Equalizer: View {
   let s: Session
   @State private var selected: Int? = 2
 
   var body: some View {
-    VStack(spacing: 5) {
-      EQGraph(s: s, selected: $selected)
-      HStack(spacing: 8) {
-        EQInspector(s: s, selected: $selected)
-        Chip(
-          title: "Bypass",
-          isOn: Binding(
-            get: { s.p.equalizerBypassed }, set: { on in s.edit { $0.equalizerBypassed = on } })
-        ).tip("Bypass", "Hear the sound without the equalizer. Your bands stay as they are.")
-        Button("Flat") {
-          selected = nil
-          s.edit { $0.resetEqualizer() }
+    // The curve takes the drawer's full height; band controls sit in a card beside it.
+    HStack(spacing: 8) {
+      VStack(spacing: 5) {
+        HStack(spacing: 8) {
+          EQTargets(s: s)
+          EQCaption(s: s)
         }
-        .controlSize(.small).disabled(s.p.isEqualizerFlat)
-        .tip("Flat", "Goes back to five flat bands.")
+        EQGraph(s: s, selected: $selected)
       }
+      VStack(alignment: .leading, spacing: 5) {
+        EQInspector(s: s, selected: $selected)
+        Spacer(minLength: 2)
+        Divider().opacity(0.45)
+        HStack(spacing: 6) { EQActions(s: s, selected: $selected) }
+      }
+      .padding(.horizontal, 8).padding(.vertical, 6)
+      .frame(width: 244)
+      .background(.primary.opacity(0.04), in: .rect(cornerRadius: 7))
     }
+    .onChange(of: s.eqTarget) { selected = nil }
+  }
+}
+
+/// Bypass and Flat, for the equalizer being edited.
+private struct EQActions: View {
+  let s: Session
+  @Binding var selected: Int?
+  var body: some View {
+    let equalizer = s.mix[equalizer: s.eqTarget]
+    Chip(
+      title: "Bypass",
+      isOn: Binding(get: { equalizer.bypassed }, set: { on in s.equalize { $0.bypassed = on } })
+    ).tip("Bypass", "Hear the sound without this equalizer. Your bands stay as they are.")
+    Spacer(minLength: 0)
+    Button("Flat") {
+      selected = nil
+      s.equalize { $0.reset() }
+    }
+    .controlSize(.small).disabled(equalizer.isFlat)
+    .tip("Flat", "Goes back to five flat bands.")
+  }
+}
+
+/// Which equalizer is being edited: the whole mix, or one stem before the stems are summed.
+private struct EQTargets: View {
+  let s: Session
+  var body: some View {
+    let stems = s.missingStems ? [] : s.mix.stems
+    HStack(spacing: 2) {
+      EQTarget(s: s, stem: nil, equalizer: s.mix[equalizer: nil])
+      ForEach(stems) { EQTarget(s: s, stem: $0.kind, equalizer: $0.equalizer) }
+    }
+    .fixedSize()
+  }
+}
+
+private struct EQTarget: View {
+  let s: Session
+  let stem: StemKind?
+  let equalizer: Equalization?
+  private var title: String { stem?.rawValue.capitalized ?? "All" }
+  private var chosen: Bool { s.eqTarget == stem }
+  private var shaped: Bool { equalizer?.shapesSound == true }
+
+  var body: some View {
+    Button {
+      s.eqStem = stem
+    } label: {
+      HStack(spacing: 4) {
+        if shaped {
+          Circle().fill(chosen ? Color.black : stem?.color ?? Color.signal).frame(width: 6, height: 6)
+            .opacity(equalizer?.bypassed == true ? 0.35 : 1)
+        }
+        Text(title).font(.system(size: 11, weight: .semibold))
+      }
+      .foregroundStyle(chosen ? Color.black : .ink)
+      .padding(.horizontal, 7).frame(height: 20)
+      .background(
+        chosen ? AnyShapeStyle(stem?.color ?? Color.signal) : AnyShapeStyle(.primary.opacity(0.08)),
+        in: RoundedRectangle(cornerRadius: 5)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(stem.map { "\($0.rawValue.capitalized) equalizer" } ?? "Whole mix equalizer")
+    .accessibilityValue(shaped ? "Shaped" : "Flat")
+    .accessibilityAddTraits(chosen ? .isSelected : [])
+    .tip(
+      stem.map { "\($0.rawValue.capitalized) equalizer" } ?? "Whole mix equalizer",
+      stem == nil
+        ? "Shapes everything you hear, after the stems are summed."
+        : "Shapes this stem alone, before the stems are summed. A dot means its bands change the sound."
+    )
+  }
+}
+
+/// Says so when a stem is being edited while the original plays.
+private struct EQCaption: View {
+  let s: Session
+  var body: some View {
+    let waiting = s.eqTarget != nil && s.p.originalMix
+    Text(waiting ? "Playing the original. Changing a band switches to the stems." : "")
+      .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      .frame(maxWidth: .infinity, alignment: .trailing)
   }
 }
 
@@ -33,7 +120,7 @@ private struct EQGraph: View {
   @Binding var selected: Int?
   var body: some View {
     ZStack {
-      SpectrumView(meters: s.meters)
+      SpectrumView(meters: s.meters, tint: s.meters.spectrumSource?.color ?? .drums)
       EqualizerCurve(s: s, selected: $selected)
     }
     .background(Color(red: 0.10, green: 0.11, blue: 0.13))
@@ -47,19 +134,13 @@ private struct EQInspector: View {
   let s: Session
   @Binding var selected: Int?
   var body: some View {
-    let bands = s.p.bands
+    let bands = s.mix[equalizer: s.eqTarget].bands
     if let band = bands.first(where: { $0.slot == selected }) {
-      HStack(spacing: 7) {
-        HStack(spacing: 2) {
-          ForEach(EQBand.Kind.allCases, id: \.self) { kind in
-            ShapeButton(kind: kind, selected: band.kind == kind, tint: color(band.slot)) {
-              change(band) { $0.kind = kind }
-            }
-          }
-        }.frame(width: 158)
+      VStack(alignment: .leading, spacing: 5) {
         HStack(spacing: 6) {
           Circle().fill(color(band.slot)).frame(width: 8, height: 8)
           Text(band.kind.title).font(.caption.weight(.semibold)).fixedSize()
+          Spacer(minLength: 0)
           Chip(
             title: "On",
             isOn: Binding(
@@ -67,24 +148,21 @@ private struct EQInspector: View {
           ).tip("Band on", "Turn off to compare without losing the setting.")
           Button {
             selected = nil
-            s.edit { $0.removeBand(band.slot) }
+            s.equalize { $0.removeBand(band.slot) }
           } label: {
             Image(systemName: "trash")
           }
           .buttonStyle(.borderless).accessibilityLabel("Remove band")
           .tip("Remove band", "Option-click a point does the same.")
         }
-        values(band)
-        if band.kind == .lowCut || band.kind == .highCut {
-          Picker(
-            "Slope",
-            selection: Binding(get: { band.slope }, set: { to in change(band) { $0.slope = to } })
-          ) {
-            ForEach(EQBand.slopes, id: \.self) { Text("\($0)").tag($0) }
+        HStack(spacing: 3) {
+          ForEach(EQBand.Kind.allCases, id: \.self) { kind in
+            ShapeButton(kind: kind, selected: band.kind == kind, tint: color(band.slot)) {
+              change(band) { $0.kind = kind }
+            }
           }
-          .labelsHidden().frame(width: 60)
-          .tip("Slope", "How fast the cut falls, in decibels per octave.")
         }
+        values(band)
       }
       .controlSize(.small)
     } else {
@@ -93,7 +171,9 @@ private struct EQInspector: View {
           ? "Double-click to add a band. Drag to shape it."
           : "All \(EQBand.limit) bands are in use."
       )
-      .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+      .font(.caption).foregroundStyle(.secondary)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
     }
   }
   private func values(_ band: EQBand) -> some View {
@@ -124,13 +204,23 @@ private struct EQInspector: View {
           if let q = ScrubValue.number(text) { change(band) { $0.q = Float(q) } }
         },
         reset: { change(band) { $0.q = band.kind.hasGain ? 1 : 0.7 } })
+      if band.kind == .lowCut || band.kind == .highCut {
+        Picker(
+          "Slope",
+          selection: Binding(get: { band.slope }, set: { to in change(band) { $0.slope = to } })
+        ) {
+          ForEach(EQBand.slopes, id: \.self) { Text("\($0)").tag($0) }
+        }
+        .labelsHidden().frame(width: 56)
+        .tip("Slope", "How fast the cut falls, in decibels per octave.")
+      }
     }
   }
   private static func home(_ slot: Int) -> Double {
     EQBand.defaults.first { $0.slot == slot }?.frequency ?? 1000
   }
   private func change(_ band: EQBand, _ edit: (inout EQBand) -> Void) {
-    s.edit { $0.changeBand(band.slot, edit) }
+    s.equalize { $0.changeBand(band.slot, edit) }
   }
 }
 
@@ -243,39 +333,108 @@ private func color(_ slot: Int) -> Color {
 
 private struct SpectrumView: View {
   let meters: Meters
+  let tint: Color
   var body: some View {
-    let spectrum = meters.spectrum
-    Canvas { context, size in
-      for hz in [100.0, 1000, 10000] {
-        let x = EQAxis.x(hz, size.width)
-        context.fill(
-          Path(CGRect(x: x, y: 0, width: 1, height: size.height)),
-          with: .color(.primary.opacity(0.08)))
-      }
-      for gain: Float in [-12, -6, 0, 6, 12] {
-        context.fill(
-          Path(CGRect(x: 0, y: EQAxis.y(gain, size.height), width: size.width, height: 1)),
-          with: .color(.primary.opacity(gain == 0 ? 0.18 : 0.06)))
-      }
-      guard !spectrum.isEmpty else { return }
-      var line = Path()
-      for (i, db) in spectrum.enumerated() {
-        let x = size.width * (CGFloat(i) + 0.5) / CGFloat(spectrum.count)
-        // -72 to 0 dB fills the graph from bottom to top.
-        let y = size.height * CGFloat(min(1, max(0, -db / 72)))
-        if i == 0 {
-          line.move(to: CGPoint(x: 0, y: y))
+    ZStack {
+      Canvas { context, size in
+        for hz in [100.0, 1000, 10000] {
+          let x = EQAxis.x(hz, size.width)
+          context.fill(
+            Path(CGRect(x: x, y: 0, width: 1, height: size.height)),
+            with: .color(.primary.opacity(0.08)))
         }
-        line.addLine(to: CGPoint(x: x, y: y))
+        for gain: Float in [-12, -6, 0, 6, 12] {
+          context.fill(
+            Path(CGRect(x: 0, y: EQAxis.y(gain, size.height), width: size.width, height: 1)),
+            with: .color(.primary.opacity(gain == 0 ? 0.18 : 0.06)))
+        }
       }
-      var area = line
-      area.addLine(to: CGPoint(x: size.width, y: size.height))
-      area.addLine(to: CGPoint(x: 0, y: size.height))
-      area.closeSubpath()
-      context.fill(area, with: .color(Color.drums.opacity(0.25)))
-      context.stroke(line, with: .color(Color.drums.opacity(0.7)), lineWidth: 1)
+      SpectrumTrace(meters: meters, tint: tint)
     }
     .accessibilityHidden(true)
+  }
+}
+
+private struct SpectrumTrace: NSViewRepresentable {
+  let meters: Meters
+  let tint: Color
+  func makeNSView(context: Context) -> SpectrumTraceView {
+    let view = SpectrumTraceView()
+    view.tint = NSColor(tint)
+    meters.add(view)
+    return view
+  }
+  func updateNSView(_ view: SpectrumTraceView, context: Context) { view.tint = NSColor(tint) }
+}
+
+/// The spectrum as one shape, which Core Animation morphs between updates.
+final class SpectrumTraceView: NSView, MeterFollower {
+  private let area = CAShapeLayer()
+  private let line = CAShapeLayer()
+  private var spectrum = [Float]()
+  var tint = NSColor(Color.drums) {
+    didSet { if tint != oldValue { paint() } }
+  }
+
+  init() {
+    super.init(frame: .zero)
+    layer = CALayer()
+    wantsLayer = true
+    line.fillColor = nil
+    line.lineWidth = 1
+    layer?.addSublayer(area)
+    layer?.addSublayer(line)
+    paint()
+  }
+  required init?(coder: NSCoder) { nil }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  private func paint() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      let color = tint
+      area.fillColor = color.withAlphaComponent(0.25).cgColor
+      line.strokeColor = color.withAlphaComponent(0.7).cgColor
+    }
+  }
+  override func viewDidChangeEffectiveAppearance() { paint() }
+
+  func show(_ meters: Meters) {
+    spectrum = meters.spectrum
+    place(animated: window != nil)
+  }
+  override func setFrameSize(_ size: NSSize) {
+    super.setFrameSize(size)
+    place(animated: false)
+  }
+
+  private func place(animated: Bool) {
+    guard !spectrum.isEmpty else { return }
+    let size = bounds.size
+    let trace = CGMutablePath()
+    for (i, db) in spectrum.enumerated() {
+      let x = size.width * (CGFloat(i) + 0.5) / CGFloat(spectrum.count)
+      // -72 to 0 dB fills the graph from bottom to top.
+      let y = size.height * (1 - CGFloat(min(1, max(0, -db / 72))))
+      if i == 0 { trace.move(to: CGPoint(x: 0, y: y)) }
+      trace.addLine(to: CGPoint(x: x, y: y))
+    }
+    let closed = trace.mutableCopy() ?? CGMutablePath()
+    closed.addLine(to: CGPoint(x: size.width, y: 0))
+    closed.addLine(to: .zero)
+    closed.closeSubpath()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    for (shape, path) in [(line, trace), (area, closed)] {
+      let from = shape.presentation()?.path ?? shape.path
+      shape.path = path
+      guard animated, let from else { continue }
+      let animation = CABasicAnimation(keyPath: "path")
+      animation.fromValue = from
+      animation.toValue = path
+      animation.duration = Meters.interval
+      shape.add(animation, forKey: "path")
+    }
+    CATransaction.commit()
   }
 }
 
@@ -294,7 +453,7 @@ private struct EqualizerCurve: View {
   var body: some View {
     GeometryReader { geo in
       let size = geo.size
-      let bands = s.p.bands
+      let bands = s.mix[equalizer: s.eqTarget].bands
       Canvas { context, size in draw(bands, in: context, size: size) }
         .contentShape(Rectangle())
         .gesture(
@@ -319,14 +478,12 @@ private struct EqualizerCurve: View {
         .overlay(alignment: .topTrailing) { readout(size) }
         .accessibilityRepresentation {
           VStack {
-            ForEach(s.p.bands) { band in
+            ForEach(s.mix[equalizer: s.eqTarget].bands) { band in
               let name = "\(band.kind.title) at \(EQAxis.text(band.frequency))"
               Button(name) { selected = band.slot }
                 .accessibilityValue(String(format: "%.1f decibels", band.gain))
                 .accessibilityAdjustableAction { direction in
-                  s.edit { p in
-                    p.changeBand(band.slot) { $0.gain += direction == .increment ? 1 : -1 }
-                  }
+                  s.equalize { $0.changeBand(band.slot) { $0.gain += direction == .increment ? 1 : -1 } }
                 }
             }
           }
@@ -346,7 +503,7 @@ private struct EqualizerCurve: View {
       let at = point(band, size)
       return hypot(at.x - location.x, at.y - location.y)
     }
-    let near = s.p.bands.filter { distance($0) < 14 }
+    let near = s.mix[equalizer: s.eqTarget].bands.filter { distance($0) < 14 }
     // The selected band wins where points overlap.
     return near.first { $0.slot == selected } ?? near.min { distance($0) < distance($1) }
   }
@@ -359,15 +516,15 @@ private struct EqualizerCurve: View {
       }
       if NSEvent.modifierFlags.contains(.option) && value.translation == .zero {
         selected = nil
-        s.edit { $0.removeBand(band.slot) }
+        s.equalize { $0.removeBand(band.slot) }
         return
       }
       selected = band.slot
       drag = Drag(slot: band.slot, start: point(band, size), width: band.q)
     }
     guard let drag, abs(value.translation.width) + abs(value.translation.height) > 1 else { return }
-    s.edit { p in
-      p.changeBand(drag.slot) { band in
+    s.equalize { equalizer in
+      equalizer.changeBand(drag.slot) { band in
         // Command-drag changes only the width, up for narrower.
         if NSEvent.modifierFlags.contains(.command) {
           band.q = drag.width * pow(2, Float(-value.translation.height / 40))
@@ -382,7 +539,7 @@ private struct EqualizerCurve: View {
 
   private func doubleClicked(_ location: CGPoint, _ size: CGSize) {
     if let band = hit(location, size) {
-      s.edit { p in p.changeBand(band.slot) { $0.gain = 0 } }
+      s.equalize { $0.changeBand(band.slot) { $0.gain = 0 } }
     } else {
       add(at: location, size)
     }
@@ -392,7 +549,7 @@ private struct EqualizerCurve: View {
     let hz = EQAxis.frequency(x: location.x, size.width)
     let shape = kind ?? (hz < 40 ? .lowCut : hz > 14000 ? .highCut : .bell)
     var slot: Int?
-    s.edit {
+    s.equalize {
       slot = $0.addBand(shape, frequency: hz, gain: EQAxis.gain(y: location.y, size.height))
     }
     if let slot { selected = slot }
@@ -402,15 +559,15 @@ private struct EqualizerCurve: View {
     let location = hover ?? CGPoint(x: size.width / 2, y: size.height / 2)
     if let band = hit(location, size) {
       ForEach(EQBand.Kind.allCases, id: \.self) { kind in
-        Button(kind.title) { s.edit { p in p.changeBand(band.slot) { $0.kind = kind } } }
+        Button(kind.title) { s.equalize { $0.changeBand(band.slot) { $0.kind = kind } } }
       }
       Divider()
       Button(band.isEnabled ? "Turn Off" : "Turn On") {
-        s.edit { p in p.changeBand(band.slot) { $0.isEnabled.toggle() } }
+        s.equalize { $0.changeBand(band.slot) { $0.isEnabled.toggle() } }
       }
       Button("Remove Band") {
         selected = nil
-        s.edit { $0.removeBand(band.slot) }
+        s.equalize { $0.removeBand(band.slot) }
       }
     } else {
       ForEach(EQBand.Kind.allCases, id: \.self) { kind in
@@ -427,7 +584,7 @@ private struct EqualizerCurve: View {
         guard let hover, let band = hit(hover, size) else { return false }
         let delta = Float(event.scrollingDeltaY) / (event.hasPreciseScrollingDeltas ? 60 : 4)
         selected = band.slot
-        s.edit { p in p.changeBand(band.slot) { $0.q *= pow(2, delta) } }
+        s.equalize { $0.changeBand(band.slot) { $0.q *= pow(2, delta) } }
         return true
       }
       return used ? nil : event
@@ -441,7 +598,9 @@ private struct EqualizerCurve: View {
 
   @ViewBuilder private func readout(_ size: CGSize) -> some View {
     if let hover {
-      let band = drag.flatMap { d in s.p.bands.first { $0.slot == d.slot } } ?? hit(hover, size)
+      let band =
+        drag.flatMap { d in s.mix[equalizer: s.eqTarget].bands.first { $0.slot == d.slot } }
+        ?? hit(hover, size)
       let hz = band?.frequency ?? EQAxis.frequency(x: hover.x, size.width)
       let gain = band?.gain ?? EQAxis.gain(y: hover.y, size.height)
       Text(
@@ -476,14 +635,15 @@ private struct EqualizerCurve: View {
       context.fill(area, with: .color(color(band.slot).opacity(0.22)))
     }
     context.stroke(
-      curve(bands), with: .color(Color.signal.opacity(s.p.equalizerBypassed ? 0.3 : 1)),
+      curve(bands),
+      with: .color(Color.signal.opacity(s.mix[equalizer: s.eqTarget].bypassed ? 0.3 : 1)),
       lineWidth: 2)
     for band in bands {
-      let centre = point(band, size)
+      let center = point(band, size)
       let radius: CGFloat = band.slot == selected ? 7 : 5.5
       let knob = Path(
         ellipseIn: CGRect(
-          x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+          x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
       context.fill(knob, with: .color(color(band.slot).opacity(band.isEnabled ? 1 : 0.25)))
       context.stroke(
         knob, with: .color(.white.opacity(band.slot == selected ? 1 : 0.6)),

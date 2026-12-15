@@ -15,8 +15,20 @@ extension View {
     _ title: String, _ detail: String? = nil, keys: [String] = [],
     live: (@MainActor () -> AnyView)? = nil
   ) -> some View {
-    background(TipAnchor(tip: Tip(title: title, detail: detail, keys: keys, live: live)))
+    modifier(Tipped(tip: Tip(title: title, detail: detail, keys: keys, live: live)))
       .accessibilityHint(detail ?? title)
+  }
+}
+
+/// The AppKit anchor exists only while the pointer is over its control. A view
+/// behind every chord and button made each screen refresh lay out hundreds of them.
+private struct Tipped: ViewModifier {
+  let tip: Tip
+  @State private var hovered = false
+  func body(content: Content) -> some View {
+    content
+      .background { if hovered { TipAnchor(tip: tip) } }
+      .onHover { hovered = $0 }
   }
 }
 
@@ -32,7 +44,7 @@ private struct TipAnchor: NSViewRepresentable {
   }
 }
 
-/// Sits behind a control and watches the pointer. Clicks pass through it.
+/// Sits behind the hovered control to say where its tooltip goes. Clicks pass through it.
 final class TipView: NSView {
   var tip: Tip
   init(tip: Tip) {
@@ -41,27 +53,21 @@ final class TipView: NSView {
   }
   required init?(coder: NSCoder) { nil }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    trackingAreas.forEach(removeTrackingArea)
-    addTrackingArea(
-      NSTrackingArea(
-        rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
-        owner: self))
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window != nil { TooltipCenter.shared.enter(self) }
   }
-  override func mouseEntered(with event: NSEvent) { TooltipCenter.shared.enter(self) }
-  override func mouseExited(with event: NSEvent) { TooltipCenter.shared.exit(self) }
 }
 
 enum TipPlacement {
-  /// Centred below the control, flipped above it when the screen ends. AppKit coordinates.
-  static func origin(anchor: CGRect, size: CGSize, screen: CGRect) -> CGPoint {
+  /// Centered below the control, flipped above it where the bounds end. AppKit coordinates.
+  static func origin(anchor: CGRect, size: CGSize, bounds: CGRect) -> CGPoint {
     let gap: CGFloat = 6, margin: CGFloat = 8
     let x = max(
-      screen.minX + margin,
-      min(anchor.midX - size.width / 2, screen.maxX - size.width - margin))
+      bounds.minX + margin,
+      min(anchor.midX - size.width / 2, bounds.maxX - size.width - margin))
     let below = anchor.minY - gap - size.height
-    return CGPoint(x: x, y: below >= screen.minY + margin ? below : anchor.maxY + gap)
+    return CGPoint(x: x, y: below >= bounds.minY + margin ? below : anchor.maxY + gap)
   }
 }
 
@@ -146,7 +152,8 @@ enum TipPlacement {
     panel.contentView = host
     panel.setFrame(
       CGRect(
-        origin: TipPlacement.origin(anchor: anchor, size: size, screen: screen.visibleFrame),
+        origin: TipPlacement.origin(
+          anchor: anchor, size: size, bounds: window.frame.intersection(screen.visibleFrame)),
         size: size), display: true)
     if panel.parent !== window {
       panel.parent?.removeChildWindow(panel)

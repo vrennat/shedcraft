@@ -21,6 +21,7 @@ extension Project {
       if !originalMix { s.mask |= 1 << i }
       voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
       voices[i].offset = stem.alignmentOffsetFrames
+      if let equalizer = stem.equalizer { EQ.write(equalizer.applied, to: &s.stemBands, row: i) }
       if !stem.isMuted && (!solo || stem.isSoloed) {
         voices[i].gain = Float(pow(10, stem.gainDB / 20))
       }
@@ -96,6 +97,9 @@ public final class Player {
   private var stagedGrid: BeatGrid?
   private var loaded = [StemKind: UUID]()
   public var renderFailed: Bool { shedFailed(graph) }
+  private var clock = PlaybackClock()
+  /// Seconds from a block's host time to the speaker.
+  private var latency = 0.0
   private let graph: OpaquePointer
   private let engine = AVAudioEngine()
   private let node: AVAudioSourceNode
@@ -116,6 +120,7 @@ public final class Player {
     engine.connect(node, to: engine.mainMixerNode, format: node.outputFormat(forBus: 0))
     engine.prepare()
     try engine.start()
+    latency = engine.outputNode.presentationLatency
   }
   deinit {
     stopInput()
@@ -132,6 +137,8 @@ public final class Player {
       guard shedStageBeats(graph, frames, Int64(frames.count)) else { return false }
       stagedGrid = timing
     }
+    // The device can change between plays.
+    if frame >= 0 || playing >= 0 { latency = engine.outputNode.presentationLatency }
     return stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
   }
   public func meterLevels() -> Levels {
@@ -139,15 +146,21 @@ public final class Player {
     var output = [Float](repeating: 0, count: 2)
     var scope = [Float](repeating: 0, count: Int(ShedScopeSize))
     shedMeters(graph, &stems, &output)
-    shedScope(graph, &scope, Int32(scope.count))
-    return Levels(stems: stems, output: output, scope: scope)
+    let source = Int(shedScope(graph, &scope, Int32(scope.count)))
+    let scoped = StemKind.allCases.indices.contains(source - 1) ? StemKind.allCases[source - 1] : nil
+    return Levels(stems: stems, output: output, scope: scope, scoped: scoped)
   }
-  public func poll() -> Position? {
+  /// Points the spectrum at one stem after its own equalizer, or at the output for nil.
+  public func scope(_ stem: StemKind?) {
+    shedScopeSource(graph, stem.map { Int32($0.slot + 1) } ?? 0)
+  }
+  /// The transport as heard at `time`, in seconds on the host clock that
+  /// `CACurrentMediaTime` reads. Nil until the audio thread answers the last command.
+  public func poll(at time: Double) -> Position? {
+    clock.expect(shedSerial(graph))
     var s = ShedStatus()
-    guard shedPoll(graph, &s) else { return nil }
-    while shedPoll(graph, &s) {}
-    return Position(armed: s.armed, signalPresent: s.signalPresent, frame: s.frame,
-      playing: s.playing, speed: s.speed, count: Int(s.count))
+    while shedPoll(graph, &s) { clock.add(s) }
+    return clock.position(at: time - latency)
   }
 }
 

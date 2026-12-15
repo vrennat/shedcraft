@@ -9,6 +9,7 @@ struct Wave: NSViewRepresentable {
   func makeNSView(context: Context) -> WaveView {
     let view = WaveView(frame: .zero, device: MTLCreateSystemDefaultDevice())
     view.configure(s, overview: overview)
+    s.playheads.add(view)
     return view
   }
   func updateNSView(_ view: WaveView, context: Context) {
@@ -27,10 +28,16 @@ struct WaveGeometry: Equatable {
   let grid: BeatGrid?
 }
 
-final class WaveView: MTKView {
+final class WaveView: MTKView, PlayheadFollower {
   private var pcm: PCM?
   private var peaks = [Float]()
-  private static let cursorVertices = 10
+  /// A view over the Metal picture, so moving it draws nothing.
+  let cursor = MarkerView { bounds in
+    NSColor(srgbRed: 0.08, green: 0.10, blue: 0.12, alpha: 1).setFill()
+    bounds.fill()
+    NSColor(srgbRed: 1, green: 0.59, blue: 0.28, alpha: 1).setFill()
+    bounds.insetBy(dx: bounds.width / 5, dy: 0).fill()
+  }
   private var geometry: WaveGeometry?
   private(set) var backgroundBuffer: MTLBuffer?
   private var renderedSize = CGSize.zero
@@ -49,6 +56,7 @@ final class WaveView: MTKView {
     isPaused = true
     enableSetNeedsDisplay = true
     clearColor = MTLClearColorMake(0.042, 0.083, 0.115, 1)
+    addSubview(cursor)
     setAccessibilityElement(true)
     setAccessibilityLabel(overview ? "Song overview" : "Zoomed waveform")
     setAccessibilityHelp(
@@ -69,11 +77,8 @@ final class WaveView: MTKView {
       #include <metal_stdlib>
       using namespace metal;
       struct Point { float4 pos [[position]]; float4 color; };
-      vertex Point wave(uint id [[vertex_id]], const device float4 *data [[buffer(0)]],
-                        constant float &offset [[buffer(1)]]) {
-          float4 pos = data[id*2];
-          pos.x += offset;
-          return {pos, data[id*2+1]};
+      vertex Point wave(uint id [[vertex_id]], const device float4 *data [[buffer(0)]]) {
+          return {data[id*2], data[id*2+1]};
       }
       fragment float4 tint(Point p [[stage_in]]) {return p.color;}
       """
@@ -92,8 +97,33 @@ final class WaveView: MTKView {
       if !overview { page = next.visible }
       backgroundBuffer = nil
     }
-    if backgroundBuffer == nil || self.playhead != playhead { needsDisplay = true }
-    self.playhead = playhead
+    if backgroundBuffer == nil { needsDisplay = true }
+    show(playhead)
+  }
+
+  func show(_ frame: Int64) {
+    playhead = frame
+    placeCursor()
+  }
+
+  private func placeCursor() {
+    let offset = page.metalX(playhead)
+    let hidden = abs(offset) > 1
+    if cursor.isHidden != hidden { cursor.isHidden = hidden }
+    // Five device pixels: orange with a dark edge on each side.
+    let scale = window?.backingScaleFactor ?? 2
+    let size = NSSize(width: 5 / scale, height: bounds.height)
+    if cursor.frame.size != size {
+      cursor.setFrameSize(size)
+      cursor.needsDisplay = true
+    }
+    let pixel = (CGFloat(offset + 1) / 2 * bounds.width * scale).rounded(.down)
+    cursor.setFrameOrigin(NSPoint(x: (pixel - 2) / scale, y: 0))
+  }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    placeCursor()
   }
 
   override func accessibilityValue() -> Any? {
@@ -124,17 +154,8 @@ final class WaveView: MTKView {
     guard let backgroundBuffer else { return }
     encoder.setRenderPipelineState(pipeline)
     encoder.setVertexBuffer(backgroundBuffer, offset: 0, index: 0)
-    // The buffer ends with the cursor centred at zero. Translate just those vertices.
-    let stride = 2 * MemoryLayout<SIMD4<Float>>.stride
-    let count = backgroundBuffer.length / stride - Self.cursorVertices
-    var offset: Float = 0
-    encoder.setVertexBytes(&offset, length: MemoryLayout<Float>.size, index: 1)
+    let count = backgroundBuffer.length / (2 * MemoryLayout<SIMD4<Float>>.stride)
     encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: count)
-    offset = page.metalX(playhead)
-    if abs(offset) <= 1 {
-      encoder.setVertexBytes(&offset, length: MemoryLayout<Float>.size, index: 1)
-      encoder.drawPrimitives(type: .line, vertexStart: count, vertexCount: Self.cursorVertices)
-    }
   }
 
   private func background(_ pcm: PCM, _ geometry: WaveGeometry, _ size: CGSize) -> MTLBuffer? {
@@ -218,10 +239,6 @@ final class WaveView: MTKView {
         }
       }
     }
-    for i in -2...2 {
-      let color: SIMD4<Float> = abs(i) == 2 ? [0.08, 0.10, 0.12, 1] : [1, 0.59, 0.28, 1]
-      line(Float(i * 2) / Float(w), 1, color)
-    }
     return data.withUnsafeBytes {
       device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
     }
@@ -243,42 +260,36 @@ struct SectionStrip: View {
           let span = max(0, song.x(section.endFrame, width) - x - 1)
           let tint = Color.section(section, in: sections)
           Button {
-            s.select(section.startFrame, section.endFrame)
+            s.practice(section.startFrame, section.endFrame)
           } label: {
-            Text(section.label).font(.callout.bold()).lineLimit(1)
-              .minimumScaleFactor(0.72).allowsTightening(true)
-              .foregroundStyle(tint).frame(width: span, height: 24)
+            SectionName(label: section.label)
+              .foregroundStyle(tint).frame(width: span, height: 20)
               .background(tint.opacity(0.14))
               .overlay(alignment: .bottom) {
                 if selected == section.startFrame...section.endFrame {
-                  Rectangle().fill(Color.signal).frame(height: 3)
+                  Rectangle().fill(Color.signal).frame(height: 2.5)
                 }
               }
               .clipped().contentShape(Rectangle())
-          }.buttonStyle(.plain).tip("Section \(section.label)", "Click to loop this part.").offset(
+          }.buttonStyle(.plain).tip("Section \(section.label)", "Click to loop this part and zoom to it.").offset(
             x: x)
         }
       }.frame(width: width, alignment: .leading)
         .overlay { TimeNeedle(s: s, page: song) }
-    }.frame(height: 24)
+    }.frame(height: 20)
   }
 }
 
-private struct TimeNeedle: View {
-  let s: Session
-  let page: TimeWindow
+/// A section name, squeezed a little where the whole name would be cut off.
+private struct SectionName: View {
+  let label: String
 
   var body: some View {
-    let frame = s.frame
-    GeometryReader { geo in
-      let x = page.x(frame, geo.size.width)
-      Path { path in
-        path.move(to: CGPoint(x: 0, y: 0))
-        path.addLine(to: CGPoint(x: 10, y: 0))
-        path.addLine(to: CGPoint(x: 5, y: 6))
-        path.closeSubpath()
-      }.fill(Color.signal).frame(width: 10, height: 6).offset(x: x - 5, y: 18)
-    }.clipped().allowsHitTesting(false).accessibilityHidden(true)
+    ViewThatFits(in: .horizontal) {
+      Text(label).fixedSize()
+      Text(label).minimumScaleFactor(0.72).allowsTightening(true)
+    }
+    .font(.caption.bold()).lineLimit(1)
   }
 }
 
@@ -296,11 +307,11 @@ struct BarRuler: View {
         for bar in bars where bar != moving?.bar {
           let x = page.x(bar.sourceFrame, width)
           let color = bar.isUserLocked ? Color.cue : .ink
-          context.fill(Path(CGRect(x: x, y: 3, width: 1, height: 21)), with: .color(color))
+          context.fill(Path(CGRect(x: x, y: 2, width: 1, height: 18)), with: .color(color))
           if x > right {
             let label = Text(String(bar.barNumber)).font(.caption.monospacedDigit())
               .foregroundColor(color)
-            context.draw(label, at: CGPoint(x: x + 4, y: 12), anchor: .leading)
+            context.draw(label, at: CGPoint(x: x + 4, y: 10), anchor: .leading)
             right = x + 32
           }
         }
@@ -315,27 +326,27 @@ struct BarRuler: View {
           } else {
             flags.append((x, m.label, 0))
             let size = context.resolve(Text(m.label).font(.caption.bold()))
-              .measure(in: CGSize(width: width, height: 24))
+              .measure(in: CGSize(width: width, height: 20))
             edge = x + size.width + 36
           }
         }
         for flag in flags {
           let text = flag.more > 0 ? "\(flag.label) +\(flag.more)" : flag.label
           let label = context.resolve(Text(text).font(.caption.bold()).foregroundColor(.black))
-          let size = label.measure(in: CGSize(width: width, height: 24))
+          let size = label.measure(in: CGSize(width: width, height: 20))
           context.fill(
             Path(
-              roundedRect: CGRect(x: flag.x, y: 3, width: size.width + 8, height: 18),
+              roundedRect: CGRect(x: flag.x, y: 2, width: size.width + 8, height: 16),
               cornerRadius: 3),
             with: .color(Color(red: 0.95, green: 0.52, blue: 0.75)))
-          context.draw(label, at: CGPoint(x: flag.x + 4, y: 12), anchor: .leading)
+          context.draw(label, at: CGPoint(x: flag.x + 4, y: 10), anchor: .leading)
         }
         if let moving {
           let x = page.x(moving.frame, width)
-          context.fill(Path(CGRect(x: x, y: 0, width: 3, height: 24)), with: .color(.orange))
+          context.fill(Path(CGRect(x: x, y: 0, width: 3, height: 20)), with: .color(.orange))
           context.draw(
             Text("\(moving.bar.barNumber)").bold().foregroundColor(.orange),
-            at: CGPoint(x: x + 5, y: 12), anchor: .leading)
+            at: CGPoint(x: x + 5, y: 10), anchor: .leading)
         }
       }
       .background(Color.console)
@@ -354,6 +365,6 @@ struct BarRuler: View {
         "Time ruler",
         "Drag down to zoom in, up to zoom out, and sideways to pan. Shift-drag a barline to lock it. Click to seek."
       )
-    }.frame(height: 24)
+    }.frame(height: 20)
   }
 }

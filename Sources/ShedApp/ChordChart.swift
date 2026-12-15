@@ -1,3 +1,4 @@
+import AppKit
 import ShedCore
 import SwiftUI
 
@@ -115,6 +116,16 @@ struct ChartBar: Identifiable {
     return 1
   }
 
+  /// The chord drawn at a fraction of the bar's width.
+  func span(at fraction: Double) -> Span {
+    let total = Double(max(1, spans.reduce(0) { $0 + $1.duration }))
+    var end = 0.0
+    return spans.first {
+      end += Double($0.duration) / total
+      return fraction < end
+    } ?? spans[spans.count - 1]
+  }
+
   func matches(_ other: ChartBar) -> Bool {
     spans.count == other.spans.count && spans.allSatisfy { $0.label != nil && $0.label != "—" }
       && zip(spans, other.spans).allSatisfy { $0.label == $1.label && $0.duration == $1.duration }
@@ -211,7 +222,7 @@ struct ChartOptions: View {
     }.fixedSize()
     Picker("Notation", selection: notation) {
       ForEach(ChordDisplayMode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-    }.labelsHidden().pickerStyle(.segmented).frame(width: 215)
+    }.labelsHidden().pickerStyle(.segmented).frame(width: 196)
       .tip("Notation", "Show chords as letters, Roman numerals or Nashville numbers.")
   }
 }
@@ -228,7 +239,10 @@ func chordText(_ label: String, size: CGFloat) -> Text {
 struct ChordChart: View {
   let s: Session
   var body: some View {
-    if s.chart.lines.isEmpty {
+    if s.chart.lines.isEmpty && s.importProgress != nil {
+      Text("Chords appear here once the recording is analyzed.")
+        .foregroundStyle(Color.ink).frame(maxWidth: .infinity, maxHeight: .infinity)
+    } else if s.chart.lines.isEmpty {
       Button("Analyze Chords & Sections") { s.analyze() }
         .disabled(s.job != nil).frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
@@ -238,36 +252,141 @@ struct ChordChart: View {
   }
 }
 
+@MainActor private enum ChartMetrics {
+  /// The margin holding the number of the line's first bar, as wide as the piano
+  /// keys so both views start under the same edge of the waveform.
+  static let gutter = PianoRoll.gutter
+  static let bar: CGFloat = 31
+  static let line: CGFloat = 34
+}
+
+/// How many bars share a row: as many as the width holds at the chosen text size, in whole
+/// four-bar phrases where they fit. Text keeps its size and rows get fewer bars instead.
+struct ChartFit: Equatable {
+  /// A chord's root at the default size.
+  static let base: CGFloat = 16
+  static let counts = [16, 12, 8, 4, 2, 1]
+  static let phraseGap: CGFloat = 12
+  /// Chords never shrink below this share of the chosen size to squeeze into a bar.
+  static let shrink: CGFloat = 0.8
+  let size: CGFloat
+  let barsPerRow: Int
+  var scale: CGFloat { size / Self.base }
+
+  init(size: CGFloat, barsPerRow: Int) {
+    self.size = size
+    self.barsPerRow = barsPerRow
+  }
+
+  init(width: CGFloat, scale: Double, bars: [ChartBar]) {
+    size = Self.base * CGFloat(scale)
+    let need = Self.need(bars, size: size)
+    let room = width - PianoRoll.gutter - 12
+    barsPerRow =
+      Self.counts.first { n in
+        (room - CGFloat(max(0, n / 4 - 1)) * Self.phraseGap) / CGFloat(n) >= need
+      } ?? 1
+  }
+
+  /// The width every bar needs for its chords to read at `size`.
+  static func need(_ bars: [ChartBar], size: CGFloat) -> CGFloat {
+    let widths = bars.map { bar -> CGFloat in
+      let total = CGFloat(max(1, bar.spans.reduce(0) { $0 + $1.duration }))
+      return bar.spans.map { span in
+        let text = span.label.map { label(width: $0, size: size) } ?? size
+        return (text + 9) * total / CGFloat(max(1, span.duration))
+      }.max() ?? 0
+    }
+    return max(size * 3, widths.max() ?? 0)
+  }
+
+  /// Roughly how wide `chordText` sets a label.
+  static func label(width label: String, size: CGFloat) -> CGFloat {
+    let parts = splitChord(label)
+    return 0.64 * size * (CGFloat(parts.root.count) + 0.68 * CGFloat(parts.rest.count))
+  }
+
+  /// The four-bar lines regrouped into rows of `barsPerRow`. Sections and pickups still
+  /// start rows, and only whole phrases are joined.
+  func rows(_ lines: [ChartLine]) -> [ChartLine] {
+    let n = barsPerRow
+    if n < 4 {
+      return lines.flatMap { line in
+        stride(from: 0, to: line.bars.count, by: n).map {
+          ChartLine(bars: Array(line.bars[$0..<min($0 + n, line.bars.count)]))
+        }
+      }
+    }
+    var rows = [ChartLine]()
+    var i = 0
+    while i < lines.count {
+      var row = lines[i]
+      i += 1
+      while i < lines.count, lines[i - 1].bars.count == 4, row.bars[0].number != 0,
+        lines[i].section == nil, row.bars.count + lines[i].bars.count <= n
+      {
+        row.bars += lines[i].bars
+        i += 1
+      }
+      rows.append(row)
+    }
+    return rows
+  }
+}
+
+private struct Barline: View {
+  let height: CGFloat
+  var body: some View {
+    Rectangle().fill(Color.ink.opacity(0.38)).frame(width: 1, height: height)
+  }
+}
+
+private struct LineNumber: View {
+  let bar: Int
+  var body: some View {
+    // A pickup is bar 0 and goes unnumbered.
+    Text(bar == 0 ? "" : String(bar))
+      .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(Color.ink.opacity(0.75))
+      .padding(.leading, 12).frame(width: ChartMetrics.gutter, alignment: .leading)
+      .accessibilityHidden(true)
+  }
+}
+
 private struct ChartBody: View {
   let s: Session
+  /// The line last clicked. It is under the pointer, so the chart stays put.
+  @State private var clicked: SourceFrame?
+  @State private var width: CGFloat = 0
+  @AppStorage(LayoutPreference.chartSize) private var step = ChartSize.standard
 
   var body: some View {
-    let lines = s.chart.lines
-    let current =
-      s.editingChord.flatMap { draft in lines.first { $0.contains(draft.position) }?.id }
-      ?? s.chart.line
+    let fit = ChartFit(
+      width: width, scale: ChartSize.scale(step), bars: s.chart.lines.flatMap(\.bars))
+    let lines = fit.rows(s.chart.lines)
+    let target = s.editingChord?.position ?? s.chart.bar ?? s.chart.line
+    let current = target.flatMap { frame in lines.first { $0.contains(frame) }?.id }
     ScrollViewReader { reader in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
-          ForEach(lines) { line in
-            LeadLine(s: s, line: line).id(line.id)
+          ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+            LeadLine(s: s, line: line, fit: fit, first: index == 0) { clicked = line.id }
+              .id(line.id)
           }
         }
-        .padding(.horizontal, 18).padding(.vertical, 6)
+        .padding(.trailing, 12).padding(.vertical, 4)
       }
-      .onGeometryChange(for: CGFloat.self) {
-        $0.size.height
-      } action: { _ in
+      .onGeometryChange(for: CGSize.self) {
+        $0.size
+      } action: { size in
+        if abs(size.width - width) > 1 { width = size.width }
         if let current { reader.scrollTo(current, anchor: .center) }
       }
       .onChange(of: current) { _, id in
-        guard let id else { return }
+        defer { clicked = nil }
+        guard let id, id != clicked else { return }
         withAnimation(.easeInOut(duration: 0.18)) {
           reader.scrollTo(id, anchor: .center)
         }
-      }
-      .onChange(of: s.editingChord?.position) { _, frame in
-        if frame != nil, let current { reader.scrollTo(current, anchor: .center) }
       }
     }
   }
@@ -276,131 +395,140 @@ private struct ChartBody: View {
 private struct LeadLine: View {
   let s: Session
   let line: ChartLine
+  let fit: ChartFit
+  let first: Bool
+  let clicked: () -> Void
+
+  private var slots: Int { min(4, fit.barsPerRow) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if let section = line.section { SectionHeading(s: s, section: section) }
+      if let section = line.section { SectionHeading(s: s, section: section, first: first) }
       HStack(spacing: 0) {
-        ForEach(Array(line.bars.enumerated()), id: \.element.id) { i, bar in
-          Measure(
-            s: s, bar: bar, repeated: i > 0 && bar.matches(line.bars[i - 1]),
-            playing: s.chart.bar == bar.id)
+        LineNumber(bar: line.bars[0].number)
+        ForEach(0..<max(1, fit.barsPerRow / 4), id: \.self) { i in
+          if i > 0 { Spacer().frame(width: ChartFit.phraseGap) }
+          let start = min(i * slots, line.bars.count)
+          phrase(start..<min(start + slots, line.bars.count))
         }
-        ForEach(line.bars.count..<4, id: \.self) { _ in
-          Color.clear.frame(maxWidth: .infinity)
-        }
-      }.frame(height: 55)
+      }.frame(height: ChartMetrics.line * fit.scale)
+    }
+  }
+
+  private func phrase(_ range: Range<Int>) -> some View {
+    let size = fit.size
+    return HStack(spacing: 0) {
+      ForEach(range, id: \.self) { i in
+        let bar = line.bars[i]
+        Measure(
+          s: s, bar: bar, repeated: i > 0 && bar.matches(line.bars[i - 1]),
+          playing: s.chart.bar == bar.id, last: i == range.upperBound - 1,
+          chordSize: size, scale: fit.scale, clicked: clicked
+        )
+        .modifier(ResultArrival(animate: s.revealing))
+      }
+      ForEach(range.count..<slots, id: \.self) { _ in
+        Color.clear.frame(maxWidth: .infinity)
+      }
     }
   }
 }
 
+/// A click anywhere in the bar plays from it. A double-click corrects the chord
+/// under the pointer.
 private struct Measure: View {
   let s: Session
   let bar: ChartBar
   let repeated: Bool
   let playing: Bool
-  @State private var hovered = false
-  /// Only the playing bar reads the frame, so only it redraws as the song moves.
-  private var playhead: SourceFrame? { playing ? s.frame : nil }
+  let last: Bool
+  let chordSize: CGFloat
+  let scale: CGFloat
+  let clicked: () -> Void
 
-  private var shorthand: Bool {
-    repeated && !hovered && playhead == nil
-      && !(s.editingChord.map { bar.contains($0.position) } ?? false)
+  private var edited: ChartBar.Span? {
+    guard let target = s.editingChord?.position else { return nil }
+    return bar.spans.first { $0.start <= target && target < $0.end }
   }
+  private var shorthand: Bool { repeated && !playing && edited == nil }
+  private var total: CGFloat { max(1, CGFloat(bar.spans.reduce(0) { $0 + $1.duration })) }
 
   var body: some View {
-    VStack(spacing: 0) {
-      Button {
-        s.seek(bar.id)
-      } label: {
-        Text(bar.number == 0 ? "Pickup" : String(bar.number))
-          .font(.system(size: 11, weight: .medium).monospacedDigit())
-          .foregroundStyle(playhead == nil ? Color.ink : .cue)
-          .padding(.leading, 9)
-          .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
-          .contentShape(Rectangle())
+    GeometryReader { geo in
+      HStack(spacing: 0) {
+        ForEach(bar.spans) { span in
+          chord(span)
+            .frame(width: geo.size.width * CGFloat(span.duration) / total, height: geo.size.height)
+        }
       }
-      .buttonStyle(.plain).accessibilityLabel("Go to bar \(bar.number)")
-      .tip("Bar \(bar.number)", "Click to play from here.")
-      symbols
+      .overlay {
+        if shorthand { RepeatMark().accessibilityHidden(true) }
+      }
+      .contentShape(Rectangle())
+      .gesture(
+        SpatialTapGesture().onEnded { tap in
+          click(at: tap.location.x / max(1, geo.size.width))
+        })
     }
-    .frame(height: 49)
-    .background(
-      playhead != nil ? Color.signal.opacity(0.15) : Color.primary.opacity(hovered ? 0.05 : 0)
-    )
-    .overlay(alignment: .leading) {
-      Rectangle().fill(Color.ink.opacity(0.35)).frame(width: 1, height: 30)
+    .frame(height: ChartMetrics.bar * scale)
+    .overlay(alignment: .leading) { Barline(height: 22 * scale) }
+    .overlay(alignment: .trailing) { if last { Barline(height: 22 * scale) } }
+    .overlay(alignment: .bottom) { loopLine }
+    .overlay { if playing { BarProgress(s: s, bar: bar) } }
+    .accessibilityElement(children: .ignore)
+    .accessibilityAddTraits(.isButton)
+    .accessibilityLabel(
+      (bar.number == 0 ? "Pickup" : "Bar \(bar.number)") + ": "
+        + bar.spans.compactMap(\.label).joined(separator: ", "))
+    .accessibilityAction { play() }
+    .accessibilityActions {
+      ForEach(bar.spans.filter { $0.label != nil }) { span in
+        Button("Correct \(span.label ?? "")") { s.beginChordEdit(at: span.start) }
+      }
     }
-    .overlay(alignment: .bottom) { timeline }
-    .onHover { hovered = $0 }
-    .zIndex(s.editingChord.map { bar.contains($0.position) } == true ? 1 : 0)
   }
 
-  private var timeline: some View {
+  private func play() {
+    clicked()
+    s.seek(bar.id)
+  }
+
+  private func click(at fraction: CGFloat) {
+    guard (NSApp.currentEvent?.clickCount ?? 1) > 1 else { return play() }
+    clicked()
+    s.beginChordEdit(at: bar.span(at: fraction).start)
+  }
+
+  private var loopLine: some View {
     GeometryReader { geo in
-      let width = geo.size.width
       if let loop = s.chart.loop, bar.id < loop.upperBound, bar.end > loop.lowerBound {
-        let left = width * bar.progress(at: loop.lowerBound)
-        let right = width * bar.progress(at: loop.upperBound)
+        let left = geo.size.width * bar.progress(at: loop.lowerBound)
+        let right = geo.size.width * bar.progress(at: loop.upperBound)
         Rectangle().fill(Color.loopInk).frame(width: max(0, right - left), height: 2)
           .offset(x: left)
-      }
-      if let playhead {
-        let x = width * bar.progress(at: playhead)
-        Rectangle().fill(Color.signal).frame(width: x, height: 3)
-        Circle().fill(Color.signal).frame(width: 7, height: 7).offset(x: x - 3, y: -2)
       }
     }.frame(height: 2).allowsHitTesting(false)
   }
 
-  private var symbols: some View {
-    GeometryReader { geo in
-      let total = CGFloat(bar.spans.reduce(0) { $0 + $1.duration })
-      HStack(spacing: 0) {
-        ForEach(bar.spans) { span in
-          let width = geo.size.width * CGFloat(span.duration) / max(1, total)
-          chord(span, width: width).frame(width: width)
-            .zIndex(editing(span) ? 1 : 0)
-        }
-      }
-      if shorthand {
-        RepeatMark().frame(maxWidth: .infinity, maxHeight: .infinity)
-          .allowsHitTesting(false).accessibilityHidden(true)
-      }
-    }.frame(height: 31)
-  }
-
-  private func editing(_ span: ChartBar.Span) -> Bool {
-    guard let target = s.editingChord?.position else { return false }
-    return span.start <= target && target < span.end
-  }
-
-  @ViewBuilder private func chord(_ span: ChartBar.Span, width: CGFloat) -> some View {
-    if editing(span), let target = s.editingChord?.position {
-      SymbolField(s: s, target: target).frame(minWidth: 76)
-    } else if let label = span.label {
-      let active = playhead.map { span.start <= $0 && $0 < span.end } ?? false
-      let normal: Color = span.repeats ? .ink : .primary
-      Button {
-        s.beginChordEdit(at: span.start)
-      } label: {
-        chordText(label, size: 22)
-          .lineLimit(1).minimumScaleFactor(0.30)
-          .foregroundStyle(active ? Color.black : normal)
+  private func chord(_ span: ChartBar.Span) -> some View {
+    // Only the playing bar reads the span, so only it redraws as the chords pass.
+    let active = playing && s.chart.span == span.start
+    let shown = Binding(
+      get: { edited?.id == span.id },
+      set: { if !$0, edited?.id == span.id { s.editingChord = nil } })
+    return Group {
+      if let label = span.label {
+        chordText(label, size: chordSize)
+          .foregroundStyle(active ? Color.cue : span.repeats ? .ink : .primary)
           .opacity(shorthand ? 0 : 1)
-          .padding(.leading, width < 62 ? 3 : 6)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-          .background(active ? Color.signal : .clear, in: .rect(cornerRadius: 3))
-          .padding(.horizontal, width < 62 ? 1 : 3).padding(.bottom, 4)
-          .contentShape(Rectangle())
+      } else {
+        Text("–").foregroundStyle(.secondary)
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Edit chord \(label)")
-      .accessibilityValue(active ? "At playhead" : "")
-      .tip(label, "Click to correct. Return saves, Esc cancels.")
-    } else {
-      Text("–").foregroundStyle(.secondary).frame(maxWidth: .infinity)
     }
+    .lineLimit(1).allowsTightening(true).minimumScaleFactor(ChartFit.shrink)
+    .padding(.leading, span.id == bar.id ? 6 : 2).padding(.trailing, 1)
+    .popover(isPresented: shown, arrowEdge: .bottom) { ChordEditor(s: s) }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -408,84 +536,97 @@ private struct Measure: View {
 private struct RepeatMark: View {
   var body: some View {
     Canvas { context, size in
-      let center = CGPoint(x: size.width / 2, y: size.height / 2 - 2)
+      let center = CGPoint(x: size.width / 2, y: size.height / 2 - 1)
       var slash = Path()
-      slash.move(to: CGPoint(x: center.x - 8, y: center.y + 8))
-      slash.addLine(to: CGPoint(x: center.x + 8, y: center.y - 8))
-      context.stroke(slash, with: .color(.ink), lineWidth: 3)
-      for offset in [-5.0, 5.0] {
-        let dot = CGRect(x: center.x + offset - 2, y: center.y + offset - 2, width: 4, height: 4)
-        context.fill(Path(ellipseIn: dot), with: .color(.ink))
+      slash.move(to: CGPoint(x: center.x - 6, y: center.y + 6))
+      slash.addLine(to: CGPoint(x: center.x + 6, y: center.y - 6))
+      let tint = Color.ink.opacity(0.6)
+      context.stroke(slash, with: .color(tint), lineWidth: 2)
+      for offset in [-4.0, 4.0] {
+        let dot = CGRect(x: center.x + offset - 1.5, y: center.y + offset - 1.5, width: 3, height: 3)
+        context.fill(Path(ellipseIn: dot), with: .color(tint))
       }
     }
   }
 }
 
-private struct SymbolField: View {
+private struct ChordEditor: View {
   let s: Session
-  let target: SourceFrame
   @FocusState private var focused: Bool
 
+  private var variants: [String] {
+    guard let draft = s.editingChord else { return [] }
+    let root = splitChord(s.chart.project.chordLabel(draft.original, mode: .concert)).root
+    return ["", "m", "7", "m7", "sus4"].map { root + $0 }.filter { ChordSymbol($0) != nil }
+  }
+
   var body: some View {
-    let draft = Binding(
-      get: { s.editingChord?.text ?? "" },
-      set: { text in
-        if s.editingChord?.position == target { s.editingChord?.text = text }
-      })
-    TextField("Concert", text: draft)
-      .accessibilityLabel("Concert chord symbol")
-      .focused($focused)
-      .onAppear { focused = true }
-      .onSubmit {
-        if !s.commitChord() { focused = true }
+    let text = Binding(
+      get: { s.editingChord?.text ?? "" }, set: { s.editingChord?.text = $0 })
+    VStack(alignment: .leading, spacing: 8) {
+      TextField("Chord", text: text)
+        .textFieldStyle(.roundedBorder)
+        .accessibilityLabel("Concert chord symbol")
+        .focused($focused)
+        .onAppear { focused = true }
+        .onSubmit {
+          if !s.commitChord() { focused = true }
+        }
+        .onExitCommand { s.editingChord = nil }
+        .overlay(
+          RoundedRectangle(cornerRadius: 5).stroke(
+            ChordSymbol(text.wrappedValue) == nil ? .red : .clear))
+      HStack(spacing: 4) {
+        ForEach(variants, id: \.self) { symbol in
+          Button {
+            s.editingChord?.text = symbol
+            _ = s.commitChord()
+          } label: {
+            chordText(symbol, size: 14).frame(minWidth: 28)
+          }
+        }
       }
-      .onExitCommand { s.editingChord = nil }
-      .onChange(of: focused) {
-        if !focused, s.editingChord?.position == target { s.editingChord = nil }
-      }
-      .overlay(
-        RoundedRectangle(cornerRadius: 4).stroke(
-          ChordSymbol(draft.wrappedValue) == nil ? .red : .clear)
-      )
-      .tip("Concert symbol", "For example Ebm7, C/E or N.C.")
+    }
+    .padding(10).frame(minWidth: 220)
   }
 }
 
 private struct SectionHeading: View {
   let s: Session
   let section: SongSection
+  let first: Bool
   @State private var draft = ""
+  /// The section being renamed, as it was when renaming began.
   @State private var original: SongSection?
-  @FocusState private var renaming: Bool
-
-  private var progression: String {
-    let all = s.chart.project.romanProgression(in: section)
-    return all.prefix(8).joined(separator: " – ") + (all.count > 8 ? " …" : "")
-  }
+  @FocusState private var focused: Bool
 
   var body: some View {
-    let color = Color.section(section, in: s.chart.project)
-    HStack(spacing: 10) {
-      Rectangle().fill(color).frame(width: 4, height: 17)
-      TextField("Section", text: $draft)
-        .font(.system(size: 15, weight: .bold)).foregroundStyle(color)
-        .textFieldStyle(.plain).frame(width: 116).focused($renaming)
-        .onChange(of: section.label, initial: true) { if !renaming { draft = section.label } }
-        .onSubmit {
-          if let original { s.renameSection(original, to: draft) }
-          renaming = false
-        }
-        .onExitCommand { renaming = false }
-        .onChange(of: renaming) {
-          original = renaming ? section : nil
-          if !renaming { draft = section.label }
-        }
-        .accessibilityLabel("Section name")
-        .tip("Section name", "Type to rename. Return saves.")
-      Rectangle().fill(color.opacity(0.32)).frame(height: 1)
-      Text(progression).font(.callout).foregroundStyle(Color.ink).lineLimit(1)
-        .truncationMode(.tail)
-        .tip("Progression", progression)
-    }.padding(.top, 12).padding(.bottom, 4)
+    Group {
+      if let original {
+        TextField("Section", text: $draft)
+          .textFieldStyle(.roundedBorder).frame(width: 160).focused($focused)
+          .onAppear { focused = true }
+          .onSubmit {
+            s.renameSection(original, to: draft)
+            self.original = nil
+          }
+          .onExitCommand { self.original = nil }
+          .onChange(of: focused) { if !focused { self.original = nil } }
+          .accessibilityLabel("Section name")
+      } else {
+        Text(section.label)
+          .foregroundStyle(Color.section(section, in: s.chart.project))
+          .onTapGesture(count: 2) { rename() }
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityAction(named: "Rename") { rename() }
+      }
+    }
+    .font(.system(size: 12, weight: .semibold))
+    .frame(height: 17).padding(.leading, ChartMetrics.gutter).padding(.top, first ? 1 : 5)
+  }
+
+  private func rename() {
+    draft = section.label
+    original = section
   }
 }

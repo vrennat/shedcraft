@@ -18,6 +18,31 @@ open .build/Xcode/Build/Products/Debug/Shedcraft.app
 The checked-in project shares the SwiftPM sources. After changing project.yml
 or adding source files regenerate with XcodeGen 2.49 (`xcodegen generate`).
 
+## Opening a song
+
+An empty window shows a link field and the songs you opened before. Paste a
+YouTube link into the field to download it (see [YouTube songs](#youtube-songs)),
+use Choose file…, or drop a recording or project anywhere on the window.
+
+Every song you open is remembered, saved or not: its beats, chords, sections and
+stems, and how you left it (loop, saved loops, speed, pitch, mix and position).
+Each row shows the song's waveform with the loop you were practicing, its key,
+tempo and length, and where you left off. Click a row to open the song as you
+left it, or its play button to open it and start playing. Reopening a known
+recording restores everything without analyzing it again. If its import was cut
+short, the rest of it runs again; a tempo or bar one you set by hand is kept. A song whose file has moved out of reach is
+listed as not found. Remove a row with its × button or the context menu; this
+forgets the library's copy of the song's state and never touches your files.
+
+The library lives in `~/Library/Application Support/Shedcraft/Library`. Debug
+and `swift run` builds use `Library (development)` next to it, tests use a
+temporary folder, and `SHED_LIBRARY=/absolute/path` picks another location.
+Entries from an older format, or ones that cannot be read, are skipped; a
+song's stored state that cannot be read is moved to `Set aside` there, not
+deleted. If the library cannot be written, for example on a full disk, the song
+counts as unsaved until a later write succeeds: Shedcraft says so, keeps a
+recovery copy, and asks to save it as a project before closing or quitting.
+
 ## Practice
 
 Open a local recording with Command-O. Click either waveform to move the tape
@@ -33,9 +58,12 @@ Connect MIDI devices before opening a track. Choose an action in Settings → MI
 press a note or controller. Bindings persist across projects. They stay active
 during text entry. Keyboard shortcuts yield to the text editor.
 
-Command-S creates a new .shed package and enables autosave after three seconds
-of inactivity. Edits also create a recovery copy before the first save
-and between autosaves. After a crash, choose Recover on launch and save
+A recording you have not saved as a project keeps its state in the library,
+so closing it never asks to save. Command-S creates a new .shed package and
+enables autosave after three seconds of inactivity; from then on the project
+holds the state and takes the recording's place in the list. Edits to a
+project also create a recovery copy between autosaves, and closing a project
+with unsaved edits asks first. After a crash, choose Recover on launch and save
 the recovered copy as a new project. Keep the source recording. If access
 is lost, select it again. Shedcraft checks its SHA-256 and decoded format.
 Save a Copy preserves a separate project after a conflict.
@@ -68,28 +96,40 @@ and always open with the mic off. Shedcraft neither saves nor sends mic audio.
 - Drag the overview box to move the window. Drag either edge to resize it.
 - Scroll horizontally or vertically to pan. Pinch or hold Command or Option
   while scrolling to zoom around the pointer.
-- Command-Plus and Command-Minus zoom at the playhead, or at the centre if the
+- Command-Plus and Command-Minus zoom at the playhead, or at the center if the
   playhead is offscreen. Z fits A–B and X restores the previous window.
 - F toggles Follow. Panning pauses it until you play again or press F.
 
 ## Beats and chord charts
 
-Set the meter, tap a tempo and place bar one, or choose **Detect Beats** to
+Set the meter, tap a tempo and place bar one, or choose **Analyze > Detect Beats** to
 use Beat This! after an optional download. Shift-drag a barline on the numbered
 ruler above the zoomed waveform to lock it. Locked bars appear in orange.
 Use `[` and `]` to step by bar.
 
-Choose **Analyze Chords & Sections** to chart the song on the current grid.
+Importing a song finds its beats, chords, sections and stems. The **Analyze**
+menu runs any of these again. **Analyze Chords & Sections** charts the song on
+the current grid.
 It reads the separated bass and Other stems when both exist, which gives better
 chords than the original mix. This works offline with a manual grid. Run it
 again after changing the timing. Click a section above the overview to loop it. `Option+[` and `Option+]`
 move the loop between sections.
 
 Press C to show or hide the chart. Choose Concert, Roman or Nashville, and
-set the key if needed. Click a chord or press Command-K at the playhead.
-Type a Concert symbol at the current transposition (for example Ebm7, C/E
-or N.C.). Return saves, Escape cancels and Command-Z undoes. Edit a section
-name in its header and press Return. Reanalysis preserves committed edits.
+set the key if needed. Click a bar to play from it. Double-click a chord, or
+press Command-K at the playhead, to correct it: type a Concert symbol at the
+current transposition (for example Ebm7, C/E or N.C.) or pick a variant. Return
+saves, Escape cancels and Command-Z undoes. Double-click a section name to
+rename it. Reanalysis preserves committed edits.
+
+Option-Command-Plus and Option-Command-Minus in the View menu make the chart's
+text larger or smaller, and Option-Command-0 returns to the default. (Command-Plus
+and Command-Minus zoom the waveform.) Rows hold as many bars as fit with every
+chord at that size, so a smaller window or larger text shows fewer bars per row
+rather than shrinking the chords. Drag the line between the waveform and the
+chart or piano roll, or the top edge of the equalizer, to resize them. The chart
+size and both splits are kept for every song across launches, and a split saved
+in a large window is held to what fits in a smaller one.
 
 Command-P prints the chart. Command-E offers a vector PDF in the displayed
 notation, MusicXML 4.0 with chord symbols and rehearsal marks, or MIDI with
@@ -125,8 +165,8 @@ Choose a new destination.
 ## YouTube songs
 
 Install yt-dlp and a JavaScript runtime once (`brew install yt-dlp deno`).
-Shedcraft bundles neither. Use File → Add from YouTube (Command-Y), paste an
-HTTPS video link and choose Download. The audio is saved to `Music/Shedcraft`
+Shedcraft bundles neither. Paste an HTTPS video link into the field on the
+opening screen, or use File → Add from YouTube (Command-Y) and choose Download. The audio is saved to `Music/Shedcraft`
 and opens like any local recording, with the waveform, markers, pitch, stems
 and analysis. Live streams are not supported. YouTube's terms restrict
 downloading; use only recordings you have the right to download.
@@ -140,19 +180,38 @@ tempo, or run Detect Beats for a grid that follows tempo changes.
 
 ## Stems and pitch
 
-Open the bottom console with **Stems** or press E to toggle the equalizer.
-Short windows show Stems and EQ as separate tabs. Click the amber channel
-indicator to restore stereo. Drag a number to adjust it, click to type or
-Option-click to reset. Open **Speed** for the loop trainer.
+The mixer is one row at the bottom of the window. Each stem's bar is its level
+meter and fader, and the … button beside M and S opens pitch following, octave up, its
+equalizer and file replacement. **Mix** switches between stems and the original and sets the
+channel mode. Click the amber channel indicator to restore stereo. Press E or
+choose **EQ** to open the equalizer above the mixer. Drag a number to adjust it, click to type or
+double-click to reset. Tempo, speed and pitch share that control at the top of
+the window, with step buttons on hover. Click the **Speed** label for the loop
+trainer.
+
+The equalizer edits one of five sets of bands, chosen with the buttons above
+the curve: **All** shapes everything you hear after the stems are summed, and
+**Drums**, **Bass**, **Vocals** and **Other** shape one stem before the sum.
+**Edit equalizer** in a stem's options opens it on that stem. A dot on a button,
+and an EQ tag on the stem's strip, mark bands that change the sound; they are
+faint while bypassed. **Bypass** and **Flat** act on the set being edited. While
+a stem is edited, the spectrum shows that stem after its own equalizer and
+before its fader. Stem equalizers apply only while the stems play, so with the
+original playing only **All** is heard, and changing a stem's band switches to
+the stems. They are saved with the song and with projects, and exports
+include them.
 
 Settings selects the stretch engine for new recordings and for the current
 song, including during a loop. Projects remember the selection.
 Signalsmith is the default. Bungee and Apple's AUTimePitch are alternatives.
 
-Use the source menu under **Stems** → **Import Stem** to load each part into Drums, Bass, Vocals or Other.
+Open **Mix** (or **Original**) beside the stem strips and pick Drums, Bass, Vocals
+or Other under **Replace a stem with a file** to load each part.
 Auto-align searches two seconds either side of the original timing.
 Click the arrows beside an imported part and enter an offset in source frames to adjust it manually. Positive values
-delay the stem. **Play original mix** bypasses the mixer. Exports follow
+delay the stem. Separated stems play by default. With all four at unity and their equalizers flat they add up to the
+recording, because whatever the model loses goes into Other. **Original mix**
+bypasses the mixer. Exports follow
 the selected mix, including the bass octave and pitch locks.
 
 **Separate Stems** uses an optional HTDemucs download. A retry after a network interruption resumes at
@@ -188,6 +247,21 @@ outbound-denied sandbox. RTSan requires a compatible Clang or Homebrew LLVM 20+.
 See the [M1 results and manual checks](docs/m1-verification.md),
 [M2 results](docs/m2-verification.md), [M3 results](docs/m3-verification.md),
 [M4 results](docs/m4-verification.md), [M5 results](docs/m5-verification.md) and [blind listening protocol](docs/bakeoff.md).
+
+To score tempo, beats, chords, keys and sections against public datasets:
+
+```sh
+scripts/eval-data.py fetch
+scripts/eval-data.py convert
+SHED_EVAL="${SHED_DATA:-/Volumes/thunderbay/datasets/mir}/eval/rwc" swift test -Xswiftc -O -Xcxx -O3 --filter accuracy
+```
+
+Data goes to `$SHED_DATA`, which defaults to `/Volumes/thunderbay/datasets/mir`,
+and the default sets need about 45 GB with archives and unpacked copies. Keep it
+out of the repository. Several licenses forbid commercial use or redistribution;
+see [the manifest](scripts/eval-data.json).
+
+Releases are cut with `scripts/release.sh`; the steps are in [docs/RELEASING.md](docs/RELEASING.md).
 
 Run `scripts/package-dmg.sh` without release variables for an ad-hoc signed local
 image in .build/distribution. Move an existing image before rerunning. For an

@@ -159,3 +159,33 @@ the Bungee dependency checkout is available. See [measurement notes](bakeoff.md)
   and Command-Minus leave the speed keys free. The overview, ruler, waveform
   and roll share time coordinates. Static Metal geometry stays resident while
   playback moves the cursor.
+
+## Opening screen and song library · 2026-12-14
+
+- Tanner approved the opening screen from a sketch: a link field that starts a
+  YouTube download on paste, Choose file, drop anywhere, and recent songs with
+  waveform, loop, key, tempo, length and where you left off. Every song opened
+  is remembered, saved or not; an unsaved recording no longer asks to save on
+  close. Tests and development builds never use the installed app's library.
+- Claude chose the layout. Each recording's state is a package of the project
+  format at `Library/Songs/<sha256>.shed` (peaks and stems in its cache), and
+  each row a small JSON summary in `Library/Entries`. A recording is matched by
+  its SHA-256 wherever it now lives. Saved projects keep their state in the
+  project and only get a summary. Saving a recording as a project moves its row
+  to the project and drops the library's copy.
+- Claude chose to finish the import when a remembered recording never got its
+  chart (the import was cut short). Beats are detected again only while the
+  timing is the default or equals the deterministic tempo estimate; otherwise the
+  timing counts as set by hand and is kept (a hand-set 120 BPM with bar one at
+  the start is indistinguishable from the default). Recovery copies are kept for
+  projects, and for a recording only while a library write is failing.
+- After review: closing, quitting or switching songs first writes the song to
+  the library and waits, so a reopen never reads older state and a failed final
+  write turns into the usual save prompt. Unreadable stored state is moved to
+  `Library/Set aside` instead of deleted.
+- After re-review: opening, closing, quitting and launch recovery run as one
+  queue of song changes (`SongChanges`), each starting only when the one before
+  has finished, so a quit behind a close or switch never asks about a song
+  already left or still being stopped. Switching writes the old song again after
+  stopping it, and if that write fails it asks to save before leaving. The library has no size limit; stems make each analyzed song a few
+  hundred megabytes until its row is removed.

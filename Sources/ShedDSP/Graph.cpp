@@ -42,6 +42,7 @@ struct Peak {
 };
 struct Coefficients {
   double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+  bool passes() const { return b0 == 1 && !b1 && !b2 && !a1 && !a2; }
   // Robert Bristow-Johnson's cookbook filters. Invalid bands pass through.
   static Coefficients of(ShedBand band, double rate, int stage) {
     double hz = band.frequency, q = band.q, db = band.gain;
@@ -101,6 +102,14 @@ struct Biquad {
     return float(o);
   }
 };
+constexpr int ShedSections = ShedBandCount * ShedStageCount;
+static_assert(ShedSections <= 64);
+// One stem's filters, indexed by band slot and stage. Bit n of `live` marks a
+// section that changes the sound, so a flat stem runs no filters at all.
+struct StemEQ {
+  Coefficients k[ShedSections];
+  uint64_t live = 0;
+};
 struct Stereo {
   std::vector<float> l, r;
   Stereo(const float *left, const float *right, int64_t n)
@@ -113,6 +122,26 @@ struct Voice {
   float gain = 0, target = 0, step = 0;
   int remaining = 0;
   int64_t offset = 0;
+  Biquad eq[2][ShedSections]{};
+
+  // In filter order, one section at a time over the block.
+  void equalize(float *a, float *b, int n, const StemEQ &e, uint64_t run) {
+    for (; run; run &= run - 1) {
+      int k = __builtin_ctzll(run);
+      auto c = e.k[k];
+      auto &x = eq[0][k], &y = eq[1][k];
+      for (int i = 0; i < n; ++i) {
+        a[i] = x.filter(a[i], c);
+        b[i] = y.filter(b[i], c);
+      }
+    }
+  }
+  void clear(uint64_t sections) {
+    for (; sections; sections &= sections - 1) {
+      int k = __builtin_ctzll(sections);
+      eq[0][k] = eq[1][k] = {};
+    }
+  }
 
   void configure(double speed, ShedVoice v, int ramp) {
     if (v.pitch != pitch || v.offset != offset)
@@ -148,8 +177,11 @@ struct Bank {
       if (voices[i].engine)
         voices[i].configure(speed, mask ? s.voices[i] : ShedVoice{s.pitch, 1, 0}, ramp);
   }
+  // `run` names each stem's sections to filter. A stem whose slot is `tapSlot`
+  // also leaves its mono signal in `tap`, after its filters and before its fader.
   bool mix(double pos, double speed, int64_t begin, int64_t period,
-           float *l, float *r, int n, Peak *peaks) {
+           float *l, float *r, int n, Peak *peaks, const StemEQ *eq,
+           const uint64_t *run, int tapSlot, float *tap) {
     std::fill_n(l, n, 0);
     std::fill_n(r, n, 0);
     float a[512], b[512];
@@ -167,6 +199,12 @@ struct Bank {
       }
       if (!v.engine->process(src, pos - v.offset, out, n))
         return false;
+      int slot = int(&v - voices);
+      if (mask && run[slot])
+        v.equalize(a, b, n, eq[slot], run[slot]);
+      if (mask && slot == tapSlot)
+        for (int i = 0; i < n; ++i)
+          tap[i] = (a[i] + b[i]) * .5f;
       float peak = 0;
       for (int i = 0; i < n; ++i) {
         if (v.remaining) {
@@ -179,7 +217,7 @@ struct Bank {
         peak = std::max(peak, std::max(fabsf(a[i]), fabsf(b[i])) * v.gain);
       }
       if (mask)
-        peaks[&v - voices].raise(peak);
+        peaks[slot].raise(peak);
     }
     return true;
   }
@@ -202,7 +240,9 @@ struct Command {
   int64_t frame;
   int playing;
   Coefficients eq[ShedBandCount][ShedStageCount];
+  StemEQ stems[4];
   BeatTable *beats = nullptr;
+  uint64_t serial = 0;
 };
 } // namespace
 
@@ -232,6 +272,12 @@ struct AudioTransportGraph {
   Peak stemPeaks[4], outputPeaks[2];
   std::atomic<float> scope[ShedScopeSize]{};
   std::atomic<unsigned> scoped{0};
+  std::atomic<int> scopeSource{0}, scopeShown{0};
+  // Each stem's sections to filter. A section that went flat runs one more
+  // active block with pass-through coefficients, so its memory drains as the
+  // output equalizer's does.
+  uint64_t running[4]{};
+  bool draining = false;
   Command config{};
   Biquad filters[2][ShedBandCount][ShedStageCount]{};
   int fadeSize, fade = 0, passes = 0;
@@ -239,6 +285,8 @@ struct AudioTransportGraph {
   double fraction = 0, speed = 1, countdown = 0, beatLength = 0, phase = 0,
          toneGain = 0;
   bool playing = false, paused = false;
+  uint64_t serial = 0; // render thread
+  uint64_t sent = 0;   // producer thread
   uint64_t wraps = 0;
   AudioTransportGraph(double sr, const float *l, const float *r, int64_t n)
       : rate(sr), length(n), master(std::make_shared<Stereo>(l, r, n)) {
@@ -310,18 +358,19 @@ struct AudioTransportGraph {
     previous = nullptr;
     blend = 0;
   }
-  void voice(float *l, float *r, int n) {
+  void voice(float *l, float *r, int n, int tapSlot, float *tap) {
     const auto &s = config.settings;
-    auto mix = [&](Bank *bank, float *a, float *b, int count) {
+    auto mix = [&](Bank *bank, float *a, float *b, int count, int slot) {
       if (!bank->mix(frame + fraction, speed, s.loop ? s.a : 0,
-                     s.loop ? s.b - s.a : 0, a, b, count, stemPeaks))
+                     s.loop ? s.b - s.a : 0, a, b, count, stemPeaks,
+                     config.stems, running, slot, tap))
         failed.store(true, std::memory_order_relaxed);
     };
-    mix(current, l, r, n);
+    mix(current, l, r, n, tapSlot);
     if (previous) {
       float a[512], b[512];
       int count = std::min(blend, n);
-      mix(previous, a, b, count);
+      mix(previous, a, b, count, -1);
       for (int i = 0; i < count; ++i) {
         float x = float(fadeSize - blend--) / (fadeSize - 1);
         l[i] = a[i] + x * (l[i] - a[i]);
@@ -329,6 +378,11 @@ struct AudioTransportGraph {
       }
       if (!blend)
         releasePrevious();
+    }
+    if (draining) {
+      draining = false;
+      for (int i = 0; i < 4; ++i)
+        running[i] = config.stems[i].live;
     }
   }
   // Mirror the last five milliseconds of rendered audio at the splice. Never
@@ -348,6 +402,8 @@ struct AudioTransportGraph {
     if (current && !wrap) current->reset();
   }
   void apply(Command cmd) {
+    if (cmd.frame >= 0 || cmd.playing >= 0)
+      serial = cmd.serial;
     const auto &s = cmd.settings;
     auto &old = config.settings;
     bool start = cmd.playing == 1;
@@ -407,6 +463,14 @@ struct AudioTransportGraph {
         }
     }
     current->configure(s, speed, cmd.bank || !playing || restart ? 0 : int(rate * .01));
+    for (int i = 0; i < 4; ++i) {
+      uint64_t live = cmd.stems[i].live, fresh = live & ~running[i];
+      for (Bank *bank : {current, previous})
+        if (bank)
+          bank->voices[i].clear(fresh);
+      draining |= (running[i] & ~live) != 0;
+      running[i] |= live;
+    }
     config = cmd;
   }
   float click(double t) {
@@ -450,12 +514,25 @@ struct AudioTransportGraph {
       }
     }
   }
-  void render(float *l, float *r, int remaining) {
+  void render(float *l, float *r, int remaining, double time) {
     Command cmd{};
     for (int i = 0; i < 256 && commands.pop(cmd); i++)
       apply(cmd);
     const auto &s = config.settings;
     listen();
+    ShedStatus status{};
+    status.time = time;
+    status.duration = remaining / rate;
+    status.from = frame + fraction;
+    status.advance = playing && countdown <= 0 ? speed * rate : 0;
+    status.end = s.loop ? s.b : length;
+    status.back = s.loop ? s.a : -1;
+    int source = scopeSource.load(std::memory_order_relaxed);
+    int tapSlot = source >= 1 && source <= 4 && s.mask && current &&
+                          current->voices[source - 1].engine
+                      ? source - 1 : -1;
+    scopeShown.store(tapSlot + 1, std::memory_order_relaxed);
+    float tap[512]{};
     while (remaining > 0) {
       int n = std::min(remaining, 512);
       if (fading)
@@ -473,12 +550,13 @@ struct AudioTransportGraph {
             if (!expectedAt(frame + int64_t(fraction + i * speed)))
               listener.quiet = 0;
         }
-        voice(l, r, n);
+        voice(l, r, n, tapSlot, tap);
       } else {
         if (countdown > 0)
           n = std::min<double>(n, countdown);
         std::fill_n(l, n, 0);
         std::fill_n(r, n, 0);
+        std::fill_n(tap, n, 0);
       }
       double beat = rate * 60 / s.bpm;
       const auto *grid = active && s.click && beats && !beats->frames.empty()
@@ -521,8 +599,8 @@ struct AudioTransportGraph {
             a = filters[0][k][j].filter(a, config.eq[k][j]);
             b = filters[1][k][j].filter(b, config.eq[k][j]);
           }
-        scope[written++ % ShedScopeSize].store((a + b) * .5f,
-                                               std::memory_order_relaxed);
+        scope[written++ % ShedScopeSize].store(
+            tapSlot < 0 ? (a + b) * .5f : tap[i], std::memory_order_relaxed);
         float cue = 0;
         if (countdown > 0) {
           cue =
@@ -596,9 +674,16 @@ struct AudioTransportGraph {
       r += n;
       remaining -= n;
     }
-    statuses.push({frame, speed,
-                   countdown > 0 ? int(ceil(countdown / beatLength)) : 0,
-                   playing, wraps, restarts, listener.attacks >= 2, listener.signalPresent()});
+    status.frame = frame;
+    status.speed = speed;
+    status.count = countdown > 0 ? int(ceil(countdown / beatLength)) : 0;
+    status.playing = playing;
+    status.wraps = wraps;
+    status.restarts = restarts;
+    status.armed = listener.attacks >= 2;
+    status.signalPresent = listener.signalPresent();
+    status.serial = serial;
+    statuses.push(status);
   }
   void beginRestart() {
     releasePrevious();
@@ -687,8 +772,23 @@ bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
   for (int i = 0; i < ShedBandCount; i++)
     for (int j = 0; j < ShedStageCount; j++)
       c.eq[i][j] = Coefficients::of(s.bands[i], g->rate, j);
-  return g->submit(c);
+  for (int stem = 0; stem < 4; ++stem) {
+    auto &e = c.stems[stem];
+    for (int k = 0; k < ShedSections; ++k) {
+      e.k[k] = Coefficients::of(s.stemBands[stem][k / ShedStageCount], g->rate,
+                                k % ShedStageCount);
+      if (!e.k[k].passes())
+        e.live |= uint64_t(1) << k;
+    }
+  }
+  const bool moves = frame >= 0 || playing >= 0;
+  c.serial = g->sent + moves;
+  if (!g->submit(c))
+    return false;
+  g->sent = c.serial;
+  return true;
 }
+uint64_t shedSerial(const AudioTransportGraph *g) { return g->sent; }
 bool shedPoll(AudioTransportGraph *g, ShedStatus *status) {
   return g->statuses.pop(*status);
 }
@@ -698,12 +798,16 @@ void shedMeters(AudioTransportGraph *g, float stems[4], float output[2]) {
   for (int i = 0; i < 2; ++i)
     output[i] = g->outputPeaks[i].take();
 }
-void shedScope(const AudioTransportGraph *g, float *samples, int count) {
+void shedScopeSource(AudioTransportGraph *g, int source) {
+  g->scopeSource.store(std::clamp(source, 0, 4), std::memory_order_relaxed);
+}
+int shedScope(const AudioTransportGraph *g, float *samples, int count) {
   count = std::clamp(count, 0, int(ShedScopeSize));
   unsigned end = g->scoped.load(std::memory_order_acquire);
   for (int i = 0; i < count; ++i)
     samples[i] = g->scope[(end - count + i) % ShedScopeSize].load(
         std::memory_order_relaxed);
+  return g->scopeShown.load(std::memory_order_relaxed);
 }
 void shedEqResponse(double rate, const ShedBand *bands, int bandCount,
                     const double *hz, float *db, int count) {
@@ -731,5 +835,11 @@ void shedEqResponse(double rate, const ShedBand *bands, int bandCount,
 __attribute__((nonblocking))
 #endif
 void shedRender(AudioTransportGraph *g, float *l, float *r, int count) {
-  g->render(l, r, count);
+  g->render(l, r, count, 0);
+}
+#if __has_attribute(nonblocking)
+__attribute__((nonblocking))
+#endif
+void shedRenderAt(AudioTransportGraph *g, float *l, float *r, int count, double time) {
+  g->render(l, r, count, time);
 }

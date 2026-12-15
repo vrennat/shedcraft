@@ -1,6 +1,7 @@
 import ShedAnalysis
 import AppKit
 import Observation
+import QuartzCore
 import ShedAudio
 import ShedCore
 import SwiftUI
@@ -47,13 +48,15 @@ enum Action: String, CaseIterable {
 
 protocol Transport {
   var renderFailed: Bool { get }
-  func poll() -> Position?
+  func poll(at time: Double) -> Position?
   func levels() -> Levels?
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool
+  func scope(_ stem: StemKind?)
 }
 extension Transport {
   // Test transports have no audio to meter.
   func levels() -> Levels? { nil }
+  func scope(_ stem: StemKind?) {}
 }
 extension Player: Transport {
   func levels() -> Levels? { meterLevels() }
@@ -64,33 +67,106 @@ extension Player: Transport {
   let player: any Transport
   let mic = MicControl()
   let meters = Meters()
-  @ObservationIgnored private var ticks = 0
+  @ObservationIgnored let playheads = Playheads()
+  /// Host times of the latest display refresh and meter update.
+  @ObservationIgnored private var displayedAt = 0.0
+  @ObservationIgnored private var meteredAt = 0.0
+  /// True while a control is being dragged. The recovery write waits for it,
+  /// and the whole drag is one undo step.
+  @ObservationIgnored var holding: () -> Bool = { false }
+  @ObservationIgnored private var checkpointDue = false
+  /// The drag in progress already has its undo step.
+  @ObservationIgnored private var dragRecorded = false
   @ObservationIgnored private var snapshot: RecoverySnapshot
+  /// Keeps an unsaved recording's state in the library, so closing it never asks to save.
+  @ObservationIgnored private let memory: Memory?
+  /// Shows a prompt and returns the choice. Tests answer without a window.
+  @ObservationIgnored var ask: (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
+  /// Why the library could not keep this song's latest state, if it could not.
+  private(set) var libraryFailure: String?
   private var recovered = false
   let undo = UndoManager()
   var assets: [UUID: StemAsset]
   var job: Task<Void, Never>?
-  enum Console { case compact, stems, eq }
-  var console = Console.compact
-  func toggleEQ() { console = console == .eq ? .compact : .eq }
+  var eqOpen = false
+  func toggleEQ() { eqOpen.toggle() }
+  /// The stem whose equalizer is shown, or nil for the whole mix.
+  var eqStem: StemKind? { didSet { player.scope(eqStem) } }
+  func editEQ(of stem: StemKind?) {
+    eqStem = stem
+    eqOpen = true
+  }
+  /// `eqStem` while that stem can play, so its equalizer can be heard.
+  var eqTarget: StemKind? {
+    guard let eqStem, !missingStems, mix.stems.contains(where: { $0.kind == eqStem }) else {
+      return nil
+    }
+    return eqStem
+  }
+  /// Changes the equalizer being edited. Shaping a stem means wanting to hear the stems.
+  func equalize(_ change: (inout Equalization) -> Void) {
+    let stem = eqTarget
+    edit { p in
+      let old = p[equalizer: stem]
+      change(&p[equalizer: stem])
+      if stem != nil && p[equalizer: stem] != old { p.originalMix = false }
+    }
+  }
   var engineFailure = ""
   var importProgress: ImportProgress?
+  /// When the import's chart landed, so what it brings can fade in rather than pop.
+  @ObservationIgnored var chartLanded: ContinuousClock.Instant?
+  var revealing: Bool { chartLanded.map { .now - $0 < .seconds(1) } ?? false }
   @ObservationIgnored var reportID = 0
   var phase = ""
   var stemMessage = ""
   var fraction = 0.0
-  // Publish the timeline fields separately. A mixer edit replaces p too.
+  // Dragging a fader or an EQ point replaces p at the display rate, and only the mixer
+  // shows those values. Views of p hear of every other change; `mix` hears of all.
+  @ObservationIgnored private var project: Project
+  private var revision = 0
+  private var mixRevision = 0
   var p: Project {
-    didSet {
-      chart.update(p, frame: frame)
-      if oldValue.anchor != p.anchor { timelineAnchor = p.anchor }
-      if oldValue.sections != p.sections { timelineSections = p.sections }
-      if oldValue.markers != p.markers { timelineMarkers = p.markers }
-      if oldValue.a != p.a || oldValue.b != p.b || oldValue.loop != p.loop {
-        timelineLoop = p.loop ? p.a...p.b : nil
-      }
-      if !rollSources.isEmpty && oldValue.stems != p.stems { refreshRollSources() }
+    get {
+      _ = revision
+      return project
     }
+    set {
+      let old = project
+      project = newValue
+      mixRevision &+= 1
+      // Views also show whether there is anything to save.
+      if !Self.sameSong(old, newValue) || (old != saved) != (newValue != saved) { revision &+= 1 }
+      publish(since: old)
+    }
+  }
+  /// `p`, for views that show gains and EQ bands.
+  var mix: Project {
+    _ = mixRevision
+    return project
+  }
+  private static func sameSong(_ old: Project, _ new: Project) -> Bool {
+    var old = old
+    old.bands = new.bands
+    if old.stems.map(\.id) == new.stems.map(\.id) {
+      for i in old.stems.indices {
+        old.stems[i].gainDB = new.stems[i].gainDB
+        old.stems[i].equalizer = new.stems[i].equalizer
+      }
+    }
+    return old == new
+  }
+  // Publish the timeline fields separately too, so the timeline skips unrelated edits.
+  private func publish(since oldValue: Project) {
+    chart.update(p, frame: frame)
+    refreshReadout()
+    if oldValue.anchor != p.anchor { timelineAnchor = p.anchor }
+    if oldValue.sections != p.sections { timelineSections = p.sections }
+    if oldValue.markers != p.markers { timelineMarkers = p.markers }
+    if oldValue.a != p.a || oldValue.b != p.b || oldValue.loop != p.loop {
+      timelineLoop = p.loop ? p.a...p.b : nil
+    }
+    if !rollSources.isEmpty && oldValue.stems != p.stems { refreshRollSources() }
   }
   private(set) var timelineAnchor: Int64
   private(set) var timelineSections: [SongSection]
@@ -100,7 +176,16 @@ extension Player: Transport {
   private var diskState: Project?
   var saved: Project
   var location: URL?
-  var frame: Int64 { didSet { chart.follow(frame) } }
+  /// Moves on every display refresh, so views follow `playheads` or `readout` instead.
+  @ObservationIgnored var frame: Int64 {
+    didSet {
+      guard frame != oldValue else { return }
+      chart.follow(frame)
+      refreshReadout()
+      playheads.move(to: frame)
+    }
+  }
+  let readout: Readout
   var playing = false
   var tone = false
   var speed: Double
@@ -119,6 +204,9 @@ extension Player: Transport {
   var chartVisible = false { didSet { if chartVisible { rollVisible = false } } }
   var rollVisible = false { didSet { if rollVisible { chartVisible = false } } }
   let rollCache = RollCache()
+  var rollSpectrum = false
+  /// The pitch range chosen by hand. Nil fits the visible notes.
+  var rollKeys: KeyRange?
   var rollSources = [RollInput]()
   var rollStem: StemKind? { didSet { rollCache.prioritize(rollInput) } }
   @ObservationIgnored var pitchCheck: Task<Void, Never>?
@@ -133,11 +221,16 @@ extension Player: Transport {
   @ObservationIgnored private var timer: Timer?
   var rate: Double { track.project.primarySource.sampleRate }
   var length: Int64 { track.project.primarySource.frameCount }
-  private(set) var timing: BeatGrid
-  var dirty: Bool { recovered || p != saved }
+  private(set) var timing: BeatGrid { didSet { refreshReadout() } }
+  private func refreshReadout() { readout.update(p, timing: timing, frame: frame) }
+  var dirty: Bool {
+    if location == nil && libraryFailure != nil { return true }
+    return recovered || (p != saved && (memory == nil || location != nil))
+  }
 
   init(
-    _ track: Track, url: URL, player: any Transport, recovery: RecoverySnapshot = RecoverySnapshot()
+    _ track: Track, url: URL, player: any Transport, recovery: RecoverySnapshot = RecoverySnapshot(),
+    shelf: Shelf? = nil
   ) {
     self.track = track
     self.player = player
@@ -154,10 +247,11 @@ extension Player: Transport {
     timelineSections = project.sections
     timelineMarkers = project.markers
     timelineLoop = project.loop ? project.a...project.b : nil
-    p = project
+    self.project = project
     chart = ChartState(project, frame: project.anchor)
     chartVisible = !project.chords.isEmpty
     timing = project.resolvedGrid
+    readout = Readout(project, timing: project.resolvedGrid, frame: project.anchor)
     // Keep the exact JSON state for conflict checks.
     diskState = track.diskState
     saved = track.diskState ?? project
@@ -165,38 +259,59 @@ extension Player: Transport {
       rate: project.primarySource.sampleRate, anchor: project.anchor)
     frame = track.project.anchor
     speed = track.project.speedRatio
-    if !recovered && url.pathExtension.lowercased() == "shed" { location = url }
+    let file = recovery.state == nil && url.pathExtension.lowercased() == "shed" ? url : nil
+    location = file
+    memory = shelf.map { Memory(shelf: $0, track: track, project: file) }
+    memory?.reported = { [weak self] in self?.libraryFailed($0) }
     if dirty && p != snapshot.state { checkpoint() }
+    remember()
     send(frame: frame)
   }
-  convenience init(live track: Track, url: URL, player: Player, recovery: RecoverySnapshot) {
-    self.init(track, url: url, player: player, recovery: recovery)
+  convenience init(
+    live track: Track, url: URL, player: Player, recovery: RecoverySnapshot, shelf: Shelf? = nil
+  ) {
+    self.init(track, url: url, player: player, recovery: recovery, shelf: shelf)
+    holding = { NSEvent.pressedMouseButtons & 1 != 0 }
     prepareRoll()
     do {
       pedals = try Pedals { [weak self] pedal in Task { @MainActor in self?.receive(pedal) } }
     } catch { message = "MIDI unavailable" }
-    timer = liveTimer(every: 1 / 60) { [weak self] in
+    // The display drives the transport. This covers the window being off screen,
+    // where pedals still work, and the chores that need no particular rate.
+    timer = liveTimer(every: 0.1) { [weak self] in
       guard let self else { return }
       self.mic.checkInput()
-      // Meters redraw at half the transport rate.
-      self.ticks += 1
-      if self.ticks % 2 == 0, let levels = self.player.levels() {
-        self.meters.update(levels, rate: self.rate, elapsed: 1 / 30)
-      }
-      guard let pos = self.player.poll() else { return }
-      self.mic.armed = pos.armed
-      self.mic.signalPresent = pos.signalPresent
-      if self.player.renderFailed { self.engineFailure = "Render failed. Try another engine." }
-      self.frame = pos.frame
-      if pos.playing && !self.playing { self.timeline.resume(pos.frame) }
-      self.playing = pos.playing
-      let page = self.timeline.visible
-      if pos.playing && self.timeline.follows && !self.timeline.paused && !self.trackingTime && (pos.frame < page.start || pos.frame >= page.end) {
-        self.timeline.follow(pos.frame)
-      }
-      self.speed = pos.speed
-      self.count = pos.count
+      self.flushCheckpoint()
+      let now = CACurrentMediaTime()
+      if now - self.displayedAt > 0.2 { self.refresh(at: now) }
     }
+  }
+  /// A display refresh whose picture will appear at `time`.
+  func display(at time: Double) {
+    displayedAt = CACurrentMediaTime()
+    refresh(at: time)
+  }
+  /// Brings the interface up to what is heard at `time`. Properties are assigned
+  /// only when they change, since every assignment redraws their readers.
+  private func refresh(at time: Double) {
+    let since = time - meteredAt
+    if since > Meters.interval - 0.002, let levels = player.levels() {
+      meters.update(levels, rate: rate, elapsed: min(since, 0.1))
+      meteredAt = time
+    }
+    if player.renderFailed { engineFailure = "Render failed. Try another engine." }
+    guard let pos = player.poll(at: time) else { return }
+    if mic.armed != pos.armed { mic.armed = pos.armed }
+    if mic.signalPresent != pos.signalPresent { mic.signalPresent = pos.signalPresent }
+    frame = pos.frame
+    if pos.playing && !playing { timeline.resume(pos.frame) }
+    if playing != pos.playing { playing = pos.playing }
+    let page = timeline.visible
+    if pos.playing && timeline.follows && !timeline.paused && !trackingTime && (pos.frame < page.start || pos.frame >= page.end) {
+      timeline.follow(pos.frame)
+    }
+    if speed != pos.speed { speed = pos.speed }
+    if count != pos.count { count = pos.count }
   }
   func close() {
     mic.stop()
@@ -210,6 +325,8 @@ extension Player: Transport {
     {
       sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
     }
+    remember()
+    memory?.flush()
     job?.cancel()
     pitchCheck?.cancel()
     rollCache.close()
@@ -221,12 +338,65 @@ extension Player: Transport {
     // Called only after a confirmed close or successful document switch.
     clearSnapshot()
   }
+  /// Until the library holds the song again, it counts as unsaved: closing asks
+  /// first, and edits make a recovery copy.
+  private func libraryFailed(_ error: String?) {
+    libraryFailure = error
+    // A song being switched away from is asked about by `release`.
+    guard !suspended else { return }
+    if let error, location == nil {
+      message = "Shedcraft could not keep this song in its library. Save it as a project. \(error)"
+    }
+    checkpointDue = true
+    flushCheckpoint()
+  }
+  /// Writes the song to the library and waits. Asks to save if that failed.
+  /// False means stay open.
+  func settle() async -> Bool {
+    await rememberNow()
+    return confirmClose()
+  }
+  /// Stops the song so another can open, and writes its latest state, including
+  /// edits made while a save prompt was up. If that write fails, asks to save;
+  /// false means stay on this song.
+  func release() async -> Bool {
+    job?.cancel()
+    suspended = true
+    await job?.value
+    await rememberNow()
+    guard location == nil, libraryFailure != nil else { return true }
+    suspended = false
+    guard confirmClose() else { return false }
+    suspended = true
+    return true
+  }
+  func rememberNow() async {
+    guard let memory else { return }
+    remember()
+    memory.flush()
+    await memory.settled()
+  }
+  /// A saved project is listed as it is on disk.
+  private func remember() {
+    guard let memory else { return }
+    let state = location == nil || saved == p ? p : saved
+    let grid = state == p ? timing : state.resolvedGrid
+    memory.note(state, timing: grid, assets: assets, project: location)
+  }
   private func clearSnapshot() {
     do { try snapshot.discard() } catch {
       message = "Could not remove the recovery copy. \(error.localizedDescription)"
     }
   }
+  /// Writing on every movement of a drag stalls the interface.
+  func flushCheckpoint() {
+    if holding() { return }
+    dragRecorded = false
+    if checkpointDue { checkpoint() }
+  }
   private func checkpoint() {
+    checkpointDue = false
+    remember()
     if !dirty {
       clearSnapshot()
       return
@@ -255,7 +425,9 @@ extension Player: Transport {
   func binding<T>(_ key: WritableKeyPath<Project, T>) -> Binding<T> {
     Binding(get: { self.p[keyPath: key] }, set: { value in self.edit { $0[keyPath: key] = value } })
   }
-  func edit(_ change: (inout Project) -> Void) {
+  /// `arriving` marks a result that lands on its own, such as analysis finishing.
+  /// It gets its own undo step even if a control is being dragged at the time.
+  func edit(arriving: Bool = false, _ change: (inout Project) -> Void) {
     guard !suspended else { return }
     let old = p
     var next = p
@@ -270,9 +442,15 @@ extension Player: Transport {
       }
       engineFailure = ""
     }
-    undo.registerUndo(withTarget: self) { target in
-      MainActor.assumeIsolated { target.edit { $0 = old } }
+    // Only the first change of a drag is recorded, so undo returns to where it started.
+    // Undo and redo always record, to build each other's history.
+    let held = !arriving && holding()
+    if undo.isUndoing || undo.isRedoing || !(held && dragRecorded) {
+      undo.registerUndo(withTarget: self) { target in
+        MainActor.assumeIsolated { target.edit { $0 = old } }
+      }
     }
+    dragRecorded = held
     if old.beatGrid != next.beatGrid || old.bpm != next.bpm || old.grid != next.grid {
       timing = next.resolvedGrid
     }
@@ -280,7 +458,8 @@ extension Player: Transport {
     let restore = (undo.isUndoing || undo.isRedoing) && old.anchor != p.anchor
     if restore { frame = p.anchor }
     if old.engine == next.engine || restore { send(frame: restore ? p.anchor : -1) }
-    checkpoint()
+    checkpointDue = true
+    flushCheckpoint()
     autosave?.cancel()
     if location != nil && dirty {
       autosave = Task { [weak self] in
@@ -304,20 +483,24 @@ extension Player: Transport {
     }
     guard let url else { return false }
     do {
-      try track.save(
-        p, to: url, replacing: copy || location == nil ? nil : diskState, assets: assets)
-      autosave?.cancel()
-      diskState = p
-      saved = p
-      recovered = false
-      location = url
-      message = "Saved \(url.lastPathComponent)"
-      clearSnapshot()
+      try write(to: url, copy: copy)
       return true
     } catch {
       NSAlert(error: error).runModal()
       return false
     }
+  }
+  func write(to url: URL, copy: Bool) throws {
+    try track.save(
+      p, to: url, replacing: copy || location == nil ? nil : diskState, assets: assets)
+    autosave?.cancel()
+    diskState = p
+    saved = p
+    recovered = false
+    location = url
+    message = "Saved \(url.lastPathComponent)"
+    clearSnapshot()
+    remember()
   }
   func confirmClose() -> Bool {
     if !dirty { return true }
@@ -325,14 +508,18 @@ extension Player: Transport {
     let alert = NSAlert()
     alert.messageText = "Save this practice project?"
     alert.informativeText = "Keep your loops, markers and playback settings in a .shed file."
-    if location != nil {
+    if let libraryFailure, location == nil {
+      alert.informativeText =
+        "Shedcraft could not keep this song in its library (\(libraryFailure)). "
+        + "Save it as a project to keep your loops and settings."
+    } else if location != nil {
       alert.informativeText =
         "The original could not be updated. Keep your edits in a new project or discard them."
     }
     for title in [location == nil ? "Save…" : "Save a Copy…", "Discard", "Cancel"] {
       alert.addButton(withTitle: title)
     }
-    switch alert.runModal() {
+    switch ask(alert) {
     case .alertFirstButtonReturn: return save(copy: location != nil)
     case .alertSecondButtonReturn: return true
     default: return false
@@ -384,6 +571,15 @@ extension Player: Transport {
     frame = a
     timeline.reveal(a)
     send(frame: a)
+  }
+  /// Loops a part and zooms to it, with a little of what surrounds it. Following
+  /// stays on, so the view moves again if playback leaves the part.
+  func practice(_ a: Int64, _ b: Int64) {
+    guard p.validLoop(a, b) else { return }
+    select(a, b)
+    let margin = (b - a) / 20
+    timeline.fit(a - margin..<b + margin)
+    timeline.resume(a)
   }
   /// Fills in a new recording's tempo. It is recomputed on each open, so it
   /// neither dirties the document nor enters undo.
@@ -464,7 +660,7 @@ extension Player: Transport {
         let index = p.sections.lastIndex { $0.startFrame <= position } ?? 0
         let count = p.sections.count
         let section = p.sections[(index + (action == .next ? 1 : count-1)) % count]
-        select(section.startFrame, section.endFrame)
+        practice(section.startFrame, section.endFrame)
         return
       }
       let starts = Array(
@@ -475,7 +671,7 @@ extension Player: Transport {
         action == .next
         ? (starts.first { $0 > current } ?? starts[0])
         : (starts.last { $0 < current } ?? starts.last!)
-      select(a, starts.first { $0 > a } ?? length)
+      practice(a, starts.first { $0 > a } ?? length)
     case .start:
       edit {
         $0.a = frame
@@ -530,11 +726,14 @@ extension Player: Transport {
 }
 
 extension BeatGrid {
-  /// Median beat spacing, so stray detections do not skew the readout.
+  /// The mean of the beat gaps near the median. The median alone snaps to the
+  /// beat model's 20 ms steps, and the plain mean follows missed or extra beats.
   func typicalBPM(rate: Double) -> Double? {
     guard beats.count > 1 else { return nil }
     let gaps = zip(beats, beats.dropFirst()).map { $1.sourceFrame - $0.sourceFrame }.sorted()
-    let median = gaps[gaps.count / 2]
-    return median > 0 ? 60 * rate / Double(median) : nil
+    let median = Double(gaps[gaps.count / 2])
+    let steady = gaps.filter { abs(Double($0) - median) <= 0.15 * median }
+    let mean = Double(steady.reduce(0, +)) / Double(max(1, steady.count))
+    return mean > 0 ? 60 * rate / mean : nil
   }
 }

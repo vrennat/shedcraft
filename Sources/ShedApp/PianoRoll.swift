@@ -33,19 +33,18 @@ extension Session {
 
 struct PianoRoll: View {
   static let gutter: CGFloat = 46
-  @Bindable var s: Session
-  @State private var showSpectrum = false
-  @State private var manual: KeyRange?
+  let s: Session
 
   var body: some View {
-    VStack(spacing: 0) {
-      toolbar
-      RollGrid(s: s, manual: $manual, showSpectrum: showSpectrum)
-    }
-    .onChange(of: s.rollInput) { manual = nil }
+    RollGrid(s: s).onChange(of: s.rollInput) { s.rollKeys = nil }
   }
+}
 
-  private var toolbar: some View {
+/// The piano roll's controls, on the right of the view bar.
+struct RollOptions: View {
+  @Bindable var s: Session
+
+  var body: some View {
     HStack(spacing: 10) {
       Picker("Source", selection: $s.rollStem) {
         Text("Original").tag(Optional<StemKind>.none)
@@ -54,10 +53,9 @@ struct PianoRoll: View {
         }
       }.frame(width: 150)
       if s.importProgress == nil { detection }
-      Spacer(minLength: 2)
-      Toggle("Spectrum", isOn: $showSpectrum)
+      Toggle("Spectrum", isOn: $s.rollSpectrum).toggleStyle(.checkbox)
         .tip("Spectrum", "Show faint pitch energy behind the notes.")
-      Button("Fit keys") { manual = nil }
+      Button("Fit keys") { s.rollKeys = nil }
         .tip(
           "Fit keys",
           "Fit visible notes. Scroll on the piano keys to move, pinch or ⌘/⌥-scroll to zoom.")
@@ -68,12 +66,12 @@ struct PianoRoll: View {
         .tip(
           "Export MIDI", "Export notes at source pitch in the active loop or the whole recording.")
     }
-    .controlSize(.small).font(.callout).padding(.horizontal, 14).frame(height: 36)
+    .font(.callout)
   }
 
   @ViewBuilder private var detection: some View {
     let data = s.rollCache.entries[s.rollInput]
-    if let failure = data?.noteError ?? (showSpectrum ? data?.spectrumError : nil) {
+    if let failure = data?.noteError ?? (s.rollSpectrum ? data?.spectrumError : nil) {
       Button("Retry") { s.rollCache.retry(s.rollInput) }.tip("Roll analysis failed", failure)
     } else if let notes = data?.notes {
       Text(notes.isEmpty ? "No notes detected" : "\(notes.count) notes")
@@ -85,7 +83,7 @@ struct PianoRoll: View {
       Text("Detecting notes…").foregroundStyle(Color.ink)
     }
     if data?.notes == nil && data?.noteError == nil && !s.rollCache.missingModel
-      || showSpectrum && data?.spectrum == nil && data?.spectrumError == nil
+      || s.rollSpectrum && data?.spectrum == nil && data?.spectrumError == nil
     {
       ProgressView().controlSize(.mini).accessibilityLabel("Preparing piano roll")
     }

@@ -27,6 +27,8 @@ import Testing
   #expect(!session.dirty)
 
   session.autoAnalyze(after: Task {})
+  // The chart holds its place before there is anything in it.
+  #expect(session.chartVisible && session.p.chords.isEmpty)
   session.edit { project in
     project.loop = true
     project.semitones = 3
@@ -40,7 +42,7 @@ import Testing
   #expect(session.p.loop && session.p.semitones == 3)
 }
 
-/// Stems are made in the background, so the recording keeps playing until one is used.
+/// Stems are the default, and using a stem control always returns to them.
 @Test @MainActor func stemControlsSwitchAwayFromTheOriginalMix() async throws {
   let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -56,8 +58,9 @@ import Testing
   let bass = StemTrack(kind: .bass, generator: "test", source: hash, hash: hash)
   var project = session.p
   project.stems = [bass]
+  #expect(!session.p.originalMix)
+  project.originalMix = true
   session.p = project
-  #expect(session.p.originalMix)
   session.change(.bass) { $0.alignmentOffsetFrames = 42 }
   #expect(session.p.originalMix)
   session.change(.bass) { $0.isMuted = true }
@@ -72,12 +75,11 @@ import Testing
   }
   progress.active = .beats
   #expect(progress.portion(0) == 0.25)
-  progress.active = .chart
-  #expect(progress.portion(0) == 0.5)
   progress.active = .stems
+  #expect(progress.portion(0) == 0.5)
+  #expect(progress.awaitingStems)
+  progress.active = .chart
   #expect(progress.portion(0) == 0.75)
-  let separated = progress.portion(1)
-  progress.refining = true
-  #expect(progress.portion(0) == separated)
   #expect(progress.portion(1) == 1)
+  #expect(!progress.awaitingStems)
 }

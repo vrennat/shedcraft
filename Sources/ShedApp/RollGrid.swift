@@ -31,19 +31,37 @@ struct KeyRange: Equatable {
   }
 }
 
+/// The range chosen by Fit keys. It looks a page ahead and behind and only
+/// changes when the notes no longer fit, or fit loosely, so scrolling along a
+/// song does not keep resizing every note.
+final class KeyFit {
+  private var last: KeyRange?
+
+  func range(for notes: [PitchNote], bass: Bool) -> KeyRange {
+    let want = KeyRange.fitting(notes, bass: bass)
+    if let last, last.low <= want.low, last.high >= want.high, last.count <= want.count * 3 / 2 + 4 {
+      return last
+    }
+    last = want
+    return want
+  }
+}
+
 struct RollGrid: View {
   let s: Session
-  @Binding var manual: KeyRange?
-  let showSpectrum: Bool
+  @State private var fit = KeyFit()
 
   var body: some View {
     let page = s.timeline.visible
-    let notes = s.currentNotes.filter { $0.start < page.end && $0.end > page.start }
-    let keys = manual ?? KeyRange.fitting(notes, bass: s.rollInput.kind == .bass)
+    let near = s.currentNotes.filter {
+      $0.start < page.end + page.span && $0.end > page.start - page.span
+    }
+    let notes = near.filter { $0.start < page.end && $0.end > page.start }
+    let keys = s.rollKeys ?? fit.range(for: near, bass: s.rollInput.kind == .bass)
     HStack(spacing: 0) {
-      Keyboard(keys: keys, manual: $manual).frame(width: PianoRoll.gutter)
+      Keyboard(keys: keys, manual: Bindable(s).rollKeys).frame(width: PianoRoll.gutter)
       ZStack {
-        if showSpectrum { RollSpectrum(s: s, keys: keys, page: page) }
+        if s.rollSpectrum { RollSpectrum(s: s, keys: keys, page: page) }
         NoteBlocks(
           page: page, keys: keys, notes: notes, grid: s.timing, loop: s.loopBounds,
           markers: s.timelineMarkers)
@@ -212,21 +230,6 @@ private struct NoteBlocks: View {
         line(loop.upperBound, gold, 2)
       }
     }
-  }
-}
-
-private struct RollCursor: View {
-  let s: Session
-  let page: TimeWindow
-
-  var body: some View {
-    let frame = s.frame
-    GeometryReader { geo in
-      Rectangle().fill(Color.signal).frame(width: 2)
-        .padding(.horizontal, 1).background(.black.opacity(0.7))
-        .offset(x: page.x(frame, geo.size.width) - 2)
-    }
-    .accessibilityHidden(true)
   }
 }
 

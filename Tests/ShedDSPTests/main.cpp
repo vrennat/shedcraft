@@ -51,6 +51,7 @@ int main() {
   for (int i = 0; i < 4; ++i) {
     assert(shedStage(graph, i, signal, signal, rate));
     s.voices[i] = {i ? -3.0 : 0.0, .25f, 0};
+    s.stemBands[i][i] = {ShedBandBell, 500.f * (i + 1), 4, 1};
   }
   s.mask = 15;
   s.click = true;
@@ -92,6 +93,8 @@ int main() {
     s.pitch = (i % 25) - 12;
     s.engine = i % 2 ? ShedSignalsmith : ShedBungee;
     s.voices[1].pitch = s.pitch + 12.5;
+    s.stemBands[i % 4][5] = i % 3 ? ShedBand{ShedBandLowCut, 100, 0, .7f, 4} : ShedBand{};
+    shedScopeSource(graph, i % 5);
     assert(shedSend(graph, s, i % 3 ? -1 : i * 500, -1));
 #ifndef RTSAN
     watching = true;
