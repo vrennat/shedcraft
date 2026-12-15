@@ -299,7 +299,7 @@ private struct PitchControl: View {
 
   var body: some View {
     let value = ScrubValue.integer(
-      "Pitch in semitones", "\(s.p.semitones) st",
+      "Pitch in semitones", "\(s.p.semitones > 0 ? "+" : "")\(s.p.semitones) st",
       value: s.binding(\.semitones), range: -12...12, reset: 0)
     let tuned = s.tone || s.p.snap || s.p.cents != 0
     StepGroup(
