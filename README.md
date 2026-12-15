@@ -152,7 +152,9 @@ Signalsmith is the default. Bungee and Apple's AUTimePitch are alternatives.
 Use the source menu under **Stems** → **Import Stem** to load each part into Drums, Bass, Vocals or Other.
 Auto-align searches two seconds either side of the original timing.
 Click the arrows beside an imported part and enter an offset in source frames to adjust it manually. Positive values
-delay the stem. **Play original mix** bypasses the mixer. Exports follow
+delay the stem. Separated stems play by default. With all four at unity they add up to the
+recording, because whatever the model loses goes into Other. **Original mix**
+bypasses the mixer. Exports follow
 the selected mix, including the bass octave and pitch locks.
 
 **Separate Stems** uses an optional HTDemucs download. A retry after a network interruption resumes at

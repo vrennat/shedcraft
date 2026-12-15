@@ -205,7 +205,6 @@ struct ConsoleView: View {
       }
       source.fixedSize()
       Spacer(minLength: 2)
-      if s.p.mode != .stereo { channelAlert }
       Picker("Channels", selection: s.binding(\.mode)) {
         ForEach(ChannelMode.allCases, id: \.self) { mode in
           Text(mode.title).tag(mode)
@@ -263,20 +262,32 @@ struct ConsoleView: View {
       )
       .font(.callout).foregroundStyle(Color.ink).frame(maxWidth: .infinity)
     } else {
-      HStack(spacing: vertical ? 4 : 10) {
-        ForEach(s.p.stems) { stem in
-          Strip(s: s, stem: stem, vertical: vertical)
-            .modifier(
-              ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
-            )
-            .frame(maxWidth: .infinity)
-        }
+      Strips(s: s, vertical: vertical)
+    }
+  }
+}
+
+/// Reads the mix itself, so a dragged fader reruns the strips and not the console.
+private struct Strips: View {
+  let s: Session
+  let vertical: Bool
+
+  var body: some View {
+    HStack(spacing: vertical ? 4 : 10) {
+      ForEach(s.mix.stems) { stem in
+        Strip(s: s, stem: stem, vertical: vertical)
+          .equatable()
+          .modifier(
+            ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
+          )
+          .frame(maxWidth: .infinity)
       }
     }
   }
 }
 
-private struct Strip: View {
+/// Equal while its stem is unchanged, so dragging one fader leaves the other strips be.
+private struct Strip: View, @MainActor Equatable {
   let s: Session
   let stem: StemTrack
   private func binding<T>(_ key: WritableKeyPath<StemTrack, T>) -> Binding<T> {
@@ -294,6 +305,7 @@ private struct Strip: View {
   }
   let vertical: Bool
   @State private var aligning = false
+  static func == (a: Strip, b: Strip) -> Bool { a.stem == b.stem && a.vertical == b.vertical }
   private var title: String { stem.kind.rawValue.capitalized }
   private var slot: Int { stem.kind.slot }
 

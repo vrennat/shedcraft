@@ -111,7 +111,7 @@ public struct Project: Codable, Equatable, Sendable {
     return config
   }
   /// The recording itself plays until a stem control is used.
-  public var originalMix = true
+  public var originalMix = false
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var bands = EQBand.defaults

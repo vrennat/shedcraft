@@ -15,8 +15,20 @@ extension View {
     _ title: String, _ detail: String? = nil, keys: [String] = [],
     live: (@MainActor () -> AnyView)? = nil
   ) -> some View {
-    background(TipAnchor(tip: Tip(title: title, detail: detail, keys: keys, live: live)))
+    modifier(Tipped(tip: Tip(title: title, detail: detail, keys: keys, live: live)))
       .accessibilityHint(detail ?? title)
+  }
+}
+
+/// The AppKit anchor exists only while the pointer is over its control. A view
+/// behind every chord and button made each screen refresh lay out hundreds of them.
+private struct Tipped: ViewModifier {
+  let tip: Tip
+  @State private var hovered = false
+  func body(content: Content) -> some View {
+    content
+      .background { if hovered { TipAnchor(tip: tip) } }
+      .onHover { hovered = $0 }
   }
 }
 
@@ -32,7 +44,7 @@ private struct TipAnchor: NSViewRepresentable {
   }
 }
 
-/// Sits behind a control and watches the pointer. Clicks pass through it.
+/// Sits behind the hovered control to say where its tooltip goes. Clicks pass through it.
 final class TipView: NSView {
   var tip: Tip
   init(tip: Tip) {
@@ -41,16 +53,10 @@ final class TipView: NSView {
   }
   required init?(coder: NSCoder) { nil }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    trackingAreas.forEach(removeTrackingArea)
-    addTrackingArea(
-      NSTrackingArea(
-        rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
-        owner: self))
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window != nil { TooltipCenter.shared.enter(self) }
   }
-  override func mouseEntered(with event: NSEvent) { TooltipCenter.shared.enter(self) }
-  override func mouseExited(with event: NSEvent) { TooltipCenter.shared.exit(self) }
 }
 
 enum TipPlacement {

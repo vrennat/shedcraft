@@ -188,7 +188,7 @@ func midiMeasureBoundaries(lead: SourceFrame) async throws {
 private final class ChartPlayer: Transport {
   var renderFailed = false
   var sent = [Int32]()
-  func poll() -> Position? { nil }
+  func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     sent.append(playing)
     return true

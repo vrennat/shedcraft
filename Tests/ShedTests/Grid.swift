@@ -149,7 +149,7 @@ private func song(_ dir: URL) async throws -> Project {
 
 private final class GridPlayer: Transport {
   var renderFailed = false
-  func poll() -> Position? { nil }
+  func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     true
   }

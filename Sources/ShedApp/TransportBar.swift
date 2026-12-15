@@ -8,7 +8,7 @@ func clockTime(_ frame: SourceFrame, rate: Double) -> String {
 }
 
 /// The next actual change in playback order, including a return to A inside a chord.
-struct ChordCue {
+struct ChordCue: Equatable {
   let now: String?
   let next: String?
 
@@ -78,8 +78,8 @@ private struct PositionReadout: View {
   let s: Session
 
   var body: some View {
-    let beat = s.timing.index(at: s.frame).map { s.timing.beats[$0] }
-    let section = s.p.sections.first { $0.startFrame <= s.frame && s.frame < $0.endFrame }
+    let beat = s.readout.beat
+    let section = s.readout.section
     VStack(alignment: .leading, spacing: 3) {
       HStack(spacing: 5) {
         if let section {
@@ -93,8 +93,7 @@ private struct PositionReadout: View {
           Text("Pickup")
         }
       }.lineLimit(1).font(.system(size: 13, weight: .bold))
-      Text(clockTime(s.frame, rate: s.rate))
-        .font(.system(size: 17, weight: .medium).monospacedDigit()).foregroundStyle(Color.ink)
+      ElapsedTime(s: s)
     }
     .frame(width: 106, alignment: .leading)
     .tip("Position", "Section, bar and beat above elapsed recording time.")
@@ -105,7 +104,7 @@ private struct CueReadout: View {
   let s: Session
 
   var body: some View {
-    let cue = ChordCue(s.p, at: s.frame)
+    let cue = s.readout.cue
     HStack(spacing: 4) {
       chord("Now", name: cue.now, active: true)
       Image(systemName: "arrow.right").font(.caption.bold()).foregroundStyle(Color.ink)

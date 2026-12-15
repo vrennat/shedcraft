@@ -300,11 +300,8 @@ private struct Measure: View {
   let repeated: Bool
   let playing: Bool
   @State private var hovered = false
-  /// Only the playing bar reads the frame, so only it redraws as the song moves.
-  private var playhead: SourceFrame? { playing ? s.frame : nil }
-
   private var shorthand: Bool {
-    repeated && !hovered && playhead == nil
+    repeated && !hovered && !playing
       && !(s.editingChord.map { bar.contains($0.position) } ?? false)
   }
 
@@ -315,7 +312,7 @@ private struct Measure: View {
       } label: {
         Text(bar.number == 0 ? "Pickup" : String(bar.number))
           .font(.system(size: 11, weight: .medium).monospacedDigit())
-          .foregroundStyle(playhead == nil ? Color.ink : .cue)
+          .foregroundStyle(playing ? Color.cue : .ink)
           .padding(.leading, 9)
           .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
           .contentShape(Rectangle())
@@ -326,7 +323,7 @@ private struct Measure: View {
     }
     .frame(height: 49)
     .background(
-      playhead != nil ? Color.signal.opacity(0.15) : Color.primary.opacity(hovered ? 0.05 : 0)
+      playing ? Color.signal.opacity(0.15) : Color.primary.opacity(hovered ? 0.05 : 0)
     )
     .overlay(alignment: .leading) {
       Rectangle().fill(Color.ink.opacity(0.35)).frame(width: 1, height: 30)
@@ -345,11 +342,7 @@ private struct Measure: View {
         Rectangle().fill(Color.loopInk).frame(width: max(0, right - left), height: 2)
           .offset(x: left)
       }
-      if let playhead {
-        let x = width * bar.progress(at: playhead)
-        Rectangle().fill(Color.signal).frame(width: x, height: 3)
-        Circle().fill(Color.signal).frame(width: 7, height: 7).offset(x: x - 3, y: -2)
-      }
+      if playing { BarProgress(s: s, bar: bar).offset(y: -2) }
     }.frame(height: 2).allowsHitTesting(false)
   }
 
@@ -379,7 +372,8 @@ private struct Measure: View {
     if editing(span), let target = s.editingChord?.position {
       SymbolField(s: s, target: target).frame(minWidth: 76)
     } else if let label = span.label {
-      let active = playhead.map { span.start <= $0 && $0 < span.end } ?? false
+      // Only the playing bar reads the span, so only it redraws as the chords pass.
+      let active = playing && s.chart.span == span.start
       let normal: Color = span.repeats ? .ink : .primary
       Button {
         s.beginChordEdit(at: span.start)

@@ -10,6 +10,8 @@ import ShedCore
   /// The bar and line under the playhead.
   private(set) var bar: SourceFrame?
   private(set) var line: SourceFrame?
+  /// The start of the chord span under the playhead.
+  private(set) var span: SourceFrame?
   private(set) var loop: Range<SourceFrame>?
 
   init(_ project: Project, frame: SourceFrame) {
@@ -40,9 +42,11 @@ import ShedCore
 
   func follow(_ frame: SourceFrame) {
     let current = lines.first { $0.contains(frame) }
-    let playing = current?.bars.first { $0.contains(frame) }?.id
+    let playing = current?.bars.first { $0.contains(frame) }
+    let chord = playing?.spans.first { $0.start <= frame && frame < $0.end }?.start
     if line != current?.id { line = current?.id }
-    if bar != playing { bar = playing }
+    if bar != playing?.id { bar = playing?.id }
+    if span != chord { span = chord }
   }
 
   private static func lines(_ project: Project) -> [ChartLine] {

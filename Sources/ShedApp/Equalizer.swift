@@ -21,7 +21,7 @@ struct Equalizer: View {
           selected = nil
           s.edit { $0.resetEqualizer() }
         }
-        .controlSize(.small).disabled(s.p.isEqualizerFlat)
+        .controlSize(.small).disabled(s.mix.isEqualizerFlat)
         .tip("Flat", "Goes back to five flat bands.")
       }
     }
@@ -47,7 +47,7 @@ private struct EQInspector: View {
   let s: Session
   @Binding var selected: Int?
   var body: some View {
-    let bands = s.p.bands
+    let bands = s.mix.bands
     if let band = bands.first(where: { $0.slot == selected }) {
       HStack(spacing: 7) {
         HStack(spacing: 2) {
@@ -244,38 +244,101 @@ private func color(_ slot: Int) -> Color {
 private struct SpectrumView: View {
   let meters: Meters
   var body: some View {
-    let spectrum = meters.spectrum
-    Canvas { context, size in
-      for hz in [100.0, 1000, 10000] {
-        let x = EQAxis.x(hz, size.width)
-        context.fill(
-          Path(CGRect(x: x, y: 0, width: 1, height: size.height)),
-          with: .color(.primary.opacity(0.08)))
-      }
-      for gain: Float in [-12, -6, 0, 6, 12] {
-        context.fill(
-          Path(CGRect(x: 0, y: EQAxis.y(gain, size.height), width: size.width, height: 1)),
-          with: .color(.primary.opacity(gain == 0 ? 0.18 : 0.06)))
-      }
-      guard !spectrum.isEmpty else { return }
-      var line = Path()
-      for (i, db) in spectrum.enumerated() {
-        let x = size.width * (CGFloat(i) + 0.5) / CGFloat(spectrum.count)
-        // -72 to 0 dB fills the graph from bottom to top.
-        let y = size.height * CGFloat(min(1, max(0, -db / 72)))
-        if i == 0 {
-          line.move(to: CGPoint(x: 0, y: y))
+    ZStack {
+      Canvas { context, size in
+        for hz in [100.0, 1000, 10000] {
+          let x = EQAxis.x(hz, size.width)
+          context.fill(
+            Path(CGRect(x: x, y: 0, width: 1, height: size.height)),
+            with: .color(.primary.opacity(0.08)))
         }
-        line.addLine(to: CGPoint(x: x, y: y))
+        for gain: Float in [-12, -6, 0, 6, 12] {
+          context.fill(
+            Path(CGRect(x: 0, y: EQAxis.y(gain, size.height), width: size.width, height: 1)),
+            with: .color(.primary.opacity(gain == 0 ? 0.18 : 0.06)))
+        }
       }
-      var area = line
-      area.addLine(to: CGPoint(x: size.width, y: size.height))
-      area.addLine(to: CGPoint(x: 0, y: size.height))
-      area.closeSubpath()
-      context.fill(area, with: .color(Color.drums.opacity(0.25)))
-      context.stroke(line, with: .color(Color.drums.opacity(0.7)), lineWidth: 1)
+      SpectrumTrace(meters: meters)
     }
     .accessibilityHidden(true)
+  }
+}
+
+private struct SpectrumTrace: NSViewRepresentable {
+  let meters: Meters
+  func makeNSView(context: Context) -> SpectrumTraceView {
+    let view = SpectrumTraceView()
+    meters.add(view)
+    return view
+  }
+  func updateNSView(_ view: SpectrumTraceView, context: Context) {}
+}
+
+/// The spectrum as one shape, which Core Animation morphs between updates.
+final class SpectrumTraceView: NSView, MeterFollower {
+  private let area = CAShapeLayer()
+  private let line = CAShapeLayer()
+  private var spectrum = [Float]()
+
+  init() {
+    super.init(frame: .zero)
+    layer = CALayer()
+    wantsLayer = true
+    line.fillColor = nil
+    line.lineWidth = 1
+    layer?.addSublayer(area)
+    layer?.addSublayer(line)
+    paint()
+  }
+  required init?(coder: NSCoder) { nil }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  private func paint() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      let color = NSColor(Color.drums)
+      area.fillColor = color.withAlphaComponent(0.25).cgColor
+      line.strokeColor = color.withAlphaComponent(0.7).cgColor
+    }
+  }
+  override func viewDidChangeEffectiveAppearance() { paint() }
+
+  func show(_ meters: Meters) {
+    spectrum = meters.spectrum
+    place(animated: window != nil)
+  }
+  override func setFrameSize(_ size: NSSize) {
+    super.setFrameSize(size)
+    place(animated: false)
+  }
+
+  private func place(animated: Bool) {
+    guard !spectrum.isEmpty else { return }
+    let size = bounds.size
+    let trace = CGMutablePath()
+    for (i, db) in spectrum.enumerated() {
+      let x = size.width * (CGFloat(i) + 0.5) / CGFloat(spectrum.count)
+      // -72 to 0 dB fills the graph from bottom to top.
+      let y = size.height * (1 - CGFloat(min(1, max(0, -db / 72))))
+      if i == 0 { trace.move(to: CGPoint(x: 0, y: y)) }
+      trace.addLine(to: CGPoint(x: x, y: y))
+    }
+    let closed = trace.mutableCopy() ?? CGMutablePath()
+    closed.addLine(to: CGPoint(x: size.width, y: 0))
+    closed.addLine(to: .zero)
+    closed.closeSubpath()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    for (shape, path) in [(line, trace), (area, closed)] {
+      let from = shape.presentation()?.path ?? shape.path
+      shape.path = path
+      guard animated, let from else { continue }
+      let animation = CABasicAnimation(keyPath: "path")
+      animation.fromValue = from
+      animation.toValue = path
+      animation.duration = Meters.interval
+      shape.add(animation, forKey: "path")
+    }
+    CATransaction.commit()
   }
 }
 
@@ -294,7 +357,7 @@ private struct EqualizerCurve: View {
   var body: some View {
     GeometryReader { geo in
       let size = geo.size
-      let bands = s.p.bands
+      let bands = s.mix.bands
       Canvas { context, size in draw(bands, in: context, size: size) }
         .contentShape(Rectangle())
         .gesture(
@@ -319,7 +382,7 @@ private struct EqualizerCurve: View {
         .overlay(alignment: .topTrailing) { readout(size) }
         .accessibilityRepresentation {
           VStack {
-            ForEach(s.p.bands) { band in
+            ForEach(s.mix.bands) { band in
               let name = "\(band.kind.title) at \(EQAxis.text(band.frequency))"
               Button(name) { selected = band.slot }
                 .accessibilityValue(String(format: "%.1f decibels", band.gain))
@@ -346,7 +409,7 @@ private struct EqualizerCurve: View {
       let at = point(band, size)
       return hypot(at.x - location.x, at.y - location.y)
     }
-    let near = s.p.bands.filter { distance($0) < 14 }
+    let near = s.mix.bands.filter { distance($0) < 14 }
     // The selected band wins where points overlap.
     return near.first { $0.slot == selected } ?? near.min { distance($0) < distance($1) }
   }
@@ -441,7 +504,7 @@ private struct EqualizerCurve: View {
 
   @ViewBuilder private func readout(_ size: CGSize) -> some View {
     if let hover {
-      let band = drag.flatMap { d in s.p.bands.first { $0.slot == d.slot } } ?? hit(hover, size)
+      let band = drag.flatMap { d in s.mix.bands.first { $0.slot == d.slot } } ?? hit(hover, size)
       let hz = band?.frequency ?? EQAxis.frequency(x: hover.x, size.width)
       let gain = band?.gain ?? EQAxis.gain(y: hover.y, size.height)
       Text(
