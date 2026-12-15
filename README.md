@@ -7,6 +7,9 @@ Learn songs by ear.
 
 An offline music practice player for Apple Silicon, macOS 26+. Apache-2.0.
 
+Shedcraft is early. Expect breaking changes to the project file format and
+settings between versions; older projects may not open.
+
 With Xcode 26+ selected, run from the repository root.
 
 ```sh

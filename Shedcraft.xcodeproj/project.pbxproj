@@ -26,6 +26,7 @@
 		327B312588BA42299678CEDC /* ChartScore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7510ABAB469535AFBA894494 /* ChartScore.swift */; };
 		33F2A923C65F5684FE21BCA9 /* ChordChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D068FF28AF14D7786FFB360 /* ChordChart.swift */; };
 		3538DF1D8C8582F83BA1CD89 /* Loading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CF4DCE1CC93D9E09B83D393 /* Loading.swift */; };
+		3C7FF82816BE701BD2EDDBCA /* UndoHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 217DD1BE29F07F62BFAA04D3 /* UndoHistory.swift */; };
 		3C8370D8CE98ABE1FC51A9AF /* Partials.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 774CAB8C010C7EBEAECE1C79 /* Partials.cpp */; };
 		3D0AEB9F2045A01EAF0CF4E7 /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BFF798DB38F8D7D4EA9BD07 /* Feedback.swift */; };
 		3E9956B873D766DFE9916FEC /* Demucs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A2BFDADBE3EA8F890ED6C4C /* Demucs.swift */; };
@@ -202,6 +203,7 @@
 		155FC4AD5A72DC14D8C29ADE /* Grains.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Grains.cpp; sourceTree = "<group>"; };
 		18DAC1DFDAEC4A165EE5F5C6 /* ChartState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartState.swift; sourceTree = "<group>"; };
 		1D1731090753E6776C283DD7 /* Recovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recovery.swift; sourceTree = "<group>"; };
+		217DD1BE29F07F62BFAA04D3 /* UndoHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UndoHistory.swift; sourceTree = "<group>"; };
 		28AACAF832CB8A68401C5661 /* Wave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wave.swift; sourceTree = "<group>"; };
 		2D068FF28AF14D7786FFB360 /* ChordChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordChart.swift; sourceTree = "<group>"; };
 		2EDAEC2F9D96736204345F5D /* Assert.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Assert.cpp; sourceTree = "<group>"; };
@@ -465,6 +467,7 @@
 				8F63DFE8747E66DEB83E2A9D /* TimelineInput.swift */,
 				55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */,
 				5BEAA597B6C9AB82A9D3BFD9 /* TransportBar.swift */,
+				217DD1BE29F07F62BFAA04D3 /* UndoHistory.swift */,
 				B4536C7CBCB60D819E961515 /* UpdateCheck.swift */,
 				28AACAF832CB8A68401C5661 /* Wave.swift */,
 				C93065DCD7D9D1DCE94C5DFF /* Welcome.swift */,
@@ -770,6 +773,7 @@
 				C10A39E3AA4801669347108C /* TimelineInput.swift in Sources */,
 				CDC1823B266C2B6694A59BDA /* Tooltip.swift in Sources */,
 				C7A3DD57B58550D5629DD5A9 /* TransportBar.swift in Sources */,
+				3C7FF82816BE701BD2EDDBCA /* UndoHistory.swift in Sources */,
 				ACC0F009AF8F76DD6D43087B /* UpdateCheck.swift in Sources */,
 				CFC868CFC397FDB517C3AEC6 /* Wave.swift in Sources */,
 				F7E25142F752484A2F67AD35 /* Welcome.swift in Sources */,

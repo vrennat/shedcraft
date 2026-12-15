@@ -86,6 +86,7 @@ extension Player: Transport {
   private(set) var libraryFailure: String?
   private var recovered = false
   let undo = UndoManager()
+  @ObservationIgnored private(set) lazy var history = UndoLog(undo)
   var assets: [UUID: StemAsset]
   var job: Task<Void, Never>?
   var eqOpen = false
@@ -335,6 +336,7 @@ extension Player: Transport {
     autosave?.cancel()
     pedals = nil
     undo.removeAllActions()
+    history.reset()
     // Called only after a confirmed close or successful document switch.
     clearSnapshot()
   }
@@ -444,13 +446,19 @@ extension Player: Transport {
     }
     // Only the first change of a drag is recorded, so undo returns to where it started.
     // Undo and redo always record, to build each other's history.
+    // Moving around and practice settings are not edits of the song, so they stay out.
     let held = !arriving && holding()
-    if undo.isUndoing || undo.isRedoing || !(held && dragRecorded) {
-      undo.registerUndo(withTarget: self) { target in
-        MainActor.assumeIsolated { target.edit { $0 = old } }
+    if old.changesSong(to: next) {
+      if undo.isUndoing || undo.isRedoing || !(held && dragRecorded) {
+        let name = old.changeName(to: next)
+        undo.registerUndo(withTarget: self) { target in
+          MainActor.assumeIsolated { target.edit { $0 = old.keepingPractice(of: $0) } }
+        }
+        undo.setActionName(name)
+        if !undo.isUndoing && !undo.isRedoing { history.note(name) }
       }
+      dragRecorded = held
     }
-    dragRecorded = held
     if old.beatGrid != next.beatGrid || old.bpm != next.bpm || old.grid != next.grid {
       timing = next.resolvedGrid
     }
