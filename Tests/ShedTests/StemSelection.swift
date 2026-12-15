@@ -55,6 +55,7 @@ private final class MixerTransport: Transport {
       try StemAsset(track.pcm, kind: $0, generator: model.rawValue, source: source)
     }
   }
+  s.refreshRollSources()
   #expect(s.p.separationModel == .four)
   try step { try s.install(generated(.four), replacingWith: .four) }
   #expect(s.hasStems && !s.p.originalMix && s.audio.count == 4)
@@ -72,6 +73,16 @@ private final class MixerTransport: Transport {
   try step { try s.install(six, replacingWith: .six) }
   #expect(s.p.stems.map(\.kind) == SeparationModel.six.slots && s.audio.count == 6)
   #expect(s.p.stems[1].gainDB == -4 && s.p[equalizer: .bass].bands[2].gain == 5)
+  #expect(s.rollSources.count == 7)
+  s.rollShown = [.piano, .guitar]
+  #expect(s.rollLayers.map(\.kind) == [.guitar, .piano])
+  #expect(Action.solos.count == 6 && Action.mutes.count == 6)
+  step {
+    s.perform(Action.solos[4])
+    s.perform(Action.mutes[5])
+  }
+  #expect(s.p.stems[4].isSoloed && s.p.stems[5].isMuted)
+  #expect(s.p.settings().voices.4.gain == 1 && s.p.settings().voices.5.gain == 0)
   var invalid = s.p
   invalid.separationModel = .four
   #expect(throws: Error.self) { try invalid.validate() }
@@ -95,6 +106,7 @@ private final class MixerTransport: Transport {
   try step { try s.install(generated(.four), replacingWith: .four) }
   #expect(s.p.stems.map(\.kind) == SeparationModel.four.slots && s.audio.count == 4)
   #expect(s.p.practice?.target == nil && s.eqStem == nil && s.p.separationModel == .four)
+  #expect(s.rollShown == [nil] && s.rollCache.entries.count == 5)
   s.undo.undo()
   #expect(s.p.stems == saved.stems && s.p.separationModel == .six && s.hasStems)
   #expect(s.undo.canRedo)

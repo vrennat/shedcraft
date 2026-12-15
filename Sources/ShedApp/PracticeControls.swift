@@ -121,8 +121,8 @@ struct PracticeControls: View {
     if s.hasStems {
       Picker("Target", selection: setting(\.target)) {
         Text("Whole loop").tag(StemKind?.none)
-        ForEach(s.p.stems) { stem in
-          Text(stem.kind.rawValue.capitalized).tag(Optional(stem.kind))
+        ForEach(s.p.stems.map(\.kind), id: \.self) { kind in
+          Text(kind.rawValue.capitalized).tag(Optional(kind))
         }
       }
     } else {

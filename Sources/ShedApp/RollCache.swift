@@ -128,11 +128,10 @@ extension Session {
     let next = [RollInput()] + p.stems.filter { assets[$0.id] != nil }.map { RollInput($0) }
     guard next != rollSources else { return }
     rollSources = next
-    rollShown = rollShown.filter { kind in next.contains { $0.kind == kind } }
-    if rollShown.isEmpty { rollShown = [nil] }
+    let retained = rollShown.intersection(next.map(\.kind))
     let inputs = next.map { ($0, $0.id.flatMap { assets[$0]?.pcm } ?? track.pcm) }
     rollCache.update(inputs, tuning: p.primarySource.detectedTuningCents)
-    rollCache.want(rollLayers)
+    rollShown = retained.isEmpty ? [nil] : retained
   }
 
   func prepareRoll() {

@@ -12,14 +12,18 @@ enum Action: String, CaseIterable {
   case soloBass = "Solo bass"
   case soloVocals = "Solo vocals"
   case soloOther = "Solo other"
+  case soloGuitar = "Solo guitar"
+  case soloPiano = "Solo piano"
   case muteDrums = "Mute drums"
   case muteBass = "Mute bass"
   case muteVocals = "Mute vocals"
   case muteOther = "Mute other"
+  case muteGuitar = "Mute guitar"
+  case mutePiano = "Mute piano"
   case drumLock = "Drum pitch lock"
   case bassUp = "Bass +8va"
-  static let solos: [Action] = [.soloDrums, .soloBass, .soloVocals, .soloOther]
-  static let mutes: [Action] = [.muteDrums, .muteBass, .muteVocals, .muteOther]
+  static let solos: [Action] = [.soloDrums, .soloBass, .soloVocals, .soloOther, .soloGuitar, .soloPiano]
+  static let mutes: [Action] = [.muteDrums, .muteBass, .muteVocals, .muteOther, .muteGuitar, .mutePiano]
   case play = "Play / stop"
   case pause = "Pause / resume"
   case rewind = "Rewind"
@@ -648,9 +652,9 @@ extension Player: Transport {
   }
   func perform(_ action: Action, fine: Bool = false) {
     switch action {
-    case .soloDrums, .soloBass, .soloVocals, .soloOther:
+    case .soloDrums, .soloBass, .soloVocals, .soloOther, .soloGuitar, .soloPiano:
       change(StemKind.allCases[Action.solos.firstIndex(of: action)!]) { $0.isSoloed.toggle() }
-    case .muteDrums, .muteBass, .muteVocals, .muteOther:
+    case .muteDrums, .muteBass, .muteVocals, .muteOther, .muteGuitar, .mutePiano:
       change(StemKind.allCases[Action.mutes.firstIndex(of: action)!]) { $0.isMuted.toggle() }
     case .drumLock: change(.drums) { $0.followsGlobalPitch.toggle() }
     case .bassUp: change(.bass) { $0.octaveUpMonitor.toggle() }

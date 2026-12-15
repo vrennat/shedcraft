@@ -1,12 +1,14 @@
 import ShedCore
 import SwiftUI
 
-/// Stands where the four stem strips will, filling as the stems are separated.
+/// Stands where the stem strips will, filling as the stems are separated.
 struct StemPlaceholders: View {
   let s: Session
   var body: some View {
-    HStack(spacing: 10) {
-      ForEach(SeparationModel.four.slots, id: \.self) { StemPlaceholder(s: s, kind: $0) }
+    let model = s.p.separationModel
+    let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: model == .six ? 3 : 4)
+    LazyVGrid(columns: columns, spacing: 4) {
+      ForEach(model.slots, id: \.self) { StemPlaceholder(s: s, kind: $0) }
     }
   }
 }

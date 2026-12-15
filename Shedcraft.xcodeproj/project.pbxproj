@@ -14,6 +14,7 @@
 		0E21BEBCE7CAD0364A23CD57 /* registry.json in Resources */ = {isa = PBXBuildFile; fileRef = F06AED759DAE0F952EA503EB /* registry.json */; };
 		101A46C512EE97A3A70DD64F /* Shelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = C340CBDDAC34957E98811E73 /* Shelf.swift */; };
 		1024FB48B5CD25928FC9D511 /* PlaybackClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0C386806E5E126E2271DDE /* PlaybackClock.swift */; };
+		106F76709A8EBB7D3731DC0D /* StemChoices.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4E3FF0FADD270F0C707B20F /* StemChoices.swift */; };
 		11D6518BA9FD7263C808EF24 /* BeatGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7C668E97D7FD5BB48BA4528 /* BeatGrid.swift */; };
 		1207D0A26537CB7B1E231C69 /* Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97F58191BD1EE145DE255FC8 /* Sections.swift */; };
 		12AD560D6D99A3BA216670AC /* Mixer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 961FA628F67CB2331E3C593E /* Mixer.swift */; };
@@ -288,6 +289,7 @@
 		F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
 		F3C99480914837521F3EDB42 /* LiveTimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTimer.swift; sourceTree = "<group>"; };
 		F4548418BE53EC2FA2EA051C /* Output.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Output.cpp; sourceTree = "<group>"; };
+		F4E3FF0FADD270F0C707B20F /* StemChoices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StemChoices.swift; sourceTree = "<group>"; };
 		F616C28815BEA835222281AE /* Snapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snapshot.swift; sourceTree = "<group>"; };
 		F7C668E97D7FD5BB48BA4528 /* BeatGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeatGrid.swift; sourceTree = "<group>"; };
 		F8DAE04AB2B0A584F7ED5DA2 /* NoteMIDI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteMIDI.swift; sourceTree = "<group>"; };
@@ -463,6 +465,7 @@
 				F1D4F39439D46ADD7907EC0C /* Settings.swift */,
 				C340CBDDAC34957E98811E73 /* Shelf.swift */,
 				F616C28815BEA835222281AE /* Snapshot.swift */,
+				F4E3FF0FADD270F0C707B20F /* StemChoices.swift */,
 				14ABCFC9BC0FAB85D8265F80 /* Timeline.swift */,
 				8F63DFE8747E66DEB83E2A9D /* TimelineInput.swift */,
 				55F9B0BE5F1322D6D0D1EFB0 /* Tooltip.swift */,
@@ -769,6 +772,7 @@
 				83457435C807A45EE8D59464 /* Settings.swift in Sources */,
 				101A46C512EE97A3A70DD64F /* Shelf.swift in Sources */,
 				B61B31E072B017B21FB249AC /* Snapshot.swift in Sources */,
+				106F76709A8EBB7D3731DC0D /* StemChoices.swift in Sources */,
 				E254FACCBF1EF21AC06495F2 /* Timeline.swift in Sources */,
 				C10A39E3AA4801669347108C /* TimelineInput.swift in Sources */,
 				CDC1823B266C2B6694A59BDA /* Tooltip.swift in Sources */,

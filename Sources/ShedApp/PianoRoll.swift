@@ -50,7 +50,9 @@ struct RollOptions: View {
   var body: some View {
     HStack(spacing: 10) {
       HStack(spacing: 4) {
-        ForEach(s.rollSources, id: \.self) { PartChip(s: s, kind: $0.kind) }
+        ForEach(s.rollSources, id: \.self) { input in
+          PartChip(s: s, kind: input.kind, compact: s.rollSources.count > 5)
+        }
       }
       if s.importProgress == nil { detection }
       Button("Fit keys") { s.rollKeys = nil }
@@ -92,6 +94,7 @@ struct RollOptions: View {
 private struct PartChip: View {
   let s: Session
   let kind: StemKind?
+  let compact: Bool
 
   var body: some View {
     let on = s.rollShown.contains(kind)
@@ -101,7 +104,8 @@ private struct PartChip: View {
         Circle().fill(tint.opacity(on ? 1 : 0.35)).frame(width: 7, height: 7)
         Text(kind?.rawValue.capitalized ?? "Original")
       }
-      .padding(.horizontal, 8).padding(.vertical, 3)
+      .font(compact ? .caption : .callout)
+      .padding(.horizontal, compact ? 5 : 8).padding(.vertical, 3)
       .background(Capsule().fill(tint.opacity(on ? 0.22 : 0)))
       .overlay(Capsule().stroke(tint.opacity(on ? 0.6 : 0.25), lineWidth: 1))
       .foregroundStyle(on ? Color.primary : Color.secondary)
