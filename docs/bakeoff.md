@@ -18,6 +18,56 @@ When the system Audio Unit is unavailable, the normal command fails.
 Use `--without-au` for a labeled two-engine diagnostic, or
 `--signalsmith-only` for the original baseline.
 
+## Blind model listening test · 2026-12-15
+
+**This run gives limited support for Signalsmith as the default.** The model
+preferred it for electric guitar at 50% and voice at 25% (2/9). Apple AUTimePitch
+won 5/9, including voice at 50% and 70%. Bungee Basic won 2/9, both on drums.
+One listener and three excerpts are too little evidence to recommend a switch.
+Tanner's shipping default remains Signalsmith.
+
+### Method
+
+One audio-capable model listened to three 12-second excerpts and all 27
+full-length renders (three speeds × three engines per clip). Clip 1 was a
+drum groove, clip 2 was **electric guitar** and clip 3 was an exposed lead vocal with
+backing harmonies. Tanner approved electric guitar in place of acoustic guitar.
+The first two clips were separated stems, so some artifacts may come from
+separation. Acoustic guitar remains untested.
+
+The release Bakeoff tool at `86fba73` randomized A/B/C separately for each
+clip and speed. Inputs were stereo at 44.1 kHz. The model heard 24 kHz mono
+copies with RMS levels matched within each triplet. It heard clips in order
+1–3, at 70%, 50% and 25% in turn, rotating which letter played first.
+All 27 ratings and nine preferences were saved and checked for completeness
+before opening the key. Only the preferred letters are decoded below.
+
+### Ratings and preferences
+
+Each A/B/C cell lists **attack / pitch stability / vocal clarity / fatigue**.
+The first three scores range from 1 (poor) to 5 (excellent). For fatigue,
+1 means little and 5 means severe. This is a short-term impression of how
+distracting the artifacts sounded. A dash means no vocal to rate. Drum pitch
+refers to the kick's tone. The model chose by ear without summing scores.
+
+| Clip | Speed | A | B | C | Blind pick → engine | What the model heard |
+|---|---:|---|---|---|---|---|
+| 1 | 25% | 1/3/–/4 | 3/4/–/4 | 2/2/–/5 | B → AUTimePitch | B had a buzzy snare but the clearest pulse. A swelled into hits and C split them in two. |
+| 1 | 50% | 4/4/–/2 | 3/3/–/3 | 2/4/–/3 | A → Bungee Basic | A kept an even kick with a sharp leading edge. B sounded like a double hit. |
+| 1 | 70% | 3/4/–/2 | 5/4/–/1 | 3/4/–/2 | B → Bungee Basic | B had the tightest kick and crispest backbeat. C left a soft hiss around hits. |
+| 2 | 25% | 3/4/–/2 | 2/3/–/3 | 2/2/–/4 | A → AUTimePitch | A swelled slightly before chords, then rang steadily. C stuttered on entry. |
+| 2 | 50% | 4/3/–/3 | 4/4/–/2 | 3/5/–/2 | B → Signalsmith | B kept short strokes distinct and sustained notes even. C softened the pick attack. |
+| 2 | 70% | 4/4/–/2 | 5/4/–/2 | 4/5/–/1 | C → AUTimePitch | Close call. C had steadier chord tails, B a sharper pick attack. |
+| 3 | 25% | 3/4/4/3 | 3/4/4/4 | 2/3/3/4 | A → Signalsmith | A kept the lead connected despite some blur. B had a persistent metallic buzz. |
+| 3 | 50% | 4/5/4/2 | 4/3/4/3 | 3/4/3/3 | A → AUTimePitch | A held vowels steady despite grainy sibilants. B fluttered and C blurred syllables. |
+| 3 | 70% | 4/4/4/2 | 4/5/5/1 | 5/4/5/2 | B → AUTimePitch | Close call. B kept the lead clear through the harmonies. C had crisper consonants. |
+
+There was one judgment per triplet and one excerpt per instrument or voice.
+The nine picks reuse the same three sources, so they cannot establish a
+reliable overall ranking or estimate listener agreement. Mono playback also
+leaves stereo imaging unchecked. A single model listening to short clips
+cannot replace a human ear or assess fatigue over a practice session.
+
 ## M2 synthetic diagnostic · 2026-12-13
 
 Same input and CPU protocol as below, n=5 per engine per speed. Percent of
