@@ -22,6 +22,11 @@ import UniformTypeIdentifiers
     NSWindow.allowsAutomaticWindowTabbing = false
     // A held mouse button can put AppKit in a tracking loop that never calls
     // `sendEvent`, so the space bar is also caught here while a button is down.
+    NotificationCenter.default.addObserver(
+      forName: .scrubValueSpace, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.document.session?.perform(.play) }
+    }
     spaceMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
       guard NSEvent.pressedMouseButtons != 0, event.keyCode == 49,
         event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
