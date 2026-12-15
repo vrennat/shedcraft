@@ -113,6 +113,8 @@ extension StemTests {
       #expect(abs(audio[i].left[500] - Float(i * 2) / 256) < 0.0001)
       #expect(abs(audio[i].right[500] - Float(i * 2 + 1) / 256) < 0.0001)
     }
+    let upper = try #require(AnalysisActor.upperHarmony(assets, source: source))
+    #expect(abs(upper.left[500] - song.left[500] + 8 / 256) < 0.0001)
     let harmony = try #require(AnalysisActor.harmony(assets, source: source))
     #expect(abs(harmony.left[500] - song.left[500] + 6 / 256) < 0.0001)
     #expect(AnalysisActor.harmony(Array(assets.dropLast()), source: source) == nil)
