@@ -5,6 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main @MainActor final class Application: NSObject, NSApplicationDelegate {
+  private var spaceMonitor: Any?
   static func main() {
     let app = NSApplication.shared
     let delegate = Application()
@@ -19,6 +20,16 @@ import UniformTypeIdentifiers
   func applicationDidFinishLaunching(_ notification: Notification) {
     // One window per song; tabs would only add Show Tab Bar and Show All Tabs to View.
     NSWindow.allowsAutomaticWindowTabbing = false
+    // A held mouse button can put AppKit in a tracking loop that never calls
+    // `sendEvent`, so the space bar is also caught here while a button is down.
+    spaceMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+      guard NSEvent.pressedMouseButtons != 0, event.keyCode == 49,
+        event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+        let window = event.window as? PracticeWindow, let session = window.session
+      else { return event }
+      if !event.isARepeat { session.perform(event.modifierFlags.contains(.shift) ? .pause : .play) }
+      return nil
+    }
     let main = NSMenu()
     func menu(_ title: String) -> NSMenu {
       let item = main.addItem(withTitle: title, action: nil, keyEquivalent: "")
