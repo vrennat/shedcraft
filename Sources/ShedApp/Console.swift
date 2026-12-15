@@ -118,7 +118,7 @@ struct ConsoleView: View {
       choosingSource.toggle()
     } label: {
       HStack(spacing: 4) {
-        Text(s.p.originalMix || s.p.stems.isEmpty || s.missingStems ? "Original" : "Mix")
+        Text(s.p.originalMix || !s.hasStems ? "Original" : "Mix")
         Image(systemName: "chevron.up").font(.system(size: 8, weight: .bold))
       }
     }.accessibilityLabel("Playback source, channels and stem options")
@@ -131,7 +131,7 @@ struct ConsoleView: View {
   @ViewBuilder private var strips: some View {
     if s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
       StemPlaceholders(s: s)
-    } else if s.missingStems || s.p.stems.isEmpty {
+    } else if !s.hasStems {
       Text(
         s.missingStems
           ? "Stem cache missing or damaged. Playing the original. Separate again or reimport."
@@ -162,6 +162,14 @@ private struct Strips: View {
   }
 }
 
+@MainActor private func stemBinding<T>(
+  _ s: Session, _ stem: StemTrack, _ key: WritableKeyPath<StemTrack, T>
+) -> Binding<T> {
+  Binding(
+    get: { stem[keyPath: key] },
+    set: { value in s.change(stem.kind) { $0[keyPath: key] = value } })
+}
+
 /// One stem: a bar that is its name, level meter and fader, then mute and solo,
 /// and a button for the options that rarely change. The name is only a label, so
 /// the whole bar is the fader.
@@ -169,11 +177,6 @@ private struct Strips: View {
 private struct Strip: View, @MainActor Equatable {
   let s: Session
   let stem: StemTrack
-  private func binding<T>(_ key: WritableKeyPath<StemTrack, T>) -> Binding<T> {
-    Binding(
-      get: { stem[keyPath: key] },
-      set: { value in s.change(stem.kind) { $0[keyPath: key] = value } })
-  }
   @State private var open = false
   static func == (a: Strip, b: Strip) -> Bool { a.stem == b.stem }
   private var title: String { stem.kind.rawValue.capitalized }
@@ -185,10 +188,10 @@ private struct Strip: View, @MainActor Equatable {
       meter
         .overlay(alignment: .leading) { name }
       gain.frame(width: 36)
-      Chip(title: "M", isOn: binding(\.isMuted), color: .mute)
+      Chip(title: "M", isOn: stemBinding(s, stem, \.isMuted), color: .mute)
         .tip("Mute \(title.lowercased())", keys: ["⌥\(slot + 1)"])
         .accessibilityLabel("Mute \(title)")
-      Chip(title: "S", isOn: binding(\.isSoloed), color: .solo)
+      Chip(title: "S", isOn: stemBinding(s, stem, \.isSoloed), color: .solo)
         .tip("Solo \(title.lowercased())", keys: ["⌘\(slot + 1)"])
         .accessibilityLabel("Solo \(title)")
       options
@@ -251,7 +254,7 @@ private struct Strip: View, @MainActor Equatable {
   private var gain: some View {
     ScrubValue.linear(
       "\(title) gain in dB", level,
-      value: binding(\.gainDB), range: -96...12, step: 0.1, reset: 0, perPoint: 0.25)
+      value: stemBinding(s, stem, \.gainDB), range: -96...12, step: 0.1, reset: 0, perPoint: 0.25)
   }
 }
 
@@ -285,7 +288,7 @@ struct SourcePanel: View {
 
   var body: some View {
     Panel {
-      if !s.p.stems.isEmpty && !s.missingStems {
+      if s.hasStems {
         PanelRow(title: "Play") {
           Picker("Playback source", selection: s.binding(\.originalMix)) {
             Text("Stems").tag(false)
@@ -325,12 +328,6 @@ struct StemPanel: View {
   let stem: StemTrack
   let close: () -> Void
 
-  private func binding<T>(_ key: WritableKeyPath<StemTrack, T>) -> Binding<T> {
-    Binding(
-      get: { stem[keyPath: key] },
-      set: { value in s.change(stem.kind) { $0[keyPath: key] = value } })
-  }
-
   var body: some View {
     Panel {
       HStack(spacing: 6) {
@@ -339,14 +336,15 @@ struct StemPanel: View {
           .font(.headline).lineLimit(1).truncationMode(.middle)
       }
       PanelRow(title: "Follow pitch shift") {
-        Toggle("Follow pitch shift", isOn: binding(\.followsGlobalPitch)).toggleStyle(.switch)
+        Toggle("Follow pitch shift", isOn: stemBinding(s, stem, \.followsGlobalPitch))
+          .toggleStyle(.switch)
       }
       .tip(
         "Follow pitch shift",
         "When on, this stem moves with the song's semitone and fine tuning controls.")
       if stem.kind == .bass {
         PanelRow(title: "Octave up") {
-          Toggle("Octave up", isOn: binding(\.octaveUpMonitor)).toggleStyle(.switch)
+          Toggle("Octave up", isOn: stemBinding(s, stem, \.octaveUpMonitor)).toggleStyle(.switch)
         }
         .tip(
           "Octave up", "Hear the bass an octave higher to pick out notes. The file is unchanged.",
@@ -354,7 +352,7 @@ struct StemPanel: View {
       }
       if stem.external != nil {
         PanelRow(title: "Offset in frames") {
-          TextField("Frames", value: binding(\.alignmentOffsetFrames), format: .number)
+          TextField("Frames", value: stemBinding(s, stem, \.alignmentOffsetFrames), format: .number)
             .frame(width: 80)
             .accessibilityLabel("Offset in frames, positive delays playback")
         }

@@ -52,22 +52,34 @@ struct WelcomeView: View {
 }
 
 /// A pasted YouTube link starts the download at once.
-private struct LinkField: View {
+private struct LinkRow: View {
+  let placeholder: String
   @Bindable var youtube: YouTubeImport
   let choose: () -> Void
 
   var body: some View {
+    HStack(spacing: 10) {
+      TextField(placeholder, text: $youtube.link)
+        .textFieldStyle(.plain).font(.system(size: 15))
+        .padding(.horizontal, 14).frame(height: 40)
+        .background(Color.console, in: RoundedRectangle(cornerRadius: 8))
+        .disabled(youtube.job != nil)
+        .onSubmit { youtube.start() }
+        .onChange(of: youtube.link) { if VideoLink(youtube.link) != nil { youtube.start() } }
+      Button("Choose file…", action: choose).controlSize(.large)
+    }
+  }
+}
+
+private struct LinkField: View {
+  let youtube: YouTubeImport
+  let choose: () -> Void
+
+  var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 10) {
-        TextField("Paste a YouTube link, or drop a file anywhere", text: $youtube.link)
-          .textFieldStyle(.plain).font(.system(size: 15))
-          .padding(.horizontal, 14).frame(height: 40)
-          .background(Color.console, in: RoundedRectangle(cornerRadius: 8))
-          .disabled(youtube.job != nil)
-          .onSubmit { youtube.start() }
-          .onChange(of: youtube.link) { if VideoLink(youtube.link) != nil { youtube.start() } }
-        Button("Choose file…", action: choose).controlSize(.large)
-      }
+      LinkRow(
+        placeholder: "Paste a YouTube link, or drop a file anywhere",
+        youtube: youtube, choose: choose)
       DownloadStatus(youtube: youtube).frame(height: 18)
     }
   }
@@ -232,7 +244,7 @@ private struct SongWave: View {
 /// Before any song: what the window becomes, drawn as the four stems with a loop
 /// on them, above the one thing to do.
 private struct FirstSong: View {
-  @Bindable var youtube: YouTubeImport
+  let youtube: YouTubeImport
   let choose: () -> Void
 
   var body: some View {
@@ -244,16 +256,8 @@ private struct FirstSong: View {
           .font(.system(size: 14)).foregroundStyle(Color.ink)
       }
       VStack(spacing: 4) {
-        HStack(spacing: 10) {
-          TextField("Paste a YouTube link", text: $youtube.link)
-            .textFieldStyle(.plain).font(.system(size: 15))
-            .padding(.horizontal, 14).frame(height: 40)
-            .background(Color.console, in: RoundedRectangle(cornerRadius: 8))
-            .disabled(youtube.job != nil)
-            .onSubmit { youtube.start() }
-            .onChange(of: youtube.link) { if VideoLink(youtube.link) != nil { youtube.start() } }
-          Button("Choose file…", action: choose).controlSize(.large)
-        }.frame(width: 520)
+        LinkRow(placeholder: "Paste a YouTube link", youtube: youtube, choose: choose)
+          .frame(width: 520)
         DownloadStatus(youtube: youtube).frame(width: 520, height: 18, alignment: .leading)
           .overlay {
             if youtube.job == nil && youtube.message.isEmpty {

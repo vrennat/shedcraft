@@ -23,6 +23,7 @@ extension Session {
     return result
   }
   var missingStems: Bool { p.stems.contains { assets[$0.id] == nil } }
+  var hasStems: Bool { !p.stems.isEmpty && !missingStems }
   var audio: StemAudio {
     var current = StemAudio()
     for stem in p.stems { current[stem.id] = assets[stem.id]?.pcm }

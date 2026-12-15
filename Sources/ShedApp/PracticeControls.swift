@@ -118,7 +118,7 @@ struct PracticeControls: View {
       }
     }
     Text("Use headphones or direct input.").font(.callout).foregroundStyle(.secondary)
-    if !s.p.stems.isEmpty && !s.missingStems {
+    if s.hasStems {
       Picker("Target", selection: setting(\.target)) {
         Text("Whole loop").tag(StemKind?.none)
         ForEach(s.p.stems) { stem in
