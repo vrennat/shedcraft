@@ -62,11 +62,14 @@ public actor AnalysisActor {
   /// Bass plus instruments, without the drums and voice that blur chords.
   /// Only separated stems qualify: imported ones may be offset or partial.
   static func harmony(_ stems: [StemAsset], source: AudioSourceRef) -> PCM? {
-    let parts = [StemKind.bass, .other].compactMap { stem($0, in: stems, source: source) }
-    guard parts.count == 2 else { return nil }
-    return PCM(
-      rate: source.sampleRate, left: vDSP.add(parts[0].left, parts[1].left),
-      right: vDSP.add(parts[0].right, parts[1].right))
+    let six = stems.contains { $0.track.generatorID == SeparationModel.six.rawValue }
+    let kinds: [StemKind] = six ? [.bass, .other, .guitar, .piano] : [.bass, .other]
+    let parts = kinds.compactMap { stem($0, in: stems, source: source) }
+    guard parts.count == kinds.count else { return nil }
+    return parts.dropFirst().reduce(parts[0]) { mix, part in
+      PCM(rate: source.sampleRate, left: vDSP.add(mix.left, part.left),
+          right: vDSP.add(mix.right, part.right))
+    }
   }
 }
 

@@ -69,7 +69,7 @@ private struct SilentTransport: Transport {
   let samples = [Float](repeating: 0, count: Int(count))
   let pcm = PCM(rate: source.sampleRate, left: samples, right: samples)
   var assets = [UUID: StemAsset]()
-  for kind in StemKind.allCases {
+  for kind in SeparationModel.four.slots {
     let asset = try StemAsset(pcm, kind: kind, generator: "fixture", source: source)
     assets[asset.track.id] = asset
     var track = asset.track

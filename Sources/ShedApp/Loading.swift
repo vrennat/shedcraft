@@ -6,7 +6,7 @@ struct StemPlaceholders: View {
   let s: Session
   var body: some View {
     HStack(spacing: 10) {
-      ForEach(StemKind.allCases, id: \.self) { StemPlaceholder(s: s, kind: $0) }
+      ForEach(SeparationModel.four.slots, id: \.self) { StemPlaceholder(s: s, kind: $0) }
     }
   }
 }

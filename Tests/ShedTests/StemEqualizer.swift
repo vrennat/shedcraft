@@ -35,13 +35,13 @@ private struct StemSong {
 
 private func fourStems(_ dir: URL) async throws -> StemSong {
   let count = 48000 * 3
-  let parts = StemKind.allCases.map { tone(tones[$0]!, count: count) }
+  let parts = SeparationModel.four.slots.map { tone(tones[$0]!, count: count) }
   let sum = (0..<count).map { i in parts.reduce(0) { $0 + $1[i] } }
   let pcm = PCM(rate: 48000, left: sum, right: sum)
   var p = try await makeProject(dir, pcm)
   var audio = StemAudio()
   var assets = [UUID: StemAsset]()
-  for kind in StemKind.allCases {
+  for kind in SeparationModel.four.slots {
     let part = PCM(rate: 48000, left: parts[kind.slot], right: parts[kind.slot])
     let asset = try StemAsset(part, kind: kind, generator: "fixture", source: p.primarySource)
     p.stems.append(asset.track)
@@ -146,7 +146,7 @@ private func render(_ song: StemSong, _ p: Project) throws -> [Float] {
     settings.bpm = 120
     withUnsafeMutableBytes(of: &settings.voices) { raw in
       let voices = raw.bindMemory(to: ShedVoice.self)
-      for kind in StemKind.allCases {
+      for kind in SeparationModel.four.slots {
         let part = tone(tones[kind]!, count: count)
         #expect(shedStage(graph, Int32(kind.slot), part, part, Int64(count)))
         voices[kind.slot] = ShedVoice(pitch: 0, gain: 1, offset: 0)

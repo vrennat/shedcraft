@@ -18,6 +18,8 @@ extension StemKind {
     case .bass: .bass
     case .vocals: .vocals
     case .other: .other
+    case .guitar: Color(red: 0.84, green: 0.37, blue: 0)
+    case .piano: Color(red: 0.38, green: 0.42, blue: 0.86)
     }
   }
 }

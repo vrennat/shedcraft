@@ -28,7 +28,7 @@ private func local(_ model: Model, _ range: Range<Int>) throws -> Data {
 private func fixtureSplit(_ song: PCM, _ p: Project, _ progress: ProgressHandler) throws
   -> [StemAsset]
 {
-  let raw = try SegmentPipeline.rawStems(song, source: p.primarySource, progress: progress) {
+  let raw = try SegmentPipeline.rawStems(song, source: p.primarySource, model: .four, progress: progress) {
     input in
     let n = SegmentPipeline.length
     // A lossy model: every stem is an eighth of the song.
@@ -37,7 +37,7 @@ private func fixtureSplit(_ song: PCM, _ p: Project, _ progress: ProgressHandler
     return [left, right, left, right, left, right, left, right]
   }
   return try SegmentPipeline.assets(
-    raw, mix: song, source: p.primarySource, generator: "fake", progress: progress)
+    raw, mix: song, source: p.primarySource, model: .four, progress: progress)
 }
 
 private var installedArchiveExists: Bool {
@@ -94,6 +94,35 @@ extension StemTests {
           && $0.pcm.right.count == right.count
       })
     checkReconstruction(song, assets)
+  }
+
+  @Test func sixSourceOrderAndUnity() async throws {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let song = fixture(0.3)
+    let source = try await makeProject(dir, song).primarySource
+    let updates = Mutex<[Double]>([])
+    let progress: ProgressHandler = { value in updates.withLock { $0.append(value) } }
+    let audio = try SegmentPipeline.rawStems(song, source: source, model: .six, progress: progress) { _ in
+      (0..<12).map { [Float](repeating: Float($0) / 256, count: SegmentPipeline.length) }
+    }
+    let assets = try SegmentPipeline.assets(audio, mix: song, source: source, model: .six, progress: progress)
+    #expect(assets.map(\.track.kind) == [.drums, .bass, .other, .vocals, .guitar, .piano])
+    #expect(SeparationModel.six.slots == [.drums, .bass, .vocals, .other, .guitar, .piano])
+    for i in [0, 1, 3, 4, 5] {
+      #expect(abs(audio[i].left[500] - Float(i * 2) / 256) < 0.0001)
+      #expect(abs(audio[i].right[500] - Float(i * 2 + 1) / 256) < 0.0001)
+    }
+    let harmony = try #require(AnalysisActor.harmony(assets, source: source))
+    #expect(abs(harmony.left[500] - song.left[500] + 6 / 256) < 0.0001)
+    #expect(AnalysisActor.harmony(Array(assets.dropLast()), source: source) == nil)
+    #expect(updates.withLock { $0 == $0.sorted() && $0.last == 1 })
+    checkReconstruction(song, assets)
+    #expect(throws: Error.self) {
+      try SegmentPipeline.rawStems(song, source: source, model: .six, progress: progress) { _ in
+        Array(repeating: [Float](repeating: 0, count: SegmentPipeline.length), count: 8)
+      }
+    }
   }
 
   @Test func complexSpectrum() throws {
@@ -202,7 +231,7 @@ extension StemTests {
     let assets = try fixtureSplit(song, p) { f in updates.withLock { $0.append(f) } }
     #expect(updates.withLock { $0.count >= 6 && $0.last == 1 })
     p.stems = assets.map(\.track)
-    #expect(p.stems.map(\.kind) == SegmentPipeline.order)
+    #expect(p.stems.map(\.kind) == SeparationModel.four.sources)
     p.stems[1].gainDB = 3
     p.stems[1].octaveUpMonitor = true
     p.stems[2].isSoloed = true
@@ -470,10 +499,10 @@ extension StemTests {
     try #require(getrusage(RUSAGE_SELF, &usage) == 0)
     print("Split", Double(song.left.count) / song.rate, song.rate, windows, elapsed, usage.ru_maxrss)
     try #require(stems.count == 4)
-    #expect(SegmentPipeline.order == [.drums, .bass, .other, .vocals])
-    #expect(SegmentPipeline.order.map(\.slot) == [0, 1, 3, 2])
+    #expect(SeparationModel.four.sources == [.drums, .bass, .other, .vocals])
+    #expect(SeparationModel.four.sources.map(\.slot) == [0, 1, 3, 2])
     let attacks = onsets(song)
-    for (kind, stem) in zip(SegmentPipeline.order, stems) {
+    for (kind, stem) in zip(SeparationModel.four.sources, stems) {
       let bands = try energyShares(stem)
       let rises = onsets(stem)
       let similarity = vDSP.dot(rises, attacks)
@@ -534,7 +563,7 @@ extension StemTests {
   func checkStemOrder() async throws {
     let path = try #require(ProcessInfo.processInfo.environment["SHED_STEM_REFERENCES"])
     let folder = URL(fileURLWithPath: path)
-    let files = SegmentPipeline.order.map { folder.appending(path: "\($0.rawValue).wav") }
+    let files = SeparationModel.four.sources.map { folder.appending(path: "\($0.rawValue).wav") }
     let refs = try files.map(PCM.read)
     let first = try #require(refs.first)
     let count = first.left.count
@@ -559,7 +588,7 @@ extension StemTests {
     for (i, stem) in stems.enumerated() {
       let power = dot(stem, stem)
       let scores = refs.map { dot(stem, $0) / sqrt(power * dot($0, $0)) }
-      print("Similarity", SegmentPipeline.order[i].rawValue, scores)
+      print("Similarity", SeparationModel.four.sources[i].rawValue, scores)
       try #require(scores.allSatisfy { $0.isFinite })
       #expect(scores.indices.allSatisfy { $0 == i || scores[i] > scores[$0] })
     }

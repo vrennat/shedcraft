@@ -20,7 +20,7 @@ import Testing
     }
     p.originalMix = false
     var audio = StemAudio()
-    for kind in StemKind.allCases {
+    for kind in SeparationModel.four.slots {
       let stem = StemTrack(
         kind: kind, generator: "fixture", source: p.primarySource.sha256,
         hash: p.primarySource.sha256

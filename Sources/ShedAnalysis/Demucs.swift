@@ -5,12 +5,14 @@ import ShedAudio
 import ShedCore
 
 public struct Demucs: Sendable {
-  private let model: Model
+  private let variant: SeparationModel
   private let archive: Data
   public init(model: Model, archive: Data) throws {
     try model.verify(archive)
-    guard model.id == ModelID.demucs.rawValue else { throw CocoaError(.fileReadCorruptFile) }
-    self.model = model
+    guard let variant = SeparationModel(rawValue: model.id) else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    self.variant = variant
     self.archive = archive
   }
 
@@ -30,7 +32,7 @@ public struct Demucs: Sendable {
     let raw = try await rawStems(
       pcm, source: source, progress: progress, predictionTime: predictionTime)
     return try SegmentPipeline.assets(
-      raw, mix: pcm, source: source, generator: model.id, progress: progress)
+      raw, mix: pcm, source: source, model: variant, progress: progress)
   }
 
   /// Source-rate predictions in model order, before residual correction or WAV staging.
@@ -66,7 +68,7 @@ public struct Demucs: Sendable {
       "audio_waveform": MLFeatureValue(multiArray: audioInput),
       "spectral_magnitude": MLFeatureValue(multiArray: freqInput),
     ])
-    return try SegmentPipeline.rawStems(pcm, source: source, progress: progress) {
+    return try SegmentPipeline.rawStems(pcm, source: source, model: variant, progress: progress) {
       block in
       input.withUnsafeMutableBufferPointer(ofType: Float.self) { buffer, strides in
         for c in 0..<2 {
@@ -88,8 +90,8 @@ public struct Demucs: Sendable {
         array.transfer(to: floats)
         return floats
       }
-      let wave = try output("time_output", [1, 8, n])
-      let freq = try output("freq_output", [1, 16, 2048, 336])
+      let wave = try output("time_output", [1, variant.sources.count * 2, n])
+      let freq = try output("freq_output", [1, variant.sources.count * 4, 2048, 336])
       return try transform.decode(freq, adding: wave)
     }
   }

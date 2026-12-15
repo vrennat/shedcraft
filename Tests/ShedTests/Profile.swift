@@ -17,7 +17,7 @@ func mainThreadCosts() async throws {
   let opened = try await Track.open(file)
   var stemmed = opened.project
   var assets = [UUID: StemAsset]()
-  for kind in StemKind.allCases {
+  for kind in SeparationModel.four.slots {
     let asset = try StemAsset(
       opened.pcm, kind: kind, generator: "profile", source: stemmed.primarySource)
     assets[asset.track.id] = asset

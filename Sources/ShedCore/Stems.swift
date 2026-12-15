@@ -7,8 +7,23 @@ public enum StretchEngine: String, Codable, CaseIterable, Sendable {
 }
 
 public enum StemKind: String, Codable, CaseIterable, Sendable {
-  case drums, bass, vocals, other
+  case drums, bass, vocals, other, guitar, piano
   public var slot: Int { Self.allCases.firstIndex(of: self)! }
+}
+
+public enum SeparationModel: String, Codable, CaseIterable, Sendable {
+  case four = "htdemucs_v4_4stem"
+  case six = "htdemucs_v4_6stem"
+
+  /// Output order in the checkpoint, independent of mixer slots and shortcuts.
+  public var sources: [StemKind] {
+    switch self {
+    case .four: [.drums, .bass, .other, .vocals]
+    case .six: [.drums, .bass, .other, .vocals, .guitar, .piano]
+    }
+  }
+
+  public var slots: [StemKind] { sources.sorted { $0.slot < $1.slot } }
 }
 
 public struct StemTrack: Codable, Equatable, Sendable, Identifiable {
