@@ -95,7 +95,7 @@ private struct SilentTransport: Transport {
   session.frame = 17 * bar + 21100
   session.refreshRollSources()
   session.rollVisible = true
-  session.rollStem = .bass
+  session.rollShown = [.bass]
   session.timeline.fit((15 * bar)..<(25 * bar))
   session.timeline.resume(session.frame)
   var notes = [PitchNote]()
@@ -114,7 +114,18 @@ private struct SilentTransport: Transport {
       notes.append(note)
     }
   }
-  session.rollCache.entries[session.rollInput]?.notes = notes
+  session.rollCache.entries[session.rollLayers[0]]?.notes = notes
+  // A melody on the original recording, drawn together with the bass.
+  var melody = [PitchNote]()
+  for b in 15..<25 {
+    for (i, key) in [64, 67, 71, 69].enumerated() {
+      let start = Int64(b) * bar + Int64(i) * bar / 4
+      melody.append(
+        PitchNote(key: key, start: start, end: start + bar / 5, bends: [0, 0, 0], strength: 0.7))
+    }
+  }
+  session.rollShown = [nil, .bass]
+  session.rollCache.entries[RollInput()]?.notes = melody
   session.message =
     "Detected 400 beats. Bar lines now follow the recording (Undo to revert)."
   var scope = [Float]()

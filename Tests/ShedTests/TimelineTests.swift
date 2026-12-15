@@ -215,10 +215,9 @@ private struct TestTransport: Transport {
     ]
   }
   func ready() async throws -> RollData {
-    let data = try #require(s.rollCache.entries[s.rollInput])
+    let data = try #require(s.rollCache.entries[s.rollLayers[0]])
     await s.rollCache.notesTask?.value
-    await s.rollCache.imageTask?.value
-    try #require(data.notes != nil && data.spectrum != nil)
+    try #require(data.notes != nil)
     return data
   }
   let original = try await ready()
@@ -226,7 +225,7 @@ private struct TestTransport: Transport {
   let bass = try StemAsset(s.track.pcm, kind: .bass, generator: "test", source: s.p.primarySource)
   s.assets[bass.track.id] = bass
   s.p.stems.append(bass.track)
-  s.rollStem = .bass
+  s.rollShown = [.bass]
   let before = try await ready()
   #expect(s.currentNotes.first?.key == 33)
   s.p.stems[0].alignmentOffsetFrames = 120
@@ -235,7 +234,7 @@ private struct TestTransport: Transport {
   s.p.stems[0].gainDB = -3
   s.rollVisible = true
   s.p.loop = true
-  #expect(s.rollCache.entries[s.rollInput] === aligned && s.job == nil)
-  s.rollStem = nil
-  #expect(s.rollCache.entries[s.rollInput] === original)
+  #expect(s.rollCache.entries[s.rollLayers[0]] === aligned && s.job == nil)
+  s.rollShown = [nil]
+  #expect(s.rollCache.entries[s.rollLayers[0]] === original)
 }
