@@ -175,6 +175,8 @@ private final class GridPlayer: Transport {
   let frames = (0..<12).map { Int64($0 * 22000) }
   let prediction = BeatPrediction(beats: frames, downbeats: [0, 88000, 176000])
   let initial = s.p
+  try s.write(to: dir.appending(path: "First.shed"), copy: false)
+  #expect(initial.id != s.p.id)
   s.setMeter(Meter(3, 4))
   s.lockBar(2, at: 70000)
   s.edit { $0.semitones = 4 }

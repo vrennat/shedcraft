@@ -174,14 +174,19 @@ public final class Player {
     if frame >= 0 || playing >= 0 { latency = engine.outputNode.presentationLatency }
     return stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
   }
-  public func meterLevels() -> Levels {
+  /// Take the peaks without copying the equalizer's scope samples.
+  public func meterPeaks() -> Levels {
     var stems = [Float](repeating: 0, count: Int(ShedStemCount))
     var output = [Float](repeating: 0, count: 2)
-    var scope = [Float](repeating: 0, count: Int(ShedScopeSize))
     shedMeters(graph, &stems, &output)
+    return Levels(stems: stems, output: output, scope: [])
+  }
+  public func meterLevels() -> Levels {
+    let peaks = meterPeaks()
+    var scope = [Float](repeating: 0, count: Int(ShedScopeSize))
     let source = Int(shedScope(graph, &scope, Int32(scope.count)))
     let scoped = StemKind.allCases.indices.contains(source - 1) ? StemKind.allCases[source - 1] : nil
-    return Levels(stems: stems, output: output, scope: scope, scoped: scoped)
+    return Levels(stems: peaks.stems, output: peaks.output, scope: scope, scoped: scoped)
   }
   /// Points the spectrum at one stem after its own equalizer, or at the output for nil.
   public func scope(_ stem: StemKind?) {

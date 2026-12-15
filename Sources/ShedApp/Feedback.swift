@@ -39,7 +39,7 @@ enum FeedbackContext {
     sysctlbyname("hw.model", nil, &size, nil, 0)
     var bytes = [CChar](repeating: 0, count: size)
     guard size > 0, sysctlbyname("hw.model", &bytes, &size, nil, 0) == 0 else { return "Mac0,0" }
-    return String(cString: bytes)
+    return String(decoding: bytes.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
   }
 
   /// The configured feedback address. Empty in builds with no server.
@@ -102,7 +102,14 @@ enum FeedbackCapture {
   enum Phase: Equatable { case editing, sending, sent, failed(String) }
 
   var text = ""
-  var includeScreenshot = true
+  private var screenshotSelected = false
+  var includeScreenshot: Bool {
+    get { screenshotSelected }
+    set {
+      guard canEdit, screenshot != nil else { return }
+      screenshotSelected = newValue
+    }
+  }
   private(set) var phase = Phase.editing
   let metadata: FeedbackMetadata
   let screenshot: FeedbackScreenshot?
@@ -126,7 +133,8 @@ enum FeedbackCapture {
       installId: installation, text: text, screenshot: includeScreenshot ? screenshot : nil,
       metadata: metadata)
   }
-  var canSend: Bool { !payload.isEmpty && phase != .sending && phase != .sent }
+  var canEdit: Bool { phase != .sending && phase != .sent }
+  var canSend: Bool { canEdit && !payload.isEmpty }
 
   func send() async {
     guard canSend else { return }

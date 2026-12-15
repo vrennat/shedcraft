@@ -89,7 +89,7 @@ public struct StemAsset: Sendable {
     let directory = try StagingDirectory()
     staging = directory
     file = directory.url.appendingPathComponent(kind.rawValue + ".wav")
-    try pcm.write(file, pcm24: true)
+    try Self.writeStem(pcm, to: file)
     track = StemTrack(
       kind: kind, generator: generator, source: source.sha256,
       hash: try Track.digest(file), external: external)
@@ -98,6 +98,15 @@ public struct StemAsset: Sendable {
       throw CocoaError(.fileReadCorruptFile)
     }
   }
+  // A part can exceed full scale even when the sum does not. Keep those
+  // peaks in float WAVs and use compact 24-bit PCM for in-range parts.
+  private static func writeStem(_ pcm: PCM, to url: URL) throws {
+    let fits = [pcm.left, pcm.right].allSatisfy { samples in
+      samples.allSatisfy { $0 >= -1 && $0 <= 1 - 1.0 / 8_388_608 }
+    }
+    try pcm.write(url, pcm24: fits)
+  }
+
   private init(track: StemTrack, pcm: PCM, file: URL) {
     self.track = track
     self.pcm = pcm
@@ -149,9 +158,8 @@ public struct StemAsset: Sendable {
     defer { try? fm.removeItem(at: stage) }
     let tmp = stage.appendingPathComponent("stem.wav")
     if staging == nil {
-      // Even if the original cache was purged, the decoded 24-bit PCM
-      // remains available for Save a Copy.
-      try pcm.write(tmp, pcm24: true)
+      // Recreate the same WAV even after the original cache was purged.
+      try Self.writeStem(pcm, to: tmp)
     } else {
       try PackageStore.check(file, directory: false)
       try fm.copyItem(at: file, to: tmp)

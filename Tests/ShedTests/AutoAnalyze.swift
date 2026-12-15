@@ -15,7 +15,7 @@ import Testing
   try fixture(1).write(file)
   let track = try await Track.open(file)
   let session = Session(
-    track, url: file, player: try Player(track),
+    track, url: file, player: SilentTransport(),
     recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
   defer { session.close() }
   session.autoAnalyze(after: Task {})
@@ -51,7 +51,7 @@ import Testing
   try fixture(1).write(file)
   let track = try await Track.open(file)
   let session = Session(
-    track, url: file, player: try Player(track),
+    track, url: file, player: SilentTransport(),
     recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
   defer { session.close() }
   let hash = session.p.primarySource.sha256

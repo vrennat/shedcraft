@@ -17,7 +17,7 @@ func mainThreadCosts() async throws {
   let opened = try await Track.open(file)
   var stemmed = opened.project
   var assets = [UUID: StemAsset]()
-  for kind in SeparationModel.four.slots {
+  for kind in SeparationModel.six.slots {
     let asset = try StemAsset(
       opened.pcm, kind: kind, generator: "profile", source: stemmed.primarySource)
     assets[asset.track.id] = asset
@@ -115,7 +115,7 @@ func mainThreadCosts() async throws {
     measure("meters") {
       tick += 1
       session.meters.update(
-        Levels(stems: [Float(tick % 7) / 10, 0.2, 0.3, 0.4], output: [0.5, 0.4], scope: []),
+        Levels(stems: [Float(tick % 7) / 10, 0.2, 0.3, 0.4, 0.5, 0.6], output: [0.5, 0.4], scope: []),
         rate: 48000, elapsed: 1 / 30)
     }
     session.holding = { true }

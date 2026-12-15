@@ -1,12 +1,28 @@
 # In-app feedback
 
-Shedcraft menu: Help > Send Feedback… (⇧⌘F), or the button at the right of the
-status bar under a song. It opens a sheet with a text box, a screenshot choice
-with a preview, and the exact metadata that goes along. Sending is always an
-explicit click, works with development telemetry off, and never runs in the
-background. A failed send keeps the text.
+Choose **Help → Send Feedback…** (Command-Shift-F) and describe what happened.
+Review **Sent with your message**, then click **Send** or press Command-Return.
+If sending fails, the text stays in the form so you can retry. Shedcraft 0.1.0
+sends no automatic diagnostics.
 
-## What is sent
+## What goes with your message
+
+- The app version and build, macOS version, Mac model and current app screen.
+- If a song is open, its length, tempo and starting key (when known).
+  The app leaves file names and paths out of these details. It never
+  attaches recording or microphone audio.
+- A random installation ID links messages from the same installation.
+  To use a new ID for future messages, close the form and choose
+  **Shedcraft → Settings… → Reset Feedback ID**. Earlier messages stay
+  on the server until removed.
+
+**Include a screenshot of this window** is off by default. Shedcraft takes
+a local snapshot of its own window just before the form opens. Check the box
+to preview and attach it. Look for song titles, file names, links or other
+personal details in the preview and your text before sending. Uncheck the
+box to leave the image out.
+
+## Request format
 
 `POST /v1/feedback`, JSON, at most 3 MiB.
 
@@ -15,7 +31,7 @@ background. A failed send keeps the text.
   "schemaVersion": 1,
   "installId": "6a57294d-9367-4a79-93f5-5bdb87519a7b",
   "text": "…",
-  "screenshot": { "type": "image/png", "data": "<base64>" },
+  "screenshot": null,
   "metadata": {
     "appVersion": "0.1.0", "build": "1", "osVersion": "26.1", "hardwareModel": "Mac16,1",
     "screen": "song",
@@ -24,41 +40,17 @@ background. A failed send keeps the text.
 }
 ```
 
-- `screenshot` and `metadata.song` are `null` when not sent or no song is open.
-- `screen` is `home`, `song`, `chart` or `piano_roll`.
-- The screenshot is this app's own window content, captured before the sheet
-  opens. It can show what is on screen, including a song title in the window.
-  The user sees a preview and can turn it off. No microphone audio is captured.
-- No file names, paths or account data. The install ID is the same random ID as
-  telemetry; the Worker stores only its HMAC tag.
+An attached `screenshot` has a `type` of `image/png` or `image/jpeg` and
+base64-encoded `data`. The `screen` is `home`, `song`, `chart` or `piano_roll`.
+Without an open song, `metadata.song` is `null`. An unknown key is `null`.
 
-## Worker
+## Storage and retention
 
-Text up to 5,000 characters, screenshots up to 2 MiB (PNG or JPEG, signature
-checked). Five per install per rolling hour (D1), and a shared daily cap of 200
-messages and 100 MiB (the `DailyQuota` object, separate from telemetry's
-allowance). Rows live in D1 `feedback`, screenshots in R2 under
-`feedback/<uuid>.png|jpg`. Both are removed after 90 days by the daily cron, and
-`DELETE /v1/installs/<id>` removes an install's feedback and screenshots too.
-No IP addresses or headers are stored.
+The [feedback service](../telemetry/src/index.ts) stores a keyed hash of the
+installation ID, the text and metadata in D1, and any screenshot in R2. It
+accepts up to 5,000 characters and a 2 MiB screenshot, with five submissions
+per ID per rolling hour and shared daily limits of 200 messages and 100 MiB.
 
-## Setup (Tanner runs these; nothing here has been deployed)
-
-```bash
-cd telemetry
-bunx wrangler r2 bucket create shedcraft-feedback
-bunx wrangler d1 migrations apply shedcraft-telemetry --remote
-bunx wrangler deploy
-```
-
-Then set the app's address in `project.yml` (`ShedFeedbackURL`, for example
-`https://<worker-host>/v1/feedback`) and run `xcodegen generate`. While it is
-empty the sheet opens, but Send reports that this build can't send feedback.
-
-Read feedback (replace `--remote` with `--local` for a dev database):
-
-```bash
-bunx wrangler d1 execute shedcraft-telemetry --remote \
-  --command "SELECT datetime(received_at,'unixepoch'), screen, message, screenshot_key FROM feedback ORDER BY received_at DESC LIMIT 20"
-bunx wrangler r2 object get shedcraft-feedback/<screenshot_key> --remote --file shot.png
-```
+Daily cleanup removes messages and associated screenshots older than 90 days.
+The service also supports `DELETE /v1/installs/<id>` to remove data for an ID.
+Keep the ID private. Resetting it in Settings only changes the local ID.

@@ -24,12 +24,6 @@ extension StemKind {
   }
 }
 
-extension StemTrack {
-  var experimentalPiano: Bool {
-    kind == .piano && external == nil && generatorID == SeparationModel.six.rawValue
-  }
-}
-
 /// Mixing-desk travel: most of the fader covers the range you can hear.
 enum GainTaper {
   private static let points: [(position: Double, decibels: Double)] =
@@ -146,13 +140,11 @@ struct ConsoleView: View {
   @ViewBuilder private var strips: some View {
     if s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
       StemPlaceholders(s: s)
+    } else if s.missingStems {
+      Text("Missing stems. Separate again or replace the missing files.")
+        .font(.callout).foregroundStyle(Color.ink).lineLimit(1)
     } else if !s.hasStems {
-      Text(
-        s.missingStems
-          ? "Stem cache missing or damaged. Playing the original. Separate again or reimport."
-          : "Playing the original recording"
-      )
-      .font(.callout).foregroundStyle(Color.ink).lineLimit(1).frame(maxWidth: .infinity)
+      Spacer()
     } else {
       Strips(s: s)
     }
@@ -226,16 +218,11 @@ private struct Strip: View, @MainActor Equatable {
   }
 
   private var name: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: 3) {
-        Text(title).font(.system(size: 11, weight: .bold))
-        if stem.octaveUpMonitor { tag("8va") }
-        if let equalizer = stem.equalizer, equalizer.shapesSound {
-          tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
-        }
-      }
-      if stem.experimentalPiano {
-        Text("experimental").font(.system(size: 9)).foregroundStyle(Color.ink)
+    HStack(spacing: 3) {
+      Text(title).font(.system(size: 11, weight: .bold))
+      if stem.octaveUpMonitor { tag("8va") }
+      if let equalizer = stem.equalizer, equalizer.shapesSound {
+        tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
       }
     }
     .shadow(color: .console, radius: 2)
@@ -278,7 +265,7 @@ private struct Strip: View, @MainActor Equatable {
     .tip("\(title) level", "Drag to set the volume. Double-click for 0 dB.") {
       AnyView(StemReadout(meters: meters, slot: slot, gain: gain))
     }
-    .accessibilityLabel(stem.experimentalPiano ? "Piano gain, experimental" : "\(title) gain")
+    .accessibilityLabel("\(title) gain")
     .accessibilityValue(String(format: "%.1f decibels", stem.gainDB))
   }
 

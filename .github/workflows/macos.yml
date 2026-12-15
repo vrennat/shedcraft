@@ -26,6 +26,7 @@ jobs:
       - run: scripts/test-offline.sh
         env:
           SHED_TEST_AAC: "1"
+          SHED_TEST_OUTPUT: "1"
           SHED_SKIP_DSP: "1"
   dsp:
     runs-on: macos-26

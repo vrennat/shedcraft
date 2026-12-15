@@ -114,8 +114,8 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   await shelf.reload()
   #expect(Set(shelf.entries.map(\.summary.origin)) == [.file, .project])
   for entry in shelf.entries { shelf.remove(entry) }
-  #expect(shelf.entries.isEmpty)
   await shelf.settled()
+  #expect(shelf.entries.isEmpty && shelf.removalFailure == nil)
   await shelf.reload()
   #expect(shelf.entries.isEmpty)
   #expect(!FileManager.default.fileExists(
@@ -422,8 +422,8 @@ private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
     try await Track.open(file, library: shelf.library), url: file, player: QuietPlayer(),
     recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: shelf)
   session.edit { $0.speedRatio = 0.7 }
-  #expect(await session.settle())
-  // While the prompt or the write was under way.
+  await session.rememberNow()
+  // Another edit after an earlier autosave, before the switch.
   session.edit { $0.speedRatio = 0.6 }
   #expect(await session.release())
   #expect(try await Track.open(file, library: shelf.library).project.speedRatio == 0.6)
@@ -446,4 +446,158 @@ private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
   #expect(page.start == 20 * second - second / 2 && page.end == 30 * second + second / 2)
   #expect(session.loopBounds == 20 * second...30 * second && !session.timeline.paused)
   session.close()
+}
+
+@Test(arguments: [false, true]) @MainActor
+func anotherInstanceCannotOverwriteANewerLibrarySave(remembered: Bool) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try fixture(2).write(file)
+  let library = Library(folder: dir.appending(path: "Library"))
+  if remembered { _ = try await practice(file, in: dir, shelf: Shelf(library)) }
+
+  // Two running apps have separate write queues and a common on-disk library.
+  func open() async throws -> Session {
+    Session(
+      try await Track.open(file, library: library), url: file, player: QuietPlayer(),
+      recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: Shelf(library))
+  }
+  let first = try await open()
+  let second = try await open()
+  #expect((first.p.id == second.p.id) == remembered)
+  first.perform(.section)
+  await first.rememberNow()
+  #expect(first.libraryFailure == nil)
+  second.edit { $0.speedRatio = 0.8 }
+  await second.rememberNow()
+
+  let hash = first.p.primarySource.sha256
+  #expect(library.state(for: hash) == first.p)
+  #expect(second.libraryFailure != nil && second.dirty)
+  second.ask = { _ in .alertThirdButtonReturn }
+  #expect(!(await second.release()))
+
+  // Saving the unsaved edits as a project must leave the other session's edits intact.
+  let rescued = dir.appending(path: "Recovered.shed")
+  try second.write(to: rescued, copy: false)
+  await second.rememberNow()
+  #expect(try PackageStore.read(rescued) == second.p)
+  #expect(library.state(for: hash) == first.p)
+  #expect(Set(library.entries().map(\.summary.origin)) == [.file, .project])
+  first.close()
+  second.close()
+}
+
+@Test @MainActor func queuedLibraryWritesBuildOnTheirOwnLastSave() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try fixture(2).write(file)
+  let library = Library(folder: dir.appending(path: "Library"))
+  let track = try await Track.open(file, library: library)
+  let memory = Memory(shelf: Shelf(library), track: track, project: nil)
+  var state = track.project
+  for speed in [0.8, 0.9] {
+    state.speedRatio = speed
+    memory.note(state, timing: state.resolvedGrid, assets: [:], project: nil)
+    memory.flush()
+  }
+  await memory.settled()
+  #expect(memory.failure == nil)
+  #expect(library.state(for: state.primarySource.sha256) == state)
+  let reopened = try await Track.open(file, library: library)
+  #expect(reopened.diskState == state)
+
+  // A new editor starts from the saved package and persists the next edit
+  // through its normal timer, without a manual flush or closing the song.
+  let session = Session(
+    reopened, url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: Shelf(library))
+  defer { session.close() }
+  session.perform(.section)
+  let deadline = ContinuousClock.now + .seconds(5)
+  while library.state(for: state.primarySource.sha256) != session.p, .now < deadline {
+    try await Task.sleep(for: .milliseconds(100))
+  }
+  #expect(try await Track.open(file, library: library).diskState == session.p)
+}
+
+@Test @MainActor func libraryRetriesAfterOnlyTheSummaryFailed() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try fixture(2).write(file)
+  let library = Library(folder: dir.appending(path: "Library"))
+  try FileManager.default.createDirectory(at: library.folder, withIntermediateDirectories: true)
+  try Data().write(to: library.summaries)
+  let session = Session(
+    try await Track.open(file, library: library), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")), shelf: Shelf(library))
+  defer { session.close() }
+  await session.rememberNow()
+  #expect(session.libraryFailure != nil)
+  #expect(library.state(for: session.p.primarySource.sha256) == session.p)
+  try FileManager.default.removeItem(at: library.summaries)
+  session.perform(.section)
+  await session.rememberNow()
+  #expect(session.libraryFailure == nil)
+  #expect(try await Track.open(file, library: library).diskState == session.p)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let library = Library(folder: dir.appending(path: "Library"))
+  let shelf = Shelf(library)
+  let file = dir.appending(path: "Song.wav")
+  try fixture(2).write(file)
+  _ = try await practice(file, in: dir, shelf: shelf)
+  await shelf.reload()
+  let entry = try #require(shelf.entries.first)
+  let original = try #require(library.state(for: entry.id))
+  var current = original
+  var row = entry.summary
+  if changedPackage {
+    // A marker can change without any visible change to the row.
+    current.markers.append(Marker(.section, "Coda", 48000))
+    try PackageStore.save(current, to: library.package(for: entry.id), replacing: original)
+  } else {
+    row.title = "Renamed"
+    try library.write(row)
+  }
+  shelf.remove(entry)
+  #expect(shelf.entries.count == 1)
+  await shelf.settled()
+  #expect(library.state(for: entry.id) == current)
+  #expect(shelf.entries.first?.summary == row)
+  #expect(shelf.removalFailure != nil)
+  shelf.remove(try #require(shelf.entries.first))
+  await shelf.settled()
+  #expect(shelf.entries.isEmpty && shelf.removalFailure == nil)
+}
+
+@Test @MainActor func undoWhileASaveIsQueuedPersistsTheRevertedState() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try fixture(2).write(file)
+  let library = Library(folder: dir.appending(path: "Library"))
+  let track = try await Track.open(file, library: library)
+  let memory = Memory(shelf: Shelf(library), track: track, project: nil)
+  func enqueue(_ state: Project) {
+    memory.note(state, timing: state.resolvedGrid, assets: [:], project: nil)
+    memory.flush()
+  }
+  let original = track.project
+  enqueue(original)
+  await memory.settled()
+  var edited = original
+  edited.speedRatio = 0.9
+  enqueue(edited)
+  enqueue(original)
+  await memory.settled()
+  #expect(memory.failure == nil)
+  #expect(library.state(for: original.primarySource.sha256) == original)
 }

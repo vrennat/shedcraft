@@ -6,6 +6,7 @@ extension Project {
   /// Moving these is not an edit of the song, so undo neither records nor reverts it.
   func keepingPractice(of other: Project) -> Project {
     var kept = self
+    kept.id = other.id  // Save a Copy starts a new project, including for older undo steps.
     kept.anchor = other.anchor
     kept.a = other.a
     kept.b = other.b
@@ -60,31 +61,36 @@ extension Project {
 
 /// The names behind the undo and redo stacks, which `UndoManager` keeps to itself.
 /// A group that holds several changes counts once, under its first name.
-@MainActor final class UndoLog {
+@MainActor final class UndoLog: NSObject {
   private(set) var past = [String]()
   private(set) var future = [String]()
   private(set) var pending = [String]()
 
   init(_ manager: UndoManager) {
+    super.init()
     let center = NotificationCenter.default
-    func watch(_ name: Notification.Name, _ body: @escaping @MainActor (UndoLog) -> Void) {
-      // Both live and die with one session, so the observers need no removal.
-      _ = center.addObserver(forName: name, object: manager, queue: .main) { [weak self] _ in
-        MainActor.assumeIsolated { if let self { body(self) } }
-      }
-    }
-    watch(.NSUndoManagerDidCloseUndoGroup) { log in
-      guard !manager.isUndoing, !manager.isRedoing, let first = log.pending.first else { return }
-      log.past.append(first)
-      log.pending = []
-      log.future = []
-    }
-    watch(.NSUndoManagerDidUndoChange) { log in
-      if let name = log.past.popLast() { log.future.append(name) }
-    }
-    watch(.NSUndoManagerDidRedoChange) { log in
-      if let name = log.future.popLast() { log.past.append(name) }
-    }
+    center.addObserver(self, selector: #selector(closed(_:)),
+      name: .NSUndoManagerDidCloseUndoGroup, object: manager)
+    center.addObserver(self, selector: #selector(undone),
+      name: .NSUndoManagerDidUndoChange, object: manager)
+    center.addObserver(self, selector: #selector(redone),
+      name: .NSUndoManagerDidRedoChange, object: manager)
+  }
+
+  deinit { NotificationCenter.default.removeObserver(self) }
+
+  @objc private func closed(_ notification: Notification) {
+    guard let manager = notification.object as? UndoManager,
+      !manager.isUndoing, !manager.isRedoing, let first = pending.first else { return }
+    past.append(first)
+    pending = []
+    future = []
+  }
+  @objc private func undone(_ notification: Notification) {
+    if let name = past.popLast() { future.append(name) }
+  }
+  @objc private func redone(_ notification: Notification) {
+    if let name = future.popLast() { past.append(name) }
   }
 
   func note(_ name: String) { pending.append(name) }

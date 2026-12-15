@@ -49,7 +49,7 @@ extension Session {
 }
 
 struct PianoRoll: View {
-  static let gutter: CGFloat = 46
+  nonisolated static let gutter: CGFloat = 46
   let s: Session
 
   var body: some View {
@@ -123,14 +123,14 @@ private struct PartChip: View {
       s.toggleRollPart(kind)
     } label: {
       HStack(spacing: 4) {
-        Circle().fill(tint.opacity(on ? 1 : 0.35)).frame(width: 7, height: 7)
+        Circle().fill(tint.opacity(on ? 1 : 0.6)).frame(width: 7, height: 7)
         Text(kind?.rawValue.capitalized ?? "Original")
       }
       .font(compact ? .caption : .callout)
       .padding(.horizontal, compact ? 5 : 8).padding(.vertical, 3)
       .background(Capsule().fill(tint.opacity(on ? 0.22 : 0)))
       .overlay(Capsule().stroke(tint.opacity(on ? 0.6 : 0.25), lineWidth: 1))
-      .foregroundStyle(on ? Color.primary : Color.secondary)
+      .foregroundStyle(on ? Color.primary : Color.ink)
     }
     .buttonStyle(.plain)
     .accessibilityValue(on ? "Shown" : "Hidden")

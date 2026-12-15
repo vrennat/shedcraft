@@ -171,7 +171,8 @@ extension StemTests {
     }
   }
 
-  @Test func downloadResumeAndReverify() async throws {
+  @Test(arguments: [false, true])
+  func downloadResumeAndReverify(serverError: Bool) async throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }
     let bytes = Data(0..<29)
@@ -182,11 +183,14 @@ extension StemTests {
         $0.append(r.lowerBound)
         return $0.count
       }
-      if attempt == 2 { throw URLError(.networkConnectionLost) }
+      if attempt == 2 {
+        if serverError { throw DownloadError.response }
+        throw URLError(.networkConnectionLost)
+      }
       return try local(m, r)
     }
     #expect(try manager.installed() == nil)
-    await #expect(throws: URLError.self) { try await manager.download { _ in } }
+    await #expect(throws: Error.self) { try await manager.download { _ in } }
     #expect(try manager.installed() == nil)
     let progress = Mutex<[Double]>([])
     let data = try await manager.download { f in progress.withLock { $0.append(f) } }
@@ -250,6 +254,7 @@ extension StemTests {
     let updates = Mutex<[Double]>([])
     let assets = try fixtureSplit(song, p) { f in updates.withLock { $0.append(f) } }
     #expect(updates.withLock { $0.count >= 6 && $0.last == 1 })
+    p.separationModel = .four
     p.stems = assets.map(\.track)
     #expect(p.stems.map(\.kind) == SeparationModel.four.sources)
     p.stems[1].gainDB = 3
@@ -630,6 +635,37 @@ extension StemTests {
       print("Similarity", SeparationModel.four.sources[i].rawValue, scores)
       try #require(scores.allSatisfy { $0.isFinite })
       #expect(scores.indices.allSatisfy { $0 == i || scores[i] > scores[$0] })
+    }
+  }
+}
+
+@Test func separatedPeaksSurviveCacheAndSaveACopy() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let mix = PCM(rate: 44100, left: [0.75, -0.8], right: [0.25, 0.5])
+  let file = dir.appending(path: "mix.wav")
+  try mix.write(file)
+  let track = try await Track.open(file)
+  let source = track.project.primarySource
+  let lead = PCM(rate: mix.rate, left: [1.25, -1.5], right: [0.5, -1.125])
+  let rest = PCM(rate: mix.rate, left: [0, 0], right: [0, 0])
+  let parts = try SegmentPipeline.assets(
+    [rest, rest, rest, rest, lead, rest], mix: mix, source: source, model: .six,
+    progress: { _ in })
+  var p = track.project
+  p.stems = parts.map(\.track)
+  let package = dir.appending(path: "Song.shed")
+  try track.save(p, to: package, assets: Dictionary(uniqueKeysWithValues: parts.map { ($0.track.id, $0) }))
+  let opened = try await Track.open(package)
+  let copy = dir.appending(path: "Backup.shed")
+  try opened.save(opened.project, to: copy)
+  let saved = try await Track.open(copy)
+  for channel in [\PCM.left, \PCM.right] {
+    let guitar = try #require(saved.assets[p.stems[4].id]).pcm[keyPath: channel]
+    let other = try #require(saved.assets[p.stems[2].id]).pcm[keyPath: channel]
+    #expect(guitar == lead[keyPath: channel])
+    for i in guitar.indices {
+      #expect(abs(guitar[i] + other[i] - mix[keyPath: channel][i]) < 0.000001)
     }
   }
 }

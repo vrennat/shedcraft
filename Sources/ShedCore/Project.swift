@@ -1,7 +1,8 @@
 import Foundation
 
-public enum SourceAccessError: Error {
+public enum SourceAccessError: LocalizedError {
   case reselect
+  public var errorDescription: String? { "Select the original, unmodified recording." }
 }
 
 public struct AudioSourceRef: Codable, Equatable, Sendable {
@@ -110,9 +111,9 @@ public struct Project: Codable, Equatable, Sendable {
     if muted.count == 1 { config.target = muted[0].kind }
     return config
   }
-  /// The recording itself plays until a stem control is used.
+  /// Switch to the original to bypass all stem controls.
   public var originalMix = false
-  public var separationModel = SeparationModel.four
+  public var separationModel = SeparationModel.six
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var bands = EQBand.defaults

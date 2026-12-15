@@ -1,5 +1,5 @@
 import Foundation
-import ShedAnalysis
+@testable import ShedAnalysis
 import ShedAudio
 import ShedCore
 import Testing
@@ -13,7 +13,8 @@ func stemReconstruction() async throws {
     fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_STEM_EVAL"]))
   let registry = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .appending(path: "../../Models/registry.json").standardized
-  let manager = try ModelDownloadManager(registry: registry, id: .demucs)
+  let variant: SeparationModel = ProcessInfo.processInfo.environment["SHED_STEMS"] == "4" ? .four : .six
+  let manager = try ModelDownloadManager(registry: registry, id: variant.modelID)
   let model = try Demucs(model: manager.model, archive: try #require(try manager.installed()))
   let files = try FileManager.default.contentsOfDirectory(
     at: folder, includingPropertiesForKeys: nil
@@ -36,6 +37,7 @@ func stemReconstruction() async throws {
   for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
     let track = try await Track.open(file)
     var project = track.project
+    project.separationModel = variant
     let assets = try await model.split(
       track.pcm, source: project.primarySource, progress: { _ in })
     var audio = StemAudio()
@@ -50,11 +52,12 @@ func stemReconstruction() async throws {
       }
     }
     project.originalMix = false
+    let original = try Bounce.render(track.pcm, track.project, loop: false)
     let played = try Bounce.render(track.pcm, project, loop: false, audio: audio)
     let sum = PCM(rate: track.pcm.rate, left: left, right: right)
     print(
       String(
         format: "STEMS %@: stem sum %.1f dB, default playback %.1f dB",
-        file.lastPathComponent, error(sum, against: track.pcm), error(played, against: track.pcm)))
+        file.lastPathComponent, error(sum, against: track.pcm), error(played, against: original)))
   }
 }

@@ -164,3 +164,50 @@ private func render(_ graph: OpaquePointer, frames: Int) {
   #expect(project.bands == bands && EQ.applied(project).isEmpty)
   try project.validate()
 }
+
+private final class MeterTransport: Transport {
+  var renderFailed = false
+  var peak: Float = 1
+  var requests = [Bool]()
+  func poll(at time: Double) -> Position? { nil }
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool { true }
+  func levels(includeScope: Bool) -> Levels? {
+    requests.append(includeScope)
+    return Levels(
+      stems: [peak], output: [peak, peak],
+      scope: includeScope ? sine(1000, amplitude: peak, count: Int(ShedScopeSize)) : [])
+  }
+}
+
+@Test @MainActor func hiddenEqualizerSkipsScopeButKeepsMetersLive() async throws {
+  final class Follower: MeterFollower {
+    var shown = [Float]()
+    func show(_ meters: Meters) { shown.append(meters.output[0].level) }
+  }
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let url = dir.appending(path: "test.wav")
+  try fixture(1).write(url)
+  let player = MeterTransport()
+  let s = Session(
+    try await Track.open(url), url: url, player: player, recovery: RecoverySnapshot(in: dir))
+  defer { s.close() }
+  let follower = Follower()
+  s.meters.add(follower)
+  s.display(at: 1)
+  #expect(s.meters.spectrum.isEmpty)
+  #expect(s.meters.stems[0].clipped && follower.shown.last == 0)
+  s.toggleEQ()
+  s.display(at: 2)
+  #expect(s.meters.spectrum.count == Analyzer.columns)
+  s.toggleEQ()
+  player.peak = 0
+  s.display(at: 3)
+  #expect(s.meters.spectrum.isEmpty)
+  #expect(s.meters.stems[0].level < 0 && s.meters.output[0].peak == 0)
+  #expect(follower.shown.last == s.meters.output[0].level)
+  s.toggleEQ()
+  s.display(at: 4)
+  #expect(player.requests == [false, true, false, true])
+  #expect(s.meters.spectrum.max() == -120)
+}

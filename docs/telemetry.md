@@ -1,8 +1,11 @@
-# Development telemetry v1
+# Development telemetry v1 (historical protocol)
 
-[Amendment 4](DECISIONS.md) applies only before 1.0. Show the first-launch notice,
-let users inspect pending batches and opt out immediately, send at most every
-few minutes, and drop offline batches. Remove telemetry before 1.0.
+Shedcraft 0.1.0 sends no telemetry. The app has no diagnostics switch or
+pending event queue. See [in-app feedback](feedback.md) for the separate
+messages you can send from Help.
+
+The rest of this document records the earlier development protocol from
+[Amendment 4](DECISIONS.md). The Worker still defines these routes.
 
 ## POST /v1/events
 
@@ -97,31 +100,3 @@ can recover earlier database states for seven days on Free or 30 on Paid.
   401. It returns `{"counts":[{"name":"audio_overload","count":4}]}` grouped
   by event name over the last 90 days. Treat counts as untrusted reports.
   Anyone can submit valid events.
-
-## Owner deployment
-
-Before enabling traffic, verify account logging, Logpush, tail consumers
-and upstream proxies do not retain request URLs or IP-bearing headers.
-DELETE URLs contain the raw UUID. Keep Worker logs and tracing disabled.
-
-Use a fresh database for the initial migration, which requires keyed tags.
-Do not reuse a database of raw UUIDs from an earlier prototype. Configure
-`INSTALL_HMAC_KEY` from 32 random bytes encoded as hex, independent of
-`SUMMARY_TOKEN`. Keep both in secret storage. Keep the HMAC key stable
-while rows are live. Changing it breaks deletion and rate checks for
-existing tags. Preserve the quota namespace and object name across deploys
-to retain the current day's counters.
-
-```sh
-cd telemetry
-bun install --frozen-lockfile
-bun run typecheck
-bun run test
-bun run wrangler login
-bun run wrangler d1 create shedcraft-telemetry --update-config=false
-sed -i '' 's/REPLACE_WITH_D1_DATABASE_ID/<D1_DATABASE_ID>/' wrangler.jsonc
-bun run wrangler d1 migrations apply DB --remote
-bun run wrangler secret put SUMMARY_TOKEN
-bun run wrangler secret put INSTALL_HMAC_KEY
-bun run wrangler deploy
-```

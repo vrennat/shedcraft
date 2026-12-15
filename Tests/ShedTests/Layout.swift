@@ -66,7 +66,7 @@ private func bars(_ count: Int, labels: [String] = ["E♭sus4", "B♭m7"]) -> [C
   #expect(ChartSize.scale(ChartSize.standard) == 1)
 }
 
-@Test func savedSplitsStaySaneInASmallWindow() {
+@Test @MainActor func savedSplitsStaySaneInASmallWindow() {
   // A waveform dragged to most of a tall window still leaves the chart its room.
   let tall = Deck.waveHeight(900, share: 0.9)
   #expect(tall == 780)

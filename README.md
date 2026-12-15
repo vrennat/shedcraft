@@ -3,75 +3,86 @@
   <img src="Resources/Brand/logos/lockup.svg" alt="Shedcraft" width="320">
 </picture>
 
-Learn songs by ear.
+Learn songs by ear. Slow down a recording, loop a phrase, then solo the part
+you’re learning or mute it to play along.
 
-An offline music practice player for Apple Silicon, macOS 26+. Apache-2.0.
+[**Download Shedcraft 0.1.0 for Mac**](https://github.com/vrennat/shedcraft/releases/download/v0.1.0/Shedcraft-0.1.0.dmg) · Apple silicon · macOS 26 or later
 
-Shedcraft is early. Expect breaking changes to the project file format and
-settings between versions; older projects may not open.
-
-With Xcode 26+ selected, run from the repository root.
+Open the disk image and drag Shedcraft to Applications. Or install with Homebrew.
 
 ```sh
-swift test
-xcodebuild -project Shedcraft.xcodeproj -scheme ShedApp -derivedDataPath .build/Xcode CODE_SIGNING_ALLOWED=NO build
-open .build/Xcode/Build/Products/Debug/Shedcraft.app
+brew install --cask vrennat/tap/shedcraft
 ```
 
-The checked-in project shares the SwiftPM sources. After changing project.yml
-or adding source files regenerate with XcodeGen 2.49 (`xcodegen generate`).
+## First use
+
+Open a recording with Command-O or drop it on the welcome window. The first
+import automatically downloads about 143 MB of [models](Models/registry.json)
+for notes (Basic Pitch), beats (Beat This!) and six stems (HTDemucs).
+Analysis runs on your Mac. Your audio stays there. Once the models are
+installed, you can analyze local recordings offline. After a network
+interruption, a retry resumes from the last complete chunk. **Cancel**
+stops analysis and discards the current partial download.
+
+You can play, slow down and loop a song while it’s being analyzed. If a
+download fails, the other stages can still finish. When you’re back online,
+use **Analyze → Detect Beats** or **Separate Stems** to retry, or press P
+and choose **Download Basic Pitch…** for notes.
+
+Shedcraft is early. Project formats and settings may change between versions.
+Keep your original recordings. Older projects may not open.
 
 ## Opening a song
 
-An empty window shows a link field and the songs you opened before. Paste a
-YouTube link into the field to download it (see [YouTube songs](#youtube-songs)),
-use Choose file…, or drop a recording or project anywhere on the window.
+Click **Choose file…** to open a recording or a .shed project. You can also
+[paste a YouTube link](#youtube-songs) to start a download.
 
-Every song you open is remembered, saved or not: its beats, chords, sections and
-stems, and how you left it (loop, saved loops, speed, pitch, mix and position).
-Each row shows the song's waveform with the loop you were practicing, its key,
-tempo and length, and where you left off. Click a row to open the song as you
-left it, or its play button to open it and start playing. Reopening a known
-recording restores everything without analyzing it again. If its import was cut
-short, the rest of it runs again; a tempo or bar one you set by hand is kept. A song whose file has moved out of reach is
-listed as not found. Remove a row with its × button or the context menu; this
-forgets the library's copy of the song's state and never touches your files.
+Recents shows the waveform, loop, key, tempo and position for each song.
+Click a row to pick up where you left off, or its play button to start
+playing. Shedcraft remembers the analysis, saved loops, speed, pitch and mix
+even if you haven’t saved a project. If import stopped before the chart was
+ready, reopening the recording resumes analysis and keeps your manual timing.
 
-The library lives in `~/Library/Application Support/Shedcraft/Library`. Debug
-and `swift run` builds use `Library (development)` next to it, tests use a
-temporary folder, and `SHED_LIBRARY=/absolute/path` picks another location.
-Entries from an older format, or ones that cannot be read, are skipped; a
-song's stored state that cannot be read is moved to `Set aside` there, not
-deleted. If the library cannot be written, for example on a full disk, the song
-counts as unsaved until a later write succeeds: Shedcraft says so, keeps a
-recovery copy, and asks to save it as a project before closing or quitting.
+To remove a song, click × or right-click and choose **Remove from Recents…**.
+If you confirm, the library deletes the recording’s saved loops, edits and mix. Your audio and any saved .shed projects stay on disk.
+
+The library lives in `~/Library/Application Support/Shedcraft/Library`.
+Shedcraft skips unreadable entries and moves an unreadable song package to
+`Set aside` before saving fresh state. If a library write fails, Shedcraft
+warns you, tries to keep a recovery copy and asks you to save a project before
+leaving the song if the problem persists.
 
 ## Practice
 
-Open a local recording with Command-O. Click either waveform to move the tape
-anchor. Drag to create a loop of at least 50 ms, drag its edges to adjust it, or Shift-drag to scrub.
-Space plays or stops at the
-anchor. Shift-Space pauses in place. I and O set loop points, L toggles looping,
-and Backspace restarts with the selected count-in unless a roll note is selected. B taps the tempo and adds
-a beat marker. M adds a bar and Shift-M adds a section. The manual grid defaults
-to four beats per bar. See [the shortcut map](docs/SPEC-APPENDIX.md#a2-canonical-keyboard--foot-pedal-shortcut-map)
-for the transport controls.
+Click the waveform to set your return point (the anchor). Drag across the
+main waveform to loop a phrase of at least 50 ms. Drag its edges to adjust it
+or Shift-drag to scrub. To save a phrase, click the bookmark beside B, name
+it and click **Save loop**. Click outside the loop to leave it.
+
+| Shortcut | Action |
+|---|---|
+| Space / Shift-Space | Play or stop at the anchor / pause or resume in place |
+| W / Return | Set the anchor / return to it |
+| I / O / L | Set loop start / set loop end / toggle looping |
+| Delete (Backspace) | Restart from the loop start or anchor with the selected count-in, or delete a selected piano roll note |
+| `-` / `=` / `0` | Change speed by 5 percentage points (Option for 1) / reset to 100% |
+| `;` / `'` | Transpose by a semitone (Option for 5 cents) |
+| K / Shift-K | Toggle metronome / toggle two-beat count-in |
+| B / M / Shift-M | Tap tempo and add a beat marker / mark a bar / mark a section |
 
 Connect MIDI devices before opening a track. Choose an action in Settings → MIDI learn and
 press a note or controller. Bindings persist across projects. They stay active
 during text entry. Keyboard shortcuts yield to the text editor.
 
-A recording you have not saved as a project keeps its state in the library,
-so closing it never asks to save. Command-S creates a new .shed package and
-enables autosave after three seconds of inactivity; from then on the project
-holds the state and takes the recording's place in the list. Edits to a
-project also create a recovery copy between autosaves, and closing a project
-with unsaved edits asks first. After a crash, choose Recover on launch and save
-the recovered copy as a new project. Keep the source recording. If access
-is lost, select it again. Shedcraft checks its SHA-256 and decoded format.
-Save a Copy preserves a separate project after a conflict.
-Command-E offers audio, chart and detected-note formats. Export audio to a **new** WAV or M4A
-path. The active trainer speed applies during playback. The click, count-in and reference tone are monitor-only.
+Command-S creates a .shed project. It takes the recording’s place in Recents
+and autosaves after three seconds of inactivity. If a save conflicts with
+another edit on disk, use **Save a Copy…** to keep both versions. After a
+crash, choose **Recover** on launch and save the recovered copy as a new
+project. If Shedcraft loses access to the recording, select the original
+file again. Shedcraft verifies its contents and audio format.
+
+Command-E offers audio, chart and detected-note formats. Export audio to a
+new WAV or M4A file. The click, count-in and reference tone are monitor-only.
 
 ## Hands-free practice
 
@@ -79,11 +90,12 @@ Use headphones or a direct instrument input. Choose the input in macOS Sound
 settings. A Bluetooth headset mic can switch playback to mono. Prefer the
 built-in mic or a USB interface.
 
-1. Play an A–B loop. Open the arrow beside **Mic Auto** in the loop bar and choose the part you are practicing.
-   A single muted part is the initial target. **Whole loop** works without
-   stems or downloads, but cannot recognize rests in the missing part.
+1. Play an A–B loop. Open the arrow beside the **Auto** mic button and
+   choose the part you’re practicing. A single muted part is the initial
+   target. **Whole loop** works without stems but can’t recognize rests in
+   your part.
 2. Turn on **Mic Auto-Restart** with Command-Shift-L or a learned MIDI pedal.
-   Allow microphone access. The dot fills when the loop detects input.
+   Allow microphone access. The mic icon changes to a waveform when it hears you.
 3. Play two distinct notes to arm each pass. Stop mid-phrase and the loop
    fades, counts you in and returns to A. Adjust **Dropout** (1.5 beats,
    limited to 450–1200 ms) and **Restart count-in** (2 beats) in the same popover.
@@ -105,17 +117,15 @@ and always open with the mic off. Shedcraft neither saves nor sends mic audio.
 
 ## Beats and chord charts
 
-Set the meter, tap a tempo and place bar one, or choose **Analyze > Detect Beats** to
-use Beat This! after an optional download. Shift-drag a barline on the numbered
-ruler above the zoomed waveform to lock it. Locked bars appear in orange.
-Use `[` and `]` to step by bar.
+Set the meter, tap a tempo and place bar one, or choose **Analyze → Detect Beats** to run Beat This! again. Shift-drag a barline on the numbered ruler
+to lock it. Locked bars appear in orange. Use `[` and `]` to step by bar.
 
-Importing a song finds its beats, chords, sections and stems. The **Analyze**
-menu runs any of these again. **Analyze Chords & Sections** charts the song on
-the current grid.
-Chord analysis uses Bass and Other, plus Guitar and Piano for six-part mixes.
-It falls back to the recording when a required part is missing or imported. This works offline with a manual grid. Run it
-again after changing the timing. Click a section above the overview to loop it. `Option+[` and `Option+]`
+**Analyze → Analyze Chords & Sections** charts the song on the current grid.
+Run it again after editing the timing. It uses Bass and Other, plus Guitar
+and Piano for six-part mixes. If a required part is missing or imported, it
+uses the recording. You can do this offline with a manual grid.
+
+Click a section above the overview to loop it. `Option+[` and `Option+]`
 move the loop between sections.
 
 Press C to show or hide the chart. Choose Concert, Roman or Nashville, and
@@ -124,8 +134,8 @@ Click a key in the chart to edit that segment, or right-click a section name
 to set its key. Roman and Nashville follow those changes. Section headings
 show the progression in the selected notation. A count such as ×4 means four
 passes, and = Intro means the same progression appeared in the intro.
-Click a bar to play from it. Double-click a chord, or
-press Command-K at the playhead, to correct it: type a Concert symbol at the
+Click a bar to play from it. To correct a chord, double-click it or press
+Command-K at the playhead. Type a Concert symbol at the
 current transposition (for example Ebm7, C/E or N.C.) or pick a variant. Return
 saves, Escape cancels and Command-Z undoes. Double-click a section name to
 rename it. Reanalysis preserves committed edits.
@@ -182,10 +192,10 @@ Choose a new destination.
 
 Install yt-dlp and a JavaScript runtime once (`brew install yt-dlp deno`).
 Shedcraft bundles neither. Paste an HTTPS video link into the field on the
-opening screen, or use File → Add from YouTube (Command-Y) and choose Download. The audio is saved to `Music/Shedcraft`
-and opens like any local recording, with the waveform, markers, pitch, stems
-and analysis. Live streams are not supported. YouTube's terms restrict
-downloading; use only recordings you have the right to download.
+opening screen, or use **File → Add from YouTube…** (Command-Y) and click
+**Download**. Shedcraft saves the audio to `~/Music/Shedcraft` and opens it
+like any local recording. Live streams are unsupported. Use only recordings
+you have the right to download under YouTube’s terms.
 
 ## Tempo
 
@@ -196,61 +206,81 @@ tempo, or run Detect Beats for a grid that follows tempo changes.
 
 ## Stems and pitch
 
-The mixer sits at the bottom of the window. Each stem's bar is its level
-meter and fader, and the … button beside M and S opens pitch following, octave up, its
-equalizer and file replacement. **Mix** switches between stems and the original and sets the
-channel mode. Click the amber channel indicator to restore stereo. Press E or
-choose **EQ** to open the equalizer above the mixer. Drag a number to adjust it, click to type or
-double-click to reset. Tempo, speed and pitch share that control at the top of
-the window, with step buttons on hover. Click the **Speed** label for the loop
-trainer.
+New songs split into **six stems** by default. Try Command-5 to hear Guitar
+on its own, then press it again and use Option-5 to practice over the rest of
+the band. Piano can pick up other instruments and audible artifacts. Compare
+it with the original before relying on it. At the default levels with flat
+EQ, the generated parts add up to the original recording because Other
+includes the difference left over after separation.
 
-The equalizer edits one of five sets of bands, chosen with the buttons above
-the curve: **All** shapes everything you hear after the stems are summed, and
-**Drums**, **Bass**, **Vocals** and **Other** shape one stem before the sum.
-**Edit equalizer** in a stem's options opens it on that stem. A dot on a button,
-and an EQ tag on the stem's strip, mark bands that change the sound; they are
-faint while bypassed. **Bypass** and **Flat** act on the set being edited. While
-a stem is edited, the spectrum shows that stem after its own equalizer and
-before its fader. Stem equalizers apply only while the stems play, so with the
-original playing only **All** is heard, and changing a stem's band switches to
-the stems. They are saved with the song and with projects, and exports
-include them.
+- Open **Mix** (or **Original**) at the bottom of the window to switch
+  between **Stems** and **Original**, or change channels. Click the amber
+  channel indicator to restore stereo.
+- For a four-part mix, choose **4 stems** and **Separate Again…**. This
+  downloads a separate model (79 MB) on first use and groups guitar and
+  piano into Other. Choose **6 stems** to split them out again.
+- A successful split replaces every part, including imported files.
+  Command-Z restores the previous set. To change just one part, choose
+  it under **Replace a stem with a file**. Open **…** beside that part
+  for **Auto-align** (within two seconds) or **Offset in frames**.
+  Positive values delay the part.
 
-Shedcraft uses Apple’s AUTimePitch for playback and export. Each stem follows
-the song’s speed. **Follow Global Pitch** starts off for drums and on for the
-other stems, so you can change keys without transposing the drums.
+Drag a stem’s level bar to adjust its volume. Double-click to return to
+0 dB. Press E to open the equalizer. **All** shapes the whole mix. Choose a
+stem above the curve or **… → Edit equalizer** to shape just that instrument.
+Changing a stem’s EQ switches playback to stems. A dot and an EQ tag mark
+active bands. **Bypass** and **Flat** apply to the selected equalizer.
 
-New songs use four stems. In **Mix** (or **Original**), choose **6 stems** and
-run separation to add Guitar and Piano. The [six-stem download](docs/six-stem.md)
-is 66 MB. A new split replaces all parts, including imported files.
-Undo restores the previous set. To replace just one, pick it under
-**Replace a stem with a file**.
-Auto-align searches two seconds either side of the original timing.
-Click the arrows beside an imported part and enter an offset in source frames to adjust it manually. Positive values
-delay the stem. Separated stems play by default. With all parts at unity and their equalizers flat they add up to the
-recording, because whatever the model loses goes into Other. **Original mix**
-bypasses the mixer. Exports follow
-the selected mix, including the bass octave and pitch locks.
-
-**Separate Stems** uses an optional HTDemucs download. A retry after a network interruption resumes at
-the last complete range. Cancel discards the partial download. See the
-[installed-model measurements](docs/m2-verification.md) for timing and
-memory use. No weights ship in the app. Imported parts and the practice player work without a model.
+Click **Speed** to set the loop trainer. Drag a speed, tempo or pitch value
+to adjust it, click to type or double-click to reset. Each stem follows the
+song’s speed. **Follow pitch shift** starts off for drums and on for other
+parts, so you can change keys without transposing the drums. **Octave up**
+raises just the bass. Audio exports use the selected mix, including EQ,
+bass octave and pitch settings. Playback and export use Apple’s AUTimePitch.
 
 | Shortcut | Action |
 |---|---|
 | Command-1 through 6 | Solo drums, bass, vocals, other, guitar or piano |
 | Option-1 through 6 | Mute the corresponding part |
-| Command-Shift-D | Toggle Follow Global Pitch for drums, initially off |
+| Command-Shift-D | Toggle Follow pitch shift for drums, initially off |
 | Command-8 | Toggle bass up one octave |
 
 Keep external stem originals. The project cache holds aligned WAVs and
 waveform peaks. If stem files are missing, the player uses the original
 recording until you separate again or reimport the missing parts.
 
-The development diagnostics controls are in Settings. This build has a no-op
-telemetry client.
+Model weights download separately from the app. The Demucs maintainer says
+the [license for the weights is unclear](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L319-L326).
+See the [six-stem model notes](docs/six-stem.md) for provenance and earlier
+measurements.
+
+## Feedback and updates
+
+Shedcraft sends no automatic diagnostics. Choose **Help → Send Feedback…**
+(Command-Shift-F) to review what goes with your message. Screenshots are off
+by default. **Shedcraft → Settings… → Reset Feedback ID** changes the ID for
+future [feedback](docs/feedback.md). It leaves earlier messages in place.
+
+Use **Shedcraft → Check for Updates…** to check GitHub for a newer release.
+
+## Building from source
+
+Shedcraft is licensed under [Apache-2.0](LICENSE).
+
+With Xcode 26+ selected, run from the repository root.
+
+```sh
+swift test
+xcodebuild -project Shedcraft.xcodeproj -scheme ShedApp -derivedDataPath .build/Xcode CODE_SIGNING_ALLOWED=NO build
+open .build/Xcode/Build/Products/Debug/Shedcraft.app
+```
+
+The checked-in project shares the SwiftPM sources. After changing project.yml
+or adding source files, regenerate with XcodeGen 2.49 (`xcodegen generate`).
+
+Debug and `swift run` builds use `Library (development)` alongside the installed
+app’s library. Set `SHED_LIBRARY=/absolute/path` to pick another location.
+Tests always use a temporary folder.
 
 ## Verification and packaging
 
@@ -261,13 +291,14 @@ scripts/test-dsp.sh --rtsan
 ```
 
 The offline runner checks for an explicit socket denial before running Swift
-Testing and the C++ render probe. Use `--already-restricted` inside an existing
+Testing and the C++ render probe. Set `SHED_TEST_OUTPUT=1` to exercise the
+Mac’s active audio output as CI does. Use `--already-restricted` inside an existing
 outbound-denied sandbox. RTSan requires a compatible Clang or Homebrew LLVM 20+.
 See the [M1 results and manual checks](docs/m1-verification.md),
 [M2 results](docs/m2-verification.md), [M3 results](docs/m3-verification.md),
 [M4 results](docs/m4-verification.md), [M5 results](docs/m5-verification.md) and [blind listening results](docs/bakeoff.md).
 
-To score tempo, beats, chords, keys and sections against public datasets:
+The following commands score tempo, beats, chords, keys and sections against public datasets.
 
 ```sh
 scripts/eval-data.py fetch
@@ -277,10 +308,10 @@ SHED_EVAL="${SHED_DATA:-/Volumes/thunderbay/datasets/mir}/eval/rwc" swift test -
 
 Data goes to `$SHED_DATA`, which defaults to `/Volumes/thunderbay/datasets/mir`,
 and the default sets need about 45 GB with archives and unpacked copies. Keep it
-out of the repository. Several licenses forbid commercial use or redistribution;
-see [the manifest](scripts/eval-data.json).
+out of the repository. Several licenses in [the manifest](scripts/eval-data.json)
+forbid commercial use or redistribution.
 
-Releases are cut with `scripts/release.sh`; the steps are in [docs/RELEASING.md](docs/RELEASING.md).
+The [release guide](docs/RELEASING.md) covers `scripts/release.sh`.
 
 Run `scripts/package-dmg.sh` without release variables for an ad-hoc signed local
 image in .build/distribution. Move an existing image before rerunning. For an

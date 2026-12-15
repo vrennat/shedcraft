@@ -266,10 +266,7 @@ func chordText(_ label: String, size: CGFloat) -> Text {
 struct ChordChart: View {
   let s: Session
   var body: some View {
-    if s.chart.lines.isEmpty && s.importProgress != nil {
-      Text("Chords appear here once the recording is analyzed.")
-        .foregroundStyle(Color.ink).frame(maxWidth: .infinity, maxHeight: .infinity)
-    } else if s.chart.lines.isEmpty {
+    if s.chart.lines.isEmpty {
       Button("Analyze Chords & Sections") { s.analyze() }
         .disabled(s.job != nil).frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {

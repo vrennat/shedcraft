@@ -9,7 +9,7 @@ import Testing
 @testable import ShedApp
 @testable import ShedAudio
 
-private struct SilentTransport: Transport {
+struct SilentTransport: Transport {
   var renderFailed: Bool { false }
   func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
@@ -128,8 +128,6 @@ private struct SilentTransport: Transport {
   }
   session.rollShown = [nil, .bass]
   session.rollCache.entries[RollInput()]?.notes = melody
-  session.message =
-    "Detected 400 beats. Bar lines now follow the recording (Undo to revert)."
   var scope = [Float]()
   for i in 0..<4096 {
     let t = 2 * Double.pi * Double(i) / source.sampleRate
@@ -263,6 +261,7 @@ private struct SilentTransport: Transport {
   session.p.chords = []
   session.p.sections = []
   session.p.stems = []
+  session.p.separationModel = .six
   session.chartVisible = true
   session.frame = 0
   session.job = Task {}
@@ -384,7 +383,7 @@ private struct SilentTransport: Transport {
   let shelf = empty ? Shelf(Library(folder: dir.appending(path: "Empty"))) : try await exampleShelf(dir)
   let view = NSHostingView(
     rootView: WelcomeView(
-      shelf: shelf, youtube: YouTubeImport(), open: { _, _ in },
+      shelf: shelf, youtube: YouTubeImport(), open: { _, _, _ in },
       choose: {}))
   view.frame = NSRect(x: 0, y: 0, width: 1160, height: 740)
   view.appearance = NSAppearance(named: .darkAqua)
