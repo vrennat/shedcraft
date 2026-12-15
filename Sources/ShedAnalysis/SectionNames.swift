@@ -52,6 +52,22 @@ enum SectionNames {
       }
     }
 
+    let typical = loudness.sorted()[count / 2]
+    /// What an unnamed section does: it drops out, lifts, or just carries on.
+    func role(_ form: String) -> String {
+      let here = level(forms.indices.filter { forms[$0] == form })
+      if here < 0.85 * typical { return "Breakdown" }
+      if here > 1.15 * typical { return "Lift" }
+      return "Interlude"
+    }
+    // Two different forms with one role are told apart by number.
+    var roles = [String: String]()
+    var taken = [String: Int]()
+    for form in forms where names[form] == nil && roles[form] == nil {
+      let base = role(form)
+      taken[base, default: 0] += 1
+      roles[form] = taken[base] == 1 ? base : "\(base) \(taken[base]!)"
+    }
     var bridged = false
     return forms.indices.map { i in
       let once = repeated[forms[i]] == nil
@@ -64,7 +80,7 @@ enum SectionNames {
         bridged = true
         return "Bridge"
       }
-      return "Part \(forms[i])"
+      return roles[forms[i]] ?? forms[i]
     }
   }
 }

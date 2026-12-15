@@ -162,8 +162,9 @@ private struct Strips: View {
   }
 }
 
-/// One stem: a bar that is its name, level meter and fader, then mute and solo.
-/// Clicking the name opens the options that rarely change.
+/// One stem: a bar that is its name, level meter and fader, then mute and solo,
+/// and a button for the options that rarely change. The name is only a label, so
+/// the whole bar is the fader.
 /// Equal while its stem is unchanged, so dragging one fader leaves the other strips be.
 private struct Strip: View, @MainActor Equatable {
   let s: Session
@@ -178,8 +179,8 @@ private struct Strip: View, @MainActor Equatable {
   private var title: String { stem.kind.rawValue.capitalized }
   private var slot: Int { stem.kind.slot }
   private var level: String { stem.gainDB <= -96 ? "Off" : String(format: "%+.1f", stem.gainDB) }
-  /// Drums stay put when the song is transposed, and everything else moves.
-  private var unusualPitch: Bool { stem.followsGlobalPitch == (stem.kind == .drums) }
+  /// Marked while the stem moves with the song's transposition.
+  private var unusualPitch: Bool { stem.followsGlobalPitch }
 
   var body: some View {
     HStack(spacing: 3) {
@@ -192,25 +193,32 @@ private struct Strip: View, @MainActor Equatable {
       Chip(title: "S", isOn: binding(\.isSoloed), color: .solo)
         .tip("Solo \(title.lowercased())", keys: ["⌘\(slot + 1)"])
         .accessibilityLabel("Solo \(title)")
+      options
     }
   }
 
   private var name: some View {
+    HStack(spacing: 3) {
+      Text(title).font(.system(size: 11, weight: .bold))
+      if stem.octaveUpMonitor { tag("8va") }
+      if unusualPitch { tag("♯♭") }
+      if let equalizer = stem.equalizer, equalizer.shapesSound {
+        tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+      }
+    }
+    .shadow(color: .console, radius: 2)
+    .padding(.horizontal, 6).frame(maxHeight: .infinity).fixedSize(horizontal: true, vertical: false)
+    .allowsHitTesting(false)
+  }
+
+  private var options: some View {
     Button {
       open.toggle()
     } label: {
-      HStack(spacing: 3) {
-        Text(title).font(.system(size: 11, weight: .bold))
-        if stem.octaveUpMonitor { tag("8va") }
-        if unusualPitch { tag("♯♭") }
-        if let equalizer = stem.equalizer, equalizer.shapesSound {
-          tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
-        }
-      }
-      .shadow(color: .console, radius: 2)
-      .padding(.horizontal, 6).frame(maxHeight: .infinity).contentShape(Rectangle())
+      Image(systemName: "ellipsis").font(.system(size: 11, weight: .bold))
+        .foregroundStyle(Color.ink).frame(width: 18, height: 28).contentShape(Rectangle())
     }
-    .buttonStyle(.plain).fixedSize(horizontal: true, vertical: false)
+    .buttonStyle(.plain)
     .accessibilityLabel("\(title) options")
     .tip("\(title) options", "Pitch following, this stem's equalizer and replacing it.")
     .popover(isPresented: $open, arrowEdge: .top) {

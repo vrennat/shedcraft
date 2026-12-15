@@ -181,7 +181,7 @@ tempo, or run Detect Beats for a grid that follows tempo changes.
 ## Stems and pitch
 
 The mixer is one row at the bottom of the window. Each stem's bar is its level
-meter and fader, and clicking its name opens pitch following, octave up, its
+meter and fader, and the … button beside M and S opens pitch following, octave up, its
 equalizer and file replacement. **Mix** switches between stems and the original and sets the
 channel mode. Click the amber channel indicator to restore stereo. Press E or
 choose **EQ** to open the equalizer above the mixer. Drag a number to adjust it, click to type or

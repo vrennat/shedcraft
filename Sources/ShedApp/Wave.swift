@@ -280,16 +280,13 @@ struct SectionStrip: View {
   }
 }
 
-/// "Part K" shortens to "K" where the whole name would be cut off.
+/// A section name, squeezed a little where the whole name would be cut off.
 private struct SectionName: View {
   let label: String
 
   var body: some View {
     ViewThatFits(in: .horizontal) {
       Text(label).fixedSize()
-      if label.hasPrefix("Part ") {
-        Text(label.dropFirst(5)).fixedSize()
-      }
       Text(label).minimumScaleFactor(0.72).allowsTightening(true)
     }
     .font(.caption.bold()).lineLimit(1)
