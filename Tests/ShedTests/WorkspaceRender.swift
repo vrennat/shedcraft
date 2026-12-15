@@ -253,6 +253,7 @@ private struct SilentTransport: Transport {
   try await render(
     session, 1240, 860, light: false, to: folder.appendingPathComponent("chart.png"))
   try await renderWelcome(to: folder.appendingPathComponent("welcome.png"))
+  try await renderPanels(session, to: folder.appendingPathComponent("panels.png"))
 }
 
 @MainActor private func renderWelcome(to url: URL) async throws {
@@ -265,6 +266,26 @@ private struct SilentTransport: Transport {
       recents: files.sorted { $0.path < $1.path }, open: { _ in }, choose: {}, youtube: {})
       .background(Color(nsColor: .windowBackgroundColor)))
   view.frame = NSRect(x: 0, y: 0, width: 1160, height: 740)
+  view.appearance = NSAppearance(named: .darkAqua)
+  let window = NSWindow(
+    contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+  window.appearance = view.appearance
+  window.contentView = view
+  view.layoutSubtreeIfNeeded()
+  try await Task.sleep(for: .milliseconds(200))
+  #expect(!window.isVisible)
+  let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+  view.cacheDisplay(in: view.bounds, to: bitmap)
+  try #require(bitmap.representation(using: .png, properties: [:])).write(to: url)
+}
+
+@MainActor private func renderPanels(_ session: Session, to url: URL) async throws {
+  let view = NSHostingView(
+    rootView: HStack(alignment: .top, spacing: 20) {
+      SourcePanel(s: session) {}
+      ForEach(session.mix.stems.prefix(2)) { StemPanel(s: session, stem: $0) {} }
+    }.padding(20).background(Color(nsColor: .windowBackgroundColor)))
+  view.frame = NSRect(x: 0, y: 0, width: 840, height: 260)
   view.appearance = NSAppearance(named: .darkAqua)
   let window = NSWindow(
     contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)

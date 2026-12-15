@@ -73,6 +73,7 @@ struct Chip: View {
 struct ConsoleView: View {
   let s: Session
   let short: Bool
+  @State private var choosingSource = false
 
   var body: some View {
     VStack(spacing: 6) {
@@ -106,30 +107,18 @@ struct ConsoleView: View {
   }
 
   private var source: some View {
-    Menu {
-      if !s.p.stems.isEmpty && !s.missingStems {
-        Picker("Playback source", selection: s.binding(\.originalMix)) {
-          Text("Stems").tag(false)
-          Text("Original mix").tag(true)
-        }
-      }
-      Picker("Channels", selection: s.binding(\.mode)) {
-        ForEach(ChannelMode.allCases, id: \.self) { mode in
-          Text(mode.title).tag(mode)
-        }
-      }
-      Divider()
-      Button(s.p.stems.isEmpty ? "Separate Stems…" : "Separate Again…") { s.separate() }
-        .disabled(s.job != nil)
-      Menu("Import Stem…") {
-        ForEach(StemKind.allCases, id: \.self) { kind in
-          Button(kind.rawValue.capitalized) { s.importFile(kind) }
-        }
-      }.disabled(s.job != nil)
+    Button {
+      choosingSource.toggle()
     } label: {
-      Text(s.p.originalMix || s.p.stems.isEmpty || s.missingStems ? "Original" : "Mix")
+      HStack(spacing: 4) {
+        Text(s.p.originalMix || s.p.stems.isEmpty || s.missingStems ? "Original" : "Mix")
+        Image(systemName: "chevron.up").font(.system(size: 8, weight: .bold))
+      }
     }.accessibilityLabel("Playback source, channels and stem options")
       .tip("Mix", "Play the stems or the original, choose channels, or separate and import parts.")
+      .popover(isPresented: $choosingSource, arrowEdge: .top) {
+        SourcePanel(s: s) { choosingSource = false }
+      }
   }
 
   @ViewBuilder private var strips: some View {
@@ -214,41 +203,14 @@ private struct Strip: View, @MainActor Equatable {
     .buttonStyle(.plain).fixedSize(horizontal: true, vertical: false)
     .accessibilityLabel("\(title) options")
     .tip("\(title) options", "Pitch following and replacing this stem.")
-    .popover(isPresented: $open) { options }
+    .popover(isPresented: $open, arrowEdge: .top) {
+      StemPanel(s: s, stem: stem) { open = false }
+    }
   }
 
   private func tag(_ text: String) -> some View {
     Text(text).font(.system(size: 9, weight: .bold)).foregroundStyle(.black)
       .padding(.horizontal, 3).background(Color.signal, in: .capsule)
-  }
-
-  private var options: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Text(stem.external?.name ?? title).font(.headline)
-      Toggle("Follow pitch shift", isOn: binding(\.followsGlobalPitch))
-        .tip(
-          "Follow pitch shift",
-          "When on, this stem moves with the song's semitone and fine tuning controls."
-        )
-      if stem.kind == .bass {
-        Toggle("Octave up", isOn: binding(\.octaveUpMonitor))
-          .tip(
-            "Octave up", "Hear the bass an octave higher to pick out notes. The file is unchanged.",
-            keys: ["⌘8"]
-          )
-      }
-      if stem.external != nil {
-        LabeledContent("Offset") {
-          TextField("Frames", value: binding(\.alignmentOffsetFrames), format: .number)
-            .accessibilityLabel("Offset in frames, positive delays playback")
-        }
-        Button("Auto-align") { s.align(stem) }.disabled(s.job != nil)
-      }
-      Button("Replace with a File…") {
-        open = false
-        s.importFile(stem.kind)
-      }.disabled(s.job != nil)
-    }.padding(14).frame(width: 240)
   }
 
   private var meter: some View {
@@ -274,5 +236,125 @@ private struct Strip: View, @MainActor Equatable {
     ScrubValue.linear(
       "\(title) gain in dB", level,
       value: binding(\.gainDB), range: -96...12, step: 0.1, reset: 0, perPoint: 0.25)
+  }
+}
+
+/// The frame the console's popovers share. Solid, so the timeline behind stays out of it.
+private struct Panel<Content: View>: View {
+  @ViewBuilder let content: Content
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) { content }
+      .padding(14).frame(width: 250)
+      .controlSize(.small).tint(Color.signal)
+      .presentationBackground(Color.console)
+  }
+}
+
+/// A setting's name on the left and its control on the right.
+private struct PanelRow<Control: View>: View {
+  let title: String
+  @ViewBuilder let control: Control
+  var body: some View {
+    HStack {
+      Text(title)
+      Spacer()
+      control.labelsHidden().fixedSize()
+    }
+  }
+}
+
+struct SourcePanel: View {
+  let s: Session
+  let close: () -> Void
+
+  var body: some View {
+    Panel {
+      if !s.p.stems.isEmpty && !s.missingStems {
+        PanelRow(title: "Play") {
+          Picker("Playback source", selection: s.binding(\.originalMix)) {
+            Text("Stems").tag(false)
+            Text("Original").tag(true)
+          }.pickerStyle(.segmented)
+        }
+      }
+      PanelRow(title: "Channels") {
+        Picker("Channels", selection: s.binding(\.mode)) {
+          ForEach(ChannelMode.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+      }
+      Divider()
+      Text("Replace a stem with a file").foregroundStyle(Color.ink)
+      HStack(spacing: 4) {
+        ForEach(StemKind.allCases, id: \.self) { kind in
+          Button {
+            close()
+            s.importFile(kind)
+          } label: {
+            Text(kind.rawValue.capitalized).frame(maxWidth: .infinity)
+          }
+        }
+      }.disabled(s.job != nil)
+      Button {
+        close()
+        s.separate()
+      } label: {
+        Text(s.p.stems.isEmpty ? "Separate Stems…" : "Separate Again…").frame(maxWidth: .infinity)
+      }.disabled(s.job != nil)
+    }
+  }
+}
+
+struct StemPanel: View {
+  let s: Session
+  let stem: StemTrack
+  let close: () -> Void
+
+  private func binding<T>(_ key: WritableKeyPath<StemTrack, T>) -> Binding<T> {
+    Binding(
+      get: { stem[keyPath: key] },
+      set: { value in s.change(stem.kind) { $0[keyPath: key] = value } })
+  }
+
+  var body: some View {
+    Panel {
+      HStack(spacing: 6) {
+        Circle().fill(stem.kind.color).frame(width: 8, height: 8)
+        Text(stem.external?.name ?? stem.kind.rawValue.capitalized)
+          .font(.headline).lineLimit(1).truncationMode(.middle)
+      }
+      PanelRow(title: "Follow pitch shift") {
+        Toggle("Follow pitch shift", isOn: binding(\.followsGlobalPitch)).toggleStyle(.switch)
+      }
+      .tip(
+        "Follow pitch shift",
+        "When on, this stem moves with the song's semitone and fine tuning controls.")
+      if stem.kind == .bass {
+        PanelRow(title: "Octave up") {
+          Toggle("Octave up", isOn: binding(\.octaveUpMonitor)).toggleStyle(.switch)
+        }
+        .tip(
+          "Octave up", "Hear the bass an octave higher to pick out notes. The file is unchanged.",
+          keys: ["⌘8"])
+      }
+      if stem.external != nil {
+        PanelRow(title: "Offset in frames") {
+          TextField("Frames", value: binding(\.alignmentOffsetFrames), format: .number)
+            .frame(width: 80)
+            .accessibilityLabel("Offset in frames, positive delays playback")
+        }
+        Button {
+          s.align(stem)
+        } label: {
+          Text("Auto-align").frame(maxWidth: .infinity)
+        }.disabled(s.job != nil)
+      }
+      Divider()
+      Button {
+        close()
+        s.importFile(stem.kind)
+      } label: {
+        Text("Replace with a File…").frame(maxWidth: .infinity)
+      }.disabled(s.job != nil)
+    }
   }
 }

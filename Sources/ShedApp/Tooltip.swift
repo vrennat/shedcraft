@@ -60,14 +60,14 @@ final class TipView: NSView {
 }
 
 enum TipPlacement {
-  /// Centred below the control, flipped above it when the screen ends. AppKit coordinates.
-  static func origin(anchor: CGRect, size: CGSize, screen: CGRect) -> CGPoint {
+  /// Centred below the control, flipped above it where the bounds end. AppKit coordinates.
+  static func origin(anchor: CGRect, size: CGSize, bounds: CGRect) -> CGPoint {
     let gap: CGFloat = 6, margin: CGFloat = 8
     let x = max(
-      screen.minX + margin,
-      min(anchor.midX - size.width / 2, screen.maxX - size.width - margin))
+      bounds.minX + margin,
+      min(anchor.midX - size.width / 2, bounds.maxX - size.width - margin))
     let below = anchor.minY - gap - size.height
-    return CGPoint(x: x, y: below >= screen.minY + margin ? below : anchor.maxY + gap)
+    return CGPoint(x: x, y: below >= bounds.minY + margin ? below : anchor.maxY + gap)
   }
 }
 
@@ -152,7 +152,8 @@ enum TipPlacement {
     panel.contentView = host
     panel.setFrame(
       CGRect(
-        origin: TipPlacement.origin(anchor: anchor, size: size, screen: screen.visibleFrame),
+        origin: TipPlacement.origin(
+          anchor: anchor, size: size, bounds: window.frame.intersection(screen.visibleFrame)),
         size: size), display: true)
     if panel.parent !== window {
       panel.parent?.removeChildWindow(panel)
