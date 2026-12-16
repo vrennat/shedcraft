@@ -121,8 +121,9 @@ func offMain<T>(
 /// Keep device calls off the UI and serialize teardown behind pending queries.
 private final class DeviceOutput: Sendable {
   private let queue = DispatchQueue(label: "org.shedcraft.output", qos: .userInitiated)
-  private let engine = AVAudioEngine()
-  private let node: AVAudioSourceNode
+  // Older SDKs do not mark these AVFoundation objects Sendable. Keep
+  // them together, separate from the state queried by the UI.
+  private let device: Mutex<(engine: AVAudioEngine, node: AVAudioSourceNode)>
   private let timing = Mutex((latency: 0.0, pending: false, closed: false))
   private let storage: Mutex<OpaquePointer>
 
@@ -141,22 +142,29 @@ private final class DeviceOutput: Sendable {
       throw CocoaError(.featureUnsupported)
     }
     storage = Mutex(ptr)
-    node = source
-    engine.attach(node)
-    engine.connect(node, to: engine.mainMixerNode, format: node.outputFormat(forBus: 0))
-    engine.prepare()
-    do { try engine.start() } catch {
+    device = Mutex((AVAudioEngine(), source))
+    do {
+      let seconds = try device.withLock { output in
+        let engine = output.engine, node = output.node
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: node.outputFormat(forBus: 0))
+        engine.prepare()
+        try engine.start()
+        return engine.outputNode.presentationLatency
+      }
+      timing.withLock { $0.latency = seconds }
+    } catch {
       tearDown()
       throw error
     }
-    let seconds = engine.outputNode.presentationLatency
-    timing.withLock { $0.latency = seconds }
   }
 
   func observeChanges() -> NSObjectProtocol {
-    NotificationCenter.default.addObserver(
-      forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-    ) { [weak self] _ in self?.refresh(reconfigure: true) }
+    device.withLock { output in
+      NotificationCenter.default.addObserver(
+        forName: .AVAudioEngineConfigurationChange, object: output.engine, queue: nil
+      ) { [weak self] _ in self?.refresh(reconfigure: true) }
+    }
   }
 
   func refresh(reconfigure: Bool = false) {
@@ -168,9 +176,11 @@ private final class DeviceOutput: Sendable {
     guard schedule else { return }
     queue.async { [self] in
       guard !timing.withLock({ $0.closed }) else { return }
-      // The default mixer follows the new hardware format when restarted.
-      if reconfigure && !engine.isRunning { try? engine.start() }
-      let seconds = engine.outputNode.presentationLatency
+      let seconds = device.withLock { output in
+        // The default mixer follows the new hardware format when restarted.
+        if reconfigure && !output.engine.isRunning { try? output.engine.start() }
+        return output.engine.outputNode.presentationLatency
+      }
       timing.withLock {
         $0.latency = seconds
         $0.pending = false
@@ -184,8 +194,10 @@ private final class DeviceOutput: Sendable {
   }
 
   private func tearDown() {
-    engine.stop()
-    engine.detach(node)
+    device.withLock { output in
+      output.engine.stop()
+      output.engine.detach(output.node)
+    }
     storage.withLock { shedDestroy($0) }
   }
 }
