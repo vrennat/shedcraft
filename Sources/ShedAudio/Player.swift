@@ -121,14 +121,19 @@ func offMain<T>(
 /// Keep device calls off the UI and serialize teardown behind pending queries.
 private final class DeviceOutput: Sendable {
   private let queue = DispatchQueue(label: "org.shedcraft.output", qos: .userInitiated)
-  // Older SDKs do not mark these AVFoundation objects Sendable. Keep
-  // them together, separate from the state queried by the UI.
-  private let device: Mutex<(engine: AVAudioEngine, node: AVAudioSourceNode)>
+  // The source node holds the graph, so transfer their ownership together.
+  // The render callback and UI polling never take the device lock.
+  private struct Device {
+    let engine = AVAudioEngine()
+    let node: AVAudioSourceNode
+    let graph: OpaquePointer
+    var changes: NSObjectProtocol?
+  }
+  private let device: Mutex<Device>
   private let timing = Mutex((latency: 0.0, pending: false, closed: false))
-  private let storage: Mutex<OpaquePointer>
 
-  // Player is the sole producer. Ownership passes to the queue only on close.
-  var graph: OpaquePointer { storage.withLock { $0 } }
+  // Called once during initialization. Player is the sole producer until close.
+  var graph: OpaquePointer { device.withLock { $0.graph } }
   var latency: Double { timing.withLock { $0.latency } }
 
   init(_ pcm: PCM) throws {
@@ -141,8 +146,7 @@ private final class DeviceOutput: Sendable {
       shedDestroy(ptr)
       throw CocoaError(.featureUnsupported)
     }
-    storage = Mutex(ptr)
-    device = Mutex((AVAudioEngine(), source))
+    device = Mutex(Device(node: source, graph: ptr))
     do {
       let seconds = try device.withLock { output in
         let engine = output.engine, node = output.node
@@ -159,9 +163,9 @@ private final class DeviceOutput: Sendable {
     }
   }
 
-  func observeChanges() -> NSObjectProtocol {
+  func observeChanges() {
     device.withLock { output in
-      NotificationCenter.default.addObserver(
+      output.changes = NotificationCenter.default.addObserver(
         forName: .AVAudioEngineConfigurationChange, object: output.engine, queue: nil
       ) { [weak self] _ in self?.refresh(reconfigure: true) }
     }
@@ -195,10 +199,14 @@ private final class DeviceOutput: Sendable {
 
   private func tearDown() {
     device.withLock { output in
+      if let changes = output.changes {
+        NotificationCenter.default.removeObserver(changes)
+        output.changes = nil
+      }
       output.engine.stop()
       output.engine.detach(output.node)
+      shedDestroy(output.graph)
     }
-    storage.withLock { shedDestroy($0) }
   }
 }
 
@@ -236,16 +244,15 @@ public final class Player {
   public var renderFailed: Bool { shedFailed(graph) }
   private var clock = PlaybackClock()
   private let output: DeviceOutput
-  private let changes: NSObjectProtocol
-  private var graph: OpaquePointer { output.graph }
+  private let graph: OpaquePointer
   private var health = OutputHealth()
   public var outputStalled: Bool { health.stalled }
   public init(_ track: Track) throws {
     output = try DeviceOutput(track.pcm)
-    changes = output.observeChanges()
+    graph = output.graph
+    output.observeChanges()
   }
   deinit {
-    NotificationCenter.default.removeObserver(changes)
     stopInput()
     output.close()
   }
