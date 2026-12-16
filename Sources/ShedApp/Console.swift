@@ -20,6 +20,10 @@ extension StemKind {
     case .other: .other
     case .guitar: Color(red: 0.84, green: 0.37, blue: 0)
     case .piano: Color(red: 0.38, green: 0.42, blue: 0.86)
+    case .horns: Color(red: 0.88, green: 0.72, blue: 0.22)
+    case .strings: Color(red: 0.67, green: 0.47, blue: 0.88)
+    case .organ: Color(red: 0.37, green: 0.77, blue: 0.71)
+    case .synth: Color(red: 0.82, green: 0.41, blue: 0.45)
     }
   }
 }
@@ -71,20 +75,13 @@ struct Chip: View {
   }
 }
 
-/// Keep three full-width faders per row for the six-part mix.
+/// The console holds at most two rows, leaving room for the chart at minimum height.
 struct ConsoleView: View {
   let s: Session
   let equalizer: CGFloat
   let range: ClosedRange<CGFloat>
   let resize: (CGFloat) -> Void
   @State private var choosingSource = false
-
-  private var twoRows: Bool {
-    if s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
-      return s.p.separationModel == .six
-    }
-    return s.hasStems && s.p.stems.count > 4
-  }
 
   var body: some View {
     VStack(spacing: 5) {
@@ -100,7 +97,7 @@ struct ConsoleView: View {
           Label("EQ", systemImage: s.eqOpen ? "chevron.down" : "chevron.up")
         }.accessibilityLabel(s.eqOpen ? "Close equalizer" : "Open equalizer")
           .tip("Equalizer", "Show the spectrum and edit bands.", keys: ["E"])
-      }.frame(height: twoRows ? 60 : 28)
+      }.frame(height: s.hasStems && s.p.stems.count > 4 ? 60 : 28)
     }
     .padding(.horizontal, 12).padding(.vertical, 5)
     .background(Color.console).controlSize(.small)
@@ -138,10 +135,9 @@ struct ConsoleView: View {
   }
 
   @ViewBuilder private var strips: some View {
-    if s.p.stems.isEmpty && s.importProgress?.awaitingStems == true {
-      StemPlaceholders(s: s)
-    } else if s.missingStems {
-      Text("Missing stems. Separate again or replace the missing files.")
+    if s.missingStems {
+      Text(s.canSeparateStems ? "Missing stems. Separate again or replace the missing files."
+           : "Missing stems. Choose Original → Replace from File.")
         .font(.callout).foregroundStyle(Color.ink).lineLimit(1)
     } else if !s.hasStems {
       Spacer()
@@ -159,8 +155,9 @@ private struct Strips: View {
     let stems = s.mix.stems
     if stems.count > 4 {
       VStack(spacing: 4) {
-        row(stems.prefix(3))
-        row(stems.dropFirst(3))
+        let count = (stems.count + 1) / 2
+        row(stems.prefix(count))
+        row(stems.dropFirst(count))
       }
     } else {
       row(stems[...])
@@ -168,16 +165,19 @@ private struct Strips: View {
   }
 
   private func row(_ stems: ArraySlice<StemTrack>) -> some View {
-    HStack(spacing: 10) {
-      ForEach(stems) { stem in
-        Strip(s: s, stem: stem)
-          .equatable()
-          .modifier(
-            ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
-          )
-          .frame(maxWidth: .infinity).frame(height: 28)
+    GeometryReader { proxy in
+      let compact = proxy.size.width < CGFloat(stems.count) * 192
+      HStack(spacing: compact ? 6 : 10) {
+        ForEach(stems) { stem in
+          Strip(s: s, stem: stem, compact: compact)
+            .equatable()
+            .modifier(
+              ResultArrival(animate: s.importProgress != nil, delay: Double(stem.kind.slot) * 0.055)
+            )
+            .frame(maxWidth: .infinity).frame(height: 28)
+        }
       }
-    }
+    }.frame(height: 28)
   }
 }
 
@@ -197,21 +197,21 @@ private struct Strip: View, @MainActor Equatable {
   let s: Session
   let stem: StemTrack
   @State private var open = false
-  static func == (a: Strip, b: Strip) -> Bool { a.stem == b.stem }
+  let compact: Bool
+  static func == (a: Strip, b: Strip) -> Bool { a.stem == b.stem && a.compact == b.compact }
   private var title: String { stem.kind.rawValue.capitalized }
   private var slot: Int { stem.kind.slot }
   private var level: String { stem.gainDB <= -96 ? "Off" : String(format: "%+.1f", stem.gainDB) }
 
   var body: some View {
     HStack(spacing: 3) {
-      meter
-        .overlay(alignment: .leading) { name }
-      gain.frame(width: 36)
+      meter.overlay(alignment: .leading) { name }
+      if !compact { gain.frame(width: 36) }
       Chip(title: "M", isOn: s.binding(stem, \.isMuted), color: .mute)
-        .tip("Mute \(title.lowercased())", keys: ["⌥\(slot + 1)"])
+        .tip("Mute \(title.lowercased())", keys: slot < Action.mutes.count ? ["⌥\(slot + 1)"] : [])
         .accessibilityLabel("Mute \(title)")
       Chip(title: "S", isOn: s.binding(stem, \.isSoloed), color: .solo)
-        .tip("Solo \(title.lowercased())", keys: ["⌘\(slot + 1)"])
+        .tip("Solo \(title.lowercased())", keys: slot < Action.solos.count ? ["⌘\(slot + 1)"] : [])
         .accessibilityLabel("Solo \(title)")
       options
     }
@@ -219,14 +219,19 @@ private struct Strip: View, @MainActor Equatable {
 
   private var name: some View {
     HStack(spacing: 3) {
-      Text(title).font(.system(size: 11, weight: .bold))
-      if stem.octaveUpMonitor { tag("8va") }
-      if let equalizer = stem.equalizer, equalizer.shapesSound {
-        tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+      Text(title).font(.system(size: compact ? 10 : 11, weight: .bold)).fixedSize()
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 3) {
+          if stem.octaveUpMonitor { tag("8va") }
+          if let equalizer = stem.equalizer, equalizer.shapesSound {
+            tag("EQ").opacity(equalizer.bypassed ? 0.4 : 1)
+          }
+        }
+        Color.clear.frame(width: 0, height: 0)
       }
     }
     .shadow(color: .console, radius: 2)
-    .padding(.horizontal, 6).frame(maxHeight: .infinity).fixedSize(horizontal: true, vertical: false)
+    .padding(.horizontal, 5).frame(maxHeight: .infinity).lineLimit(1)
     .allowsHitTesting(false)
   }
 
@@ -239,7 +244,7 @@ private struct Strip: View, @MainActor Equatable {
     }
     .buttonStyle(.plain)
     .accessibilityLabel("\(title) options")
-    .tip("\(title) options", "Pitch following, this stem's equalizer and replacing it.")
+    .tip("\(title) options", "Listen then play, pitch, equalizer and file replacement.")
     .popover(isPresented: $open, arrowEdge: .top) {
       StemPanel(s: s, stem: stem) { open = false }
     }
@@ -336,6 +341,19 @@ struct StemPanel: View {
         Circle().fill(stem.kind.color).frame(width: 8, height: 8)
         Text(stem.external?.name ?? stem.kind.rawValue.capitalized)
           .font(.headline).lineLimit(1).truncationMode(.middle)
+      }
+      if s.p.stems.count > 1 {
+        Button {
+          s.alternate(s.alternating == stem.kind ? nil : stem.kind)
+          close()
+        } label: {
+          Text(s.alternating == stem.kind ? "Stop alternating" : "Listen, then play")
+            .frame(maxWidth: .infinity)
+        }
+        .disabled(!s.canAlternate)
+        .tip("Listen, then play", s.canAlternate
+          ? "Hear this part solo, then play it with the rest of the band. Repeats until stopped."
+          : "Loop a phrase and select Stems in Mix first.")
       }
       PanelRow(title: "Follow pitch shift") {
         Toggle("Follow pitch shift", isOn: s.binding(stem, \.followsGlobalPitch))

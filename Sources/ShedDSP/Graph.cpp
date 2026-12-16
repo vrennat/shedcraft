@@ -11,9 +11,9 @@ template <class T, unsigned N = 256> struct Queue {
   static_assert(std::atomic<unsigned>::is_always_lock_free);
   std::atomic<unsigned> head{0}, tail{0};
   T values[N]{};
-  bool push(T value) {
+  bool push(T value, unsigned reserve = 0) {
     auto i = head.load(std::memory_order_relaxed);
-    if (i - tail.load(std::memory_order_acquire) == N)
+    if (i - tail.load(std::memory_order_acquire) >= N - reserve)
       return false;
     values[i % N] = value;
     head.store(i + 1, std::memory_order_release);
@@ -143,18 +143,20 @@ struct Voice {
     }
   }
 
-  void configure(double speed, ShedVoice v, int ramp) {
+  void configure(double speed, ShedVoice v) {
     if (v.offset != offset)
       engine->reset();
     pitch = v.pitch;
     offset = v.offset;
     engine->setSpeedAndPitch(speed, pitch);
+  }
+  void setGain(float level, int ramp) {
     if (!ramp) {
-      target = gain = v.gain;
+      target = gain = level;
       remaining = 0;
-    } else if (target != v.gain) {
+    } else if (target != level) {
       remaining = ramp;
-      target = v.gain;
+      target = level;
       step = (target - gain) / ramp;
     }
   }
@@ -172,10 +174,19 @@ struct Bank {
       if (v.engine)
         v.engine->reset();
   }
-  void configure(const ShedSettings &s, double speed, int ramp) {
+  void setGains(const ShedSettings &s, bool backingPass, int ramp) {
+    for (int i = 0; i < ShedStemCount; ++i) {
+      if (!voices[i].engine)
+        continue;
+      bool mute = s.alternatingStem && ((i + 1 == s.alternatingStem) == backingPass);
+      voices[i].setGain(mute ? 0 : (mask ? s.voices[i].gain : 1), ramp);
+    }
+  }
+  void configure(const ShedSettings &s, double speed, bool backingPass, int ramp) {
     for (int i = 0; i < ShedStemCount; ++i)
       if (voices[i].engine)
-        voices[i].configure(speed, mask ? s.voices[i] : ShedVoice{s.pitch, 1, 0}, ramp);
+        voices[i].configure(speed, mask ? s.voices[i] : ShedVoice{s.pitch, 1, 0});
+    setGains(s, backingPass, ramp);
   }
   // `run` names each stem's sections to filter. A stem whose slot is `tapSlot`
   // also leaves its mono signal in `tap`, after its filters and before its fader.
@@ -284,7 +295,7 @@ struct AudioTransportGraph {
   int64_t frame = 0;
   double fraction = 0, speed = 1, countdown = 0, beatLength = 0, phase = 0,
          toneGain = 0;
-  bool playing = false, paused = false;
+  bool playing = false, paused = false, backingPass = false;
   uint64_t serial = 0; // render thread
   uint64_t sent = 0;   // producer thread
   uint64_t wraps = 0;
@@ -321,6 +332,8 @@ struct AudioTransportGraph {
   }
   bool enqueue(Command cmd) {
     const auto &s = cmd.settings;
+    // A stalled output can leave a full queue of edits ahead of the stop.
+    const unsigned reserveForStop = cmd.playing == 0 && !s.tone ? 0 : 1;
     std::erase_if(banks, [](auto &p) { return p->retired.load(std::memory_order_acquire); });
     if (!submitted || modified || submitted->mask != s.mask) {
       auto next = std::make_unique<Bank>();
@@ -337,7 +350,7 @@ struct AudioTransportGraph {
       }
       cmd.bank = next.get();
       banks.push_back(std::move(next));
-      if (!commands.push(cmd)) {
+      if (!commands.push(cmd, reserveForStop)) {
         banks.pop_back();
         return false;
       }
@@ -345,7 +358,7 @@ struct AudioTransportGraph {
       modified = false;
       return true;
     }
-    return commands.push(cmd);
+    return commands.push(cmd, reserveForStop);
   }
 
   BeatTable *beats = nullptr;
@@ -410,7 +423,10 @@ struct AudioTransportGraph {
     bool changed = s.speed != old.speed;
     bool jump = cmd.frame >= 0 || (s.loop && (frame < s.a || frame >= s.b));
     const bool boundary = s.loop != old.loop || (s.loop && (s.a != old.a || s.b != old.b));
-    if (jump || boundary || cmd.playing >= 0 || cmd.bank ||
+    bool practiceChanged = s.alternatingStem != old.alternatingStem;
+    if (jump || boundary || practiceChanged)
+      backingPass = false;
+    if (jump || boundary || practiceChanged || cmd.playing >= 0 || cmd.bank ||
         s.targetStem != old.targetStem || s.holdBeats != old.holdBeats ||
         (s.targetStem && s.voices[s.targetStem - 1].offset != old.voices[s.targetStem - 1].offset)) {
       resetListener();
@@ -421,7 +437,8 @@ struct AudioTransportGraph {
     // enter or leave the raw PCM bypass, so keep its transition.
     if (jump || cmd.playing >= 0 || changed || (!s.mask && s.pitch != old.pitch) || boundary)
       transition();
-    if (changed || restart || jump || s.passes != old.passes)
+    if (changed || restart || jump || s.passes != old.passes || practiceChanged ||
+        (s.alternatingStem && boundary))
       passes = 0;
     if (changed || restart || (old.passes && (!s.passes || (jump && cmd.playing == 0))))
       speed = s.speed;
@@ -463,7 +480,8 @@ struct AudioTransportGraph {
           break;
         }
     }
-    current->configure(s, speed, cmd.bank || !playing || restart ? 0 : int(rate * .01));
+    current->configure(s, speed, backingPass,
+                       cmd.bank || !playing || restart ? 0 : int(rate * .01));
     for (int i = 0; i < ShedStemCount; ++i) {
       uint64_t live = cmd.stems[i].live, fresh = live & ~running[i];
       for (Bank *bank : {current, previous})
@@ -499,7 +517,8 @@ struct AudioTransportGraph {
       fading = 0;
     }
     const auto &s = config.settings;
-    if (!(mode & 1) || !playing || !s.loop || countdown > 0 || fading)
+    if (!(mode & 1) || !playing || !s.loop || countdown > 0 || fading ||
+        (s.alternatingStem && !backingPass))
       return;
     auto pass = epoch.load() | 1;
     epoch.store(pass);
@@ -650,13 +669,20 @@ struct AudioTransportGraph {
             transition(true);
             frame = s.a + (frame - end);
             resetListener();
-            if (!fading)
+            if (!fading) {
               ++wraps;
-            if (!fading && s.passes > 0 && ++passes >= s.passes) {
-              passes = 0;
-              if (speed < s.target)
-                speed = std::min(s.target, speed + s.step);
-              current->configure(s, speed, int(rate * .01));
+              if (s.alternatingStem) {
+                // The splice already fades between passes. Keep every stretcher running.
+                backingPass = !backingPass;
+                current->setGains(s, backingPass, 0);
+              }
+              // Listen and play at the same speed before the next trainer step.
+              if (!backingPass && s.passes > 0 && ++passes >= s.passes) {
+                passes = 0;
+                if (speed < s.target)
+                  speed = std::min(s.target, speed + s.step);
+                current->configure(s, speed, backingPass, int(rate * .01));
+              }
             }
           } else {
             playing = false;
@@ -680,6 +706,7 @@ struct AudioTransportGraph {
     status.count = countdown > 0 ? int(ceil(countdown / beatLength)) : 0;
     status.playing = playing;
     status.wraps = wraps;
+    status.backingPass = backingPass;
     status.restarts = restarts;
     status.armed = listener.attacks >= 2;
     status.signalPresent = listener.signalPresent();
@@ -772,6 +799,13 @@ bool shedSend(AudioTransportGraph *g, ShedSettings s, int64_t frame,
     return false;
   if (s.mask < 0 || s.mask >= (1 << ShedStemCount))
     return false;
+  if (s.alternatingStem) {
+    if (!s.loop || s.alternatingStem < 1 || s.alternatingStem > ShedStemCount)
+      return false;
+    int target = 1 << (s.alternatingStem - 1);
+    if (!(s.mask & target) || !(s.mask & ~target))
+      return false;
+  }
   for (auto &v : s.voices)
     if (!(fabs(v.pitch) <= 24.51 && v.gain >= 0 && v.gain <= 4 &&
           v.offset >= -g->length && v.offset <= g->length))

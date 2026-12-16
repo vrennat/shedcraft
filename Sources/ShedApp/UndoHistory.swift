@@ -11,6 +11,7 @@ extension Project {
     kept.a = other.a
     kept.b = other.b
     kept.loop = other.loop
+    kept.followSectionLoop(from: other, restoring: self)
     kept.speedRatio = other.speedRatio
     kept.cents = other.cents
     kept.semitones = other.semitones

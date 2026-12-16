@@ -8,9 +8,14 @@ import Testing
 
 private final class QuietPlayer: Transport {
   var renderFailed = false
+  var outputStalled = false
+  var stops = 0
+  var starts = 0
   func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
-    true
+    if playing == 0 { stops += 1 }
+    if playing == 1 { starts += 1 }
+    return true
   }
 }
 
@@ -46,4 +51,35 @@ private final class Heard: @unchecked Sendable { var count = 0 }
   #expect(s.p.bands[0].gain == 2)
   listen { $0.markers.append(Marker(.beat, "Beat", 300)) }
   #expect(song.count == 1 && mix.count == 1)
+}
+
+@Test @MainActor func lostOutputPausesOnceAndKeepsTheEditorAvailable() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "session.wav")
+  try fixture().write(file)
+  let player = QuietPlayer()
+  let session = Session(try await Track.open(file), url: file, player: player,
+    recovery: RecoverySnapshot(in: dir))
+  defer { session.close() }
+  session.perform(.play)
+  #expect(session.playing)
+  session.perform(.pause)
+  session.tone = true
+  session.perform(.restart)
+  let before = player.stops
+  let starts = player.starts
+  player.outputStalled = true
+  session.display(at: 5)
+  session.display(at: 6)
+  #expect(!session.playing && player.stops == before + 1)
+  #expect(!session.tone && session.playbackFailure.contains("Audio stopped"))
+  session.perform(.restart)
+  session.perform(.play)
+  #expect(player.starts == starts && !session.playing)
+  player.outputStalled = false
+  session.display(at: 7)
+  #expect(!session.playing && session.playbackFailure.isEmpty)
+  session.perform(.play)
+  #expect(session.playing)
 }

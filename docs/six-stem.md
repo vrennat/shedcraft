@@ -6,20 +6,63 @@ Guitar and Piano on your Mac. Other instruments can bleed into Piano, and
 you may hear [artifacts](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L39-L40)
 when you solo it.
 
-To keep guitar and piano together in Other, open **Mix** (or **Original**),
-choose **4 stems** and click **Separate Again…**. The four-stem model is a
-separate 79 MB download on first use. To switch back, choose **6 stems** and
-repeat. **Analyze → Separate Stems** reruns the song’s current model.
+Shedcraft 0.1.1 uses [Auto](auto-stems.md) for all new splits. The
+following notes document the older fixed layouts and their models.
 
-A successful split replaces all parts, including imported files, in one undo
-step. Level, mute, solo, pitch and EQ settings carry over for instruments in
-both mixes. If separation fails, the previous mix stays in place. **Replace
-a stem with a file** changes only the chosen part. A generated four-stem mix
-offers four replacement slots because Other already includes guitar and piano.
+## Detailed separation
 
-## Artifact and provenance
+The earlier development build offered
+[BS-RoFormer SW](https://github.com/jonkubis/BS-ROFO-SW-Fixed-CoreML/releases/tag/v0.1.0)
+as a separate 327,642,134-byte download. Auto can use this model if
+already installed. Saved projects keep their original parts.
 
-The project stores the successful separator ID in `separationModel` (schema 2).
+The app verifies the archive against the registry, extracts just the three
+Core ML files and runs inference with CPU and GPU. The network predicts
+bass, drums, other, vocals, guitar and piano in that order. Each 130,560-frame
+stereo segment uses a centered 2,048-point Hann transform at 44.1 kHz with a
+512-frame hop. Adjacent segments crossfade over half their length. The
+[port's MIT license](https://github.com/jonkubis/BS-ROFO-SW-Fixed-CoreML#credits--licensing)
+covers conversion and driver code. We have not verified a license for the
+[underlying weights](https://huggingface.co/jarredou/BS-ROFO-SW-Fixed).
+The app bundles neither weights nor the upstream driver.
+
+### Piano check
+
+A local development test used 12 sets of Apple Loops, six with acoustic
+piano and six with electric piano. Each backing combined a guitar, bass,
+beat and synth pad. The first three and piano were matched by stereo RMS,
+with the pad at 60% of that level. We repeated each 130,560-frame excerpt
+three times and scored the middle copy, then repeated the test with piano
+at 40% level and with piano removed. The resulting 36 segments ran as a
+single 319.74-second recording through each native separator.
+
+| Piano condition | 6 stems | 6 · Detailed |
+| --- | ---: | ---: |
+| Matched level, higher is better | 4.42 ± 3.57 dB | 14.84 ± 4.32 dB |
+| Quiet, higher is better | 1.85 ± 1.93 dB | 9.64 ± 4.53 dB |
+| Absent, lower is better | −61.70 ± 3.87 dB | −87.28 ± 21.92 dB |
+
+Values are means ± sample standard deviations across 12 clips per row.
+The first two rows measure the ratio of reference piano energy to squared
+error, without gain or timing correction. The last measures energy in the
+Piano stem relative to the input. Detailed improved 11 of 12 clips in each
+row. One synth pad leaked strongly into Piano (−18.14 dB relative to the
+mix with piano absent). These constructed mixtures cannot establish
+isolation quality on a particular commercial recording.
+
+One optimized run per model took 32.2 s for HTDemucs and 68.6 s for
+Detailed on that fixture, including model loading and stem creation.
+Timing variance is unknown. To verify a fresh download and a short split
+in temporary storage, run
+`SHED_VERIFY_DETAILED_DOWNLOAD=1 swift test --filter publishedDetailedModel`.
+For offline inference, set `SHED_ROFORMER_ARCHIVE` to the verified ZIP and
+run `swift test --filter RoFormerTests`.
+
+## HTDemucs artifact and provenance
+
+Older fixed layouts store the separator ID in `separationModel` (schema 2).
+Auto stores the selected layout in `automaticParts` and each stem's generator
+in `generatorID`.
 Demucs code is MIT licensed. Its
 [maintainer says the weight license is unclear](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L319-L326),
 including for `htdemucs_6s`, trained on Meta’s internal data.

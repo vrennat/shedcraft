@@ -57,25 +57,37 @@ extension Session {
   }
 }
 
+private extension ChartScore.Bar {
+  /// A free section cut can leave one tick of a chord beside a long hold.
+  /// Reserve up to an eighth of a bar for that fragment in the layout only.
+  var minimumDisplayTicks: Int {
+    guard cells.dropFirst().contains(where: { $0.section != nil }) else { return 0 }
+    return cells.reduce(0) { $0 + $1.duration } / 8
+  }
+}
+
 struct ChartRow {
   let bar: Int
   var cells: [ChartScore.Cell]
+  let minimumDisplayTicks: Int
   var section: SongSection? { cells[0].section }
   func contains(_ frame: SourceFrame) -> Bool { cells[0].start <= frame && frame < cells.last!.end }
 
   func layout(in width: CGFloat, spacing: CGFloat = 0) -> [(cell: ChartScore.Cell, width: CGFloat)]
   {
     let available = max(0, width - spacing * CGFloat(cells.count - 1))
-    let ticks = cells.reduce(0) { $0 + $1.duration }
-    return cells.map { ($0, available * CGFloat($0.duration) / CGFloat(ticks)) }
+    let weights = cells.map { max(minimumDisplayTicks, $0.duration) }
+    let ticks = weights.reduce(0, +)
+    return zip(cells, weights).map { ($0, available * CGFloat($1) / CGFloat(ticks)) }
   }
 
   static func rows(_ project: Project) -> [ChartRow] {
     var rows = [ChartRow]()
     for bar in ChartScore(project).bars {
+      let minimum = bar.minimumDisplayTicks
       for (i, cell) in bar.cells.enumerated() {
         if i == 0 || cell.section != nil || cell.keyChange != nil || rows.last?.cells.count == 8 {
-          rows.append(ChartRow(bar: bar.number, cells: []))
+          rows.append(ChartRow(bar: bar.number, cells: [], minimumDisplayTicks: minimum))
         }
         rows[rows.count - 1].cells.append(cell)
       }
@@ -89,6 +101,8 @@ struct ChartBar: Identifiable {
   struct Span: Identifiable {
     var start, end: SourceFrame
     var duration: Int
+    var minimumDisplayTicks = 0
+    var weight: Int { max(duration, minimumDisplayTicks) }
     let label: String?
     /// Carries over the chord that ended the bar before.
     var repeats = false
@@ -104,24 +118,24 @@ struct ChartBar: Identifiable {
 
   /// Where the playhead sits across the bar, following musical time rather than frames.
   func progress(at frame: SourceFrame) -> Double {
-    let total = spans.reduce(0) { $0 + $1.duration }
+    let total = spans.reduce(0) { $0 + $1.weight }
     var before = 0
     for span in spans {
       if frame < span.end {
         let inside = Double(max(0, frame - span.start)) / Double(max(1, span.end - span.start))
-        return (Double(before) + inside * Double(span.duration)) / Double(max(1, total))
+        return (Double(before) + inside * Double(span.weight)) / Double(max(1, total))
       }
-      before += span.duration
+      before += span.weight
     }
     return 1
   }
 
   /// The chord drawn at a fraction of the bar's width.
   func span(at fraction: Double) -> Span {
-    let total = Double(max(1, spans.reduce(0) { $0 + $1.duration }))
+    let total = Double(max(1, spans.reduce(0) { $0 + $1.weight }))
     var end = 0.0
     return spans.first {
-      end += Double($0.duration) / total
+      end += Double($0.weight) / total
       return fraction < end
     } ?? spans[spans.count - 1]
   }
@@ -135,6 +149,7 @@ struct ChartBar: Identifiable {
     var previous: String?
     var bars = [ChartBar]()
     for bar in ChartScore(project).bars {
+      let minimum = bar.minimumDisplayTicks
       var result = ChartBar(number: bar.number, spans: [])
       for cell in bar.cells {
         if cell.keyChange != nil || cell.section != nil {
@@ -153,7 +168,8 @@ struct ChartBar: Identifiable {
         } else {
           result.spans.append(
             Span(
-              start: cell.start, end: cell.end, duration: cell.duration, label: label,
+              start: cell.start, end: cell.end, duration: cell.duration,
+              minimumDisplayTicks: minimum, label: label,
               repeats: result.spans.isEmpty && label == previous))
         }
       }
@@ -315,10 +331,10 @@ struct ChartFit: Equatable {
   /// The width every bar needs for its chords to read at `size`.
   static func need(_ bars: [ChartBar], size: CGFloat) -> CGFloat {
     let widths = bars.map { bar -> CGFloat in
-      let total = CGFloat(max(1, bar.spans.reduce(0) { $0 + $1.duration }))
+      let total = CGFloat(max(1, bar.spans.reduce(0) { $0 + $1.weight }))
       return bar.spans.map { span in
         let text = span.label.map { label(width: $0, size: size) } ?? size
-        return (text + 9) * total / CGFloat(max(1, span.duration))
+        return (text + 9) * total / CGFloat(max(1, span.weight))
       }.max() ?? 0
     }
     return max(size * 3, widths.max() ?? 0)
@@ -403,7 +419,14 @@ private struct ChartBody: View {
       .onGeometryChange(for: CGSize.self) {
         $0.size
       } action: { size in
-        if abs(size.width - width) > 1 { width = size.width }
+        if abs(size.width - width) > 1 {
+          width = size.width
+        } else if let current {
+          reader.scrollTo(current, anchor: .center)
+        }
+      }
+      // Wait for the visible width to regroup the bars before centering the row.
+      .onChange(of: width) {
         if let current { reader.scrollTo(current, anchor: .center) }
       }
       .onChange(of: current) { _, id in
@@ -496,14 +519,14 @@ private struct Measure: View {
     return bar.spans.first { $0.start <= target && target < $0.end }
   }
   private var shorthand: Bool { repeated && !playing && edited == nil }
-  private var total: CGFloat { max(1, CGFloat(bar.spans.reduce(0) { $0 + $1.duration })) }
+  private var total: CGFloat { max(1, CGFloat(bar.spans.reduce(0) { $0 + $1.weight })) }
 
   var body: some View {
     GeometryReader { geo in
       HStack(spacing: 0) {
         ForEach(bar.spans) { span in
           chord(span)
-            .frame(width: geo.size.width * CGFloat(span.duration) / total, height: geo.size.height)
+            .frame(width: geo.size.width * CGFloat(span.weight) / total, height: geo.size.height)
         }
       }
       .overlay {
@@ -696,7 +719,15 @@ private struct SectionHeading: View {
           .foregroundStyle(Color.section(section, in: s.chart.project))
           .onTapGesture(count: 2) { rename() }
           .contextMenu {
+            Button("Rename…") { rename() }
             Menu("Key") { KeyChoices(s: s, range: section.startFrame..<section.endFrame) }
+            Divider()
+            Button("Merge with Previous") { s.edit { $0.mergeSection(id: section.id, withNext: false) } }
+              .disabled(section.startFrame == 0)
+            Button("Merge with Next") { s.edit { $0.mergeSection(id: section.id, withNext: true) } }
+              .disabled(section.endFrame == s.length)
+            Button("Delete Section") { s.edit { $0.deleteSection(id: section.id) } }
+              .disabled(s.timelineSections.count < 2)
           }
           .accessibilityAddTraits(.isHeader)
           .accessibilityAction(named: "Rename") { rename() }

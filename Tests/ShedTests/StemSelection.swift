@@ -6,13 +6,76 @@ import Testing
 @testable import ShedApp
 @testable import ShedAudio
 
+// Fixed layouts still occur in saved projects. Build those fixtures here
+// without exposing a fixed-model separation command in the application.
+extension Session {
+  func installLegacy(_ parts: [StemAsset], model: SeparationModel) throws {
+    guard parts.map(\.track.kind) == model.sources,
+      parts.allSatisfy({ $0.track.generatorID == model.rawValue && $0.track.external == nil })
+    else { throw CocoaError(.fileReadCorruptFile) }
+    var next = p
+    next.automaticParts = nil
+    next.separationModel = model
+    next.stems = []
+    try commitMix(next, adding: parts)
+  }
+}
+
 private final class MixerTransport: Transport {
   var renderFailed = false
   var accept = true
+  var target: StemKind?
+  var start: Int64 = -1
+  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32,
+            alternating: StemKind?) -> Bool {
+    guard send(p, audio: audio, tone: tone, frame: frame, playing: playing) else { return false }
+    target = alternating
+    start = frame
+    return true
+  }
   func poll(at time: Double) -> Position? { nil }
   func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
     accept && p.stems.allSatisfy { audio[$0.id] != nil }
   }
+}
+
+@Test @MainActor func alternatingPracticeControls() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "source.wav")
+  try fixture(1).write(file)
+  let track = try await Track.open(file)
+  let transport = MixerTransport()
+  let s = Session(track, url: file, player: transport, recovery: RecoverySnapshot(in: dir))
+  defer { s.close() }
+  let model = SeparationModel.six
+  let stems = try model.sources.map {
+    try StemAsset(track.pcm, kind: $0, generator: model.rawValue, source: track.project.primarySource)
+  }
+  try s.installLegacy(stems, model: model)
+  s.alternate(.bass)
+  #expect(s.alternating == nil)
+  s.select(3000, 36000)
+  s.undo.removeAllActions()
+  let before = s.p
+  transport.accept = false
+  s.alternate(.bass)
+  #expect(s.alternating == nil && !s.playbackFailure.isEmpty)
+  transport.accept = true
+  s.alternate(.piano)
+  #expect(transport.start == 3000 && transport.target == .piano && s.playbackFailure.isEmpty)
+  #expect(s.p == before && !s.undo.canUndo)
+  s.change(.piano) { $0.gainDB = -3 }
+  #expect(transport.target == .piano)
+  s.perform(.muteBass)
+  #expect(s.alternating == nil && transport.target == nil)
+  s.alternate(.bass)
+  s.perform(.loop)
+  #expect(s.alternating == nil && transport.target == nil)
+  s.perform(.loop)
+  s.alternate(.piano)
+  s.edit { $0.originalMix = true }
+  #expect(s.alternating == nil && !s.canAlternate)
 }
 
 @Test func separatorRegistry() throws {
@@ -22,7 +85,11 @@ private final class MixerTransport: Transport {
     let model = try Model.read(registry, id: variant.modelID)
     #expect(model.id == variant.rawValue)
     #expect(HTTPS.allowed(model.url))
-    #expect(throws: DownloadError.self) { try Demucs(model: model, archive: Data()) }
+    if variant == .detailed {
+      #expect(throws: DownloadError.self) { try RoFormer(model: model, archive: Data()) }
+    } else {
+      #expect(throws: DownloadError.self) { try Demucs(model: model, archive: Data()) }
+    }
   }
   let six = try Model.read(registry, id: .demucs6)
   #expect(six.sizeBytes == 66_097_287 && six.url.lastPathComponent == "HTDemucs6.mlpackage.zip")
@@ -63,7 +130,7 @@ private final class MixerTransport: Transport {
   }
   s.refreshRollSources()
   #expect(s.p.separationModel == .six)
-  try step { try s.install(generated(.four), replacingWith: .four) }
+  try step { try s.installLegacy(generated(.four), model: .four) }
   #expect(s.hasStems && !s.p.originalMix && s.audio.count == 4)
   step {
     s.change(.bass) {
@@ -74,12 +141,12 @@ private final class MixerTransport: Transport {
   }
   let original = s.p
   let six = try generated(.six)
-  #expect(throws: Error.self) { try s.install(Array(six.dropLast()), replacingWith: .six) }
+  #expect(throws: Error.self) { try s.installLegacy(Array(six.dropLast()), model: .six) }
   transport.accept = false
-  #expect(throws: Error.self) { try s.install(six, replacingWith: .six) }
+  #expect(throws: Error.self) { try s.installLegacy(six, model: .six) }
   #expect(s.p == original && s.assets.count == 4)
   transport.accept = true
-  try step { try s.install(six, replacingWith: .six) }
+  try step { try s.installLegacy(six, model: .six) }
   #expect(s.p.stems.map(\.kind) == SeparationModel.six.slots && s.audio.count == 6)
   #expect(s.p.stems[1].gainDB == -4 && s.p[equalizer: .bass].bands[2].gain == 5)
   #expect(s.p.stems[1].alignmentOffsetFrames == 0)
@@ -125,7 +192,7 @@ private final class MixerTransport: Transport {
   #expect(throws: Error.self) { try invalid.validate() }
   let external = try StemAsset(
     track.pcm, kind: .guitar, generator: "external", source: source, external: source)
-  try step { try s.install([external], replacingWith: nil) }
+  try step { try s.installExternal(external) }
   #expect(s.p.stems[4].id == external.track.id && s.p.stems.count == 6)
   step {
     s.edit {
@@ -140,7 +207,22 @@ private final class MixerTransport: Transport {
   let reopened = try await Track.open(root)
   #expect(reopened.project == saved && reopened.assets.count == 6)
   #expect(reopened.project.settings().targetStem == 6)
-  try step { try s.install(generated(.four), replacingWith: .four) }
+  let detailed = try generated(.detailed)
+  #expect(SeparationModel.detailed.sources == [.bass, .drums, .other, .vocals, .guitar, .piano])
+  #expect(throws: Error.self) { try s.installLegacy(six, model: .detailed) }
+  try step { try s.installLegacy(detailed, model: .detailed) }
+  #expect(s.p.separationModel == .detailed)
+  #expect(s.p.stems.map(\.kind) == SeparationModel.detailed.slots)
+  #expect(s.p.stems[0].id == detailed[1].track.id && s.p.stems[1].id == detailed[0].track.id)
+  #expect(s.p.stems[4].isSoloed && s.p.stems[5].isMuted)
+  #expect(s.p.noteParts == saved.noteParts && s.p.practice?.target == .piano)
+  let detailedFile = dir.appending(path: "Detailed.shed")
+  try track.save(s.p, to: detailedFile, assets: s.assets)
+  let detailCopy = try await Track.open(detailedFile)
+  #expect(detailCopy.project == s.p && detailCopy.assets.count == 6)
+  s.undo.undo()
+  #expect(s.p == saved)
+  try step { try s.installLegacy(generated(.four), model: .four) }
   #expect(s.p.stems.map(\.kind) == SeparationModel.four.slots && s.audio.count == 4)
   #expect(s.p.practice?.target == nil && s.eqStem == nil && s.p.separationModel == .four)
   #expect(s.p.noteParts == saved.noteParts && s.currentNotes.isEmpty)

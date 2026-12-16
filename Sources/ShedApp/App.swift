@@ -375,10 +375,18 @@ final class PracticeWindow: NSWindow {
     if panel.runModal() == .OK, let url = panel.url { load(url) }
   }
   /// Waits for any song being opened or closed, so its prompts come first.
-  func offerRecovery() {
+  func offerRecovery(in folder: URL = RecoverySnapshot.folder) {
+    // Finder may send its open event before the first queued task runs.
+    // Leave the document available when there is nothing to recover.
+    var problems = [ProjectFormatError]()
+    let pending = Result {
+      try RecoverySnapshot.pending(in: folder) { problems.append($0) }
+    }
+    shelf.recoveryNotice = problems.isEmpty ? nil : (problems, folder)
+    if case .success(let items) = pending, items.isEmpty { return }
     changes.run { [self] in
       do {
-        for var item in try RecoverySnapshot.pending() {
+        for var item in try pending.get() {
           guard let state = item.state else { continue }
           let prompt = NSAlert()
           prompt.messageText = "Recover edits to “\(state.primarySource.name)”?"
@@ -470,7 +478,8 @@ final class PracticeWindow: NSWindow {
       if recovery.state == nil { NSDocumentController.shared.noteNewRecentDocumentURL(openedURL) }
       if recovery.state == nil && track.diskState == nil {
         editor.autoAnalyze(after: editor.estimateTempo())
-      } else if shelf != nil && editor.location == nil && track.project.chartOrigin == nil {
+      } else if shelf != nil && editor.location == nil && track.project.chartOrigin == nil
+        && openedURL.pathExtension.lowercased() != "shed" {
         editor.resumeImport()
       }
       opened(editor)
@@ -563,7 +572,9 @@ extension Application: NSMenuItemValidation {
     case #selector(toggleNotation):
       !document.loading && document.session != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
     case #selector(retranscribe): analyzable?.rollCache.canDetect == true
-    case #selector(detectBeats), #selector(analyzeChart), #selector(separateStems):
+    case #selector(separateStems):
+      analyzable?.canSeparateStems == true
+    case #selector(detectBeats), #selector(analyzeChart):
       analyzable != nil
     default: true
     }

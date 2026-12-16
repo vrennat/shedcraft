@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+: "${SHED_MEGA_PACKAGE:?Set SHED_MEGA_PACKAGE to the Mega.mlpackage from scripts/convert-mega.py}"
 scripts/check-licenses.sh
 out="$PWD/.build/distribution"
 mkdir -p "$out"
@@ -18,12 +19,15 @@ if [[ -e "$image" || -L "$image" ]]; then
     echo "Move the previous $image before packaging" >&2
     exit 2
 fi
+python3 -I scripts/compile-mega.py "$SHED_MEGA_PACKAGE" "$stage"
 xcodebuild -project Shedcraft.xcodeproj -scheme ShedApp -configuration Release \
     -destination 'generic/platform=macOS' -derivedDataPath .build/Xcode CODE_SIGNING_ALLOWED=NO build
 ditto .build/Xcode/Build/Products/Release/Shedcraft.app "$app"
 mkdir -p "$app/Contents/Resources"
 cp LICENSE ThirdPartyNotices.md "$app/Contents/Resources/"
 scripts/check-weights.sh "$app/Contents/Resources"
+model="$app/Contents/Resources/Mega.mlmodelc"
+mv "$stage/Mega.mlmodelc" "$model"
 sign=(--force --options runtime --entitlements scripts/audio.entitlements)
 if [[ -n "$identity" ]]; then
     codesign "${sign[@]}" --timestamp --sign "$identity" "$app"
@@ -40,6 +44,9 @@ if [[ -n "$profile" ]]; then
     xcrun stapler validate "$app"
     spctl --assess --type execute --verbose "$app"
 fi
+for file in coremldata.bin model.mil weights/weight.bin; do
+    [[ -s "$model/$file" ]] || { echo "Missing compiled Mega resource: $file" >&2; exit 1; }
+done
 ln -s /Applications "$stage/Applications"
 hdiutil create -volname Shedcraft -srcfolder "$stage" -format UDZO "$image"
 if [[ -n "$identity" ]]; then

@@ -17,7 +17,7 @@ enum {
   ShedBandHighCut,
   ShedBandNotch
 };
-enum { ShedStemCount = 6 };
+enum { ShedStemCount = 10 };
 // A cut can stack up to four second-order sections.
 enum { ShedBandCount = 16, ShedStageCount = 4 };
 typedef struct {
@@ -44,6 +44,7 @@ typedef struct {
   int targetStem; // 0 for whole loop, otherwise slot + 1
   double holdBeats;
   int restartBeats;
+  int alternatingStem; // 0 off, otherwise listen to slot + 1 then play against the rest
 } ShedSettings;
 typedef struct {
   int64_t frame;
@@ -51,7 +52,7 @@ typedef struct {
   int count;
   bool playing;
   uint64_t wraps, restarts;
-  bool armed, signalPresent;
+  bool armed, signalPresent, backingPass;
   // The block this status closes, so a reader can place the playhead between
   // blocks: it starts at source position `from` at host time `time` (seconds,
   // 0 when unknown) and lasts `duration` seconds, moving `advance` source

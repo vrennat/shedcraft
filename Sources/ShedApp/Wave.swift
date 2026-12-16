@@ -245,54 +245,6 @@ final class WaveView: MTKView, PlayheadFollower {
   }
 }
 
-struct SectionStrip: View {
-  let s: Session
-  let sections: [SongSection]
-  let song: TimeWindow
-  let selected: ClosedRange<Int64>?
-
-  var body: some View {
-    GeometryReader { geo in
-      let width = geo.size.width
-      ZStack(alignment: .leading) {
-        ForEach(sections) { section in
-          let x = song.x(section.startFrame, width)
-          let span = max(0, song.x(section.endFrame, width) - x - 1)
-          let tint = Color.section(section, in: sections)
-          Button {
-            s.practice(section.startFrame, section.endFrame)
-          } label: {
-            SectionName(label: section.label)
-              .foregroundStyle(tint).frame(width: span, height: 20)
-              .background(tint.opacity(0.14))
-              .overlay(alignment: .bottom) {
-                if selected == section.startFrame...section.endFrame {
-                  Rectangle().fill(Color.signal).frame(height: 2.5)
-                }
-              }
-              .clipped().contentShape(Rectangle())
-          }.buttonStyle(.plain).tip("Section \(section.label)", "Click to loop this part and zoom to it.").offset(
-            x: x)
-        }
-      }.frame(width: width, alignment: .leading)
-        .overlay { TimeNeedle(s: s, page: song) }
-    }.frame(height: 20)
-  }
-}
-
-/// A section name, squeezed a little where the whole name would be cut off.
-private struct SectionName: View {
-  let label: String
-
-  var body: some View {
-    ViewThatFits(in: .horizontal) {
-      Text(label).fixedSize()
-      Text(label).minimumScaleFactor(0.72).allowsTightening(true)
-    }
-    .font(.caption.bold()).lineLimit(1)
-  }
-}
-
 struct BarRuler: View {
   let s: Session
   var body: some View {

@@ -63,10 +63,23 @@ struct RollOptions: View {
 
   var body: some View {
     HStack(spacing: 10) {
-      HStack(spacing: 4) {
-        ForEach(s.rollSources, id: \.self) { input in
-          PartChip(s: s, kind: input.kind, compact: s.rollSources.count > 5)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 4) {
+          ForEach(s.rollSources, id: \.self) { input in
+            PartChip(s: s, kind: input.kind, compact: s.rollSources.count > 5)
+          }
+        }.fixedSize()
+        Menu {
+          ForEach(s.rollSources, id: \.self) { input in
+            Toggle(input.kind?.rawValue.capitalized ?? "Original", isOn: Binding(
+              get: { s.rollShown.contains(input.kind) },
+              set: { _ in s.toggleRollPart(input.kind) }))
+          }
+        } label: {
+          let name = s.rollLayers.first?.kind?.rawValue.capitalized ?? "Original"
+          Text(s.rollShown.count == 1 ? name : "\(s.rollShown.count) parts")
         }
+        .fixedSize().accessibilityLabel("Visible parts")
       }
       if s.importProgress == nil { detection }
       if s.notationVisible {
@@ -97,7 +110,7 @@ struct RollOptions: View {
         .tip("Roll analysis failed", failure)
     } else if s.rollCache.missingModel && s.rollLayers.contains(where: { s.notes(for: $0) == nil })
     {
-      Button("Download Basic Pitch…") { s.runModel(.pitch) }.disabled(s.job != nil)
+      Button("Download Basic Pitch…") { s.downloadPitch() }.disabled(s.job != nil)
         .tip("Detect notes", "Download once for local note detection.")
     } else if s.rollLayers.allSatisfy({ s.notes(for: $0) != nil }) {
       let count = s.rollLayers.reduce(0) { $0 + (s.notes(for: $1)?.count ?? 0) }

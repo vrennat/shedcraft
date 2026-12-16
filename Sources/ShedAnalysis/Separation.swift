@@ -143,6 +143,23 @@ public enum ExternalStem {
   }
 }
 
+public protocol StemSeparator: Sendable {
+  func split(_ pcm: PCM, source: AudioSourceRef, progress: ProgressHandler) async throws -> [StemAsset]
+}
+
+extension Demucs: StemSeparator {}
+extension RoFormer: StemSeparator {}
+
+extension Model {
+  public func separator(archive: Data) throws -> any StemSeparator {
+    switch SeparationModel(rawValue: id) {
+    case .four, .six: try Demucs(model: self, archive: archive)
+    case .detailed: try RoFormer(model: self, archive: archive)
+    case nil: throw CocoaError(.fileReadCorruptFile)
+    }
+  }
+}
+
 enum SegmentPipeline {
   static let length = 343980
 
@@ -165,17 +182,26 @@ enum SegmentPipeline {
 
   static func rawStems(
     _ pcm: PCM, source: AudioSourceRef, model: SeparationModel,
-    progress: ProgressHandler, predict: ([Float]) throws -> [[Float]]
+    progress: ProgressHandler, length: Int = SegmentPipeline.length, fade: [Float]? = nil,
+    predict: ([Float]) throws -> [[Float]]
   ) throws -> [PCM] {
     try Task.checkCancellation()
     guard pcm.rate == source.sampleRate, pcm.left.count == source.frameCount else {
       throw CocoaError(.fileReadCorruptFile)
     }
-    let order = model.sources
+    return try rawStems(
+      pcm, count: model.sources.count, progress: progress, length: length, fade: fade, predict: predict)
+  }
+
+  static func rawStems(
+    _ pcm: PCM, count: Int, progress: ProgressHandler, length: Int, fade: [Float]?,
+    predict: ([Float]) throws -> [[Float]]
+  ) throws -> [PCM] {
     let input = try pcm.converted(to: 44100)
     let n = input.left.count
-    let overlap = length / 4
-    var planes = Array(repeating: Array(repeating: Float.zero, count: n), count: order.count * 2)
+    let overlap = fade?.count ?? length / 4
+    guard count > 0, length > 0, overlap < length else { throw CocoaError(.fileReadCorruptFile) }
+    var planes = Array(repeating: Array(repeating: Float.zero, count: n), count: count * 2)
     var start = 0
     while true {
       try Task.checkCancellation()
@@ -191,7 +217,7 @@ enum SegmentPipeline {
         try Task.checkCancellation()
         let blend = start == 0 ? 0 : min(size, overlap)
         for j in 0..<blend {
-          let x = Float(j) / Float(overlap)
+          let x = fade?[j] ?? Float(j) / Float(overlap)
           planes[c][start + j] = planes[c][start + j] * (1 - x) + result[c][j] * x
         }
         planes[c].replaceSubrange(start + blend..<start + size, with: result[c][blend..<size])
@@ -201,7 +227,7 @@ enum SegmentPipeline {
       start += length - overlap
     }
     var audio = [PCM]()
-    for i in order.indices {
+    for i in 0..<count {
       try Task.checkCancellation()
       let raw = PCM(rate: 44100, left: planes[2 * i], right: planes[2 * i + 1])
       planes[2 * i] = []
@@ -209,8 +235,14 @@ enum SegmentPipeline {
       guard raw.left.allSatisfy(\.isFinite), raw.right.allSatisfy(\.isFinite) else {
         throw CocoaError(.fileReadCorruptFile)
       }
-      audio.append(try raw.converted(to: source.sampleRate, frames: Int(source.frameCount)))
-      progress(0.8 + 0.16 * Double(i + 1) / Double(order.count))
+      let aligned = try raw.converted(to: pcm.rate, frames: pcm.left.count)
+      if pcm.rate != 44100 {
+        guard aligned.left.allSatisfy(\.isFinite), aligned.right.allSatisfy(\.isFinite) else {
+          throw CocoaError(.fileReadCorruptFile)
+        }
+      }
+      audio.append(aligned)
+      progress(0.8 + 0.16 * Double(i + 1) / Double(count))
     }
     try Task.checkCancellation()
     return audio

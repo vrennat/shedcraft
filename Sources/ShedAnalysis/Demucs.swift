@@ -9,7 +9,7 @@ public struct Demucs: Sendable {
   private let archive: Data
   public init(model: Model, archive: Data) throws {
     try model.verify(archive)
-    guard let variant = SeparationModel(rawValue: model.id) else {
+    guard let variant = SeparationModel(rawValue: model.id), variant != .detailed else {
       throw CocoaError(.fileReadCorruptFile)
     }
     self.variant = variant

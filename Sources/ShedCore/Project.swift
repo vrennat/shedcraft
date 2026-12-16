@@ -74,7 +74,10 @@ public struct SavedLoop: Codable, Equatable, Sendable, Identifiable {
   public var id = UUID()
   public var name: String
   public var a, b: SourceFrame
-  public init(_ name: String, _ a: SourceFrame, _ b: SourceFrame) {
+  /// A custom riff can have the exact same endpoints as a section.
+  public internal(set) var fixedRange: Bool?
+  public init(_ name: String, _ a: SourceFrame, _ b: SourceFrame, fixedRange: Bool? = nil) {
+    self.fixedRange = fixedRange
     self.name = name
     self.a = a
     self.b = b
@@ -94,7 +97,9 @@ public struct PracticeConfig: Codable, Equatable, Sendable {
 }
 
 public struct Project: Codable, Equatable, Sendable {
-  public var schemaVersion = 2
+  /// Independent of the app version. Add a reader to ProjectDocument for each breaking change.
+  public static let currentSchemaVersion = 3
+  public internal(set) var schemaVersion = Self.currentSchemaVersion
   public var id = UUID()
   public var primarySource: AudioSourceRef
   public static let defaultBPM = 120.0
@@ -102,6 +107,8 @@ public struct Project: Codable, Equatable, Sendable {
   public var semitones = 0, countIn = 0
   public var snap = false, metronome = false, loop = false, trainer = false
   public var anchor: SourceFrame = 0, grid: SourceFrame = 0, a: SourceFrame = 0, b: SourceFrame
+  /// Manually selected A–B points stay put. Legacy loops can follow a matching section.
+  public var fixedLoopRange: Bool?
   public var step = 5, passes = 3, target = 100
   public var practice: PracticeConfig?
   public var resolvedPractice: PracticeConfig {
@@ -114,6 +121,8 @@ public struct Project: Codable, Equatable, Sendable {
   /// Switch to the original to bypass all stem controls.
   public var originalMix = false
   public var separationModel = SeparationModel.six
+  /// Exact layout of a completed Auto split. A missing entry means fixed-model or imported.
+  public var automaticParts: [StemKind]?
   public var stems = [StemTrack]()
   public var mode = ChannelMode.stereo
   public var bands = EQBand.defaults
@@ -121,6 +130,8 @@ public struct Project: Codable, Equatable, Sendable {
   public var chartOrigin: ChartOrigin?
   public var beatGrid: BeatGrid?
   public var sections = [SongSection]()
+  /// Structural edits pin the form to the recording. Older projects omit this flag.
+  public internal(set) var manualSectionLayout: Bool?
   public var chords = [ChordEvent]()
   /// Edited parts in source frames. A missing part uses detection, an empty one is silent.
   public var noteParts = [StemKind?: [PitchNote]]()
@@ -151,11 +162,32 @@ public struct Project: Codable, Equatable, Sendable {
     let n = primarySource.frameCount
     func valid(_ start: Int64, _ end: Int64) -> Bool { start >= 0 && start < end && end <= n }
     let kinds = Set(stems.map(\.kind))
-    let generated = stems.filter { SeparationModel(rawValue: $0.generatorID) != nil }
-    guard schemaVersion == 2,
-      kinds.isSubset(of: separationModel.sources),
-      generated.isEmpty || (kinds == Set(separationModel.sources)
-        && generated.allSatisfy { $0.generatorID == separationModel.rawValue && $0.external == nil }),
+    if let layout = automaticParts {
+      // An incomplete adaptive set cannot reconstruct the mix. Imported replacements
+      // keep their place in the layout, but must have a real source.
+      guard layout == stems.map(\.kind), layout.count >= 2, kinds.contains(.other),
+        layout == layout.sorted(by: { $0.slot < $1.slot }),
+        stems.allSatisfy({ part in
+          if part.external != nil { return part.generatorID == "external" }
+          if part.kind == .other {
+            return part.generatorID == StemTrack.residualID
+          }
+          return part.generatorID == StemTrack.megaID
+            || SeparationModel(rawValue: part.generatorID)?.sources.contains(part.kind) == true
+            || SeparationModel.allCases.contains { $0.blendID(for: part.kind) == part.generatorID }
+        }) else { throw CocoaError(.fileReadCorruptFile) }
+    } else {
+      let generated = stems.filter { SeparationModel(rawValue: $0.generatorID) != nil }
+      guard kinds.isSubset(of: separationModel.sources),
+        stems.allSatisfy({
+          $0.generatorID != StemTrack.megaID && $0.generatorID != StemTrack.residualID
+            && !$0.generatorID.hasPrefix("auto_blend_")
+        }),
+        generated.isEmpty || (kinds == Set(separationModel.sources)
+          && generated.allSatisfy { $0.generatorID == separationModel.rawValue && $0.external == nil })
+      else { throw CocoaError(.fileReadCorruptFile) }
+    }
+    guard schemaVersion == Self.currentSchemaVersion,
       practice?.target.map(kinds.contains) != false,
       (8000...384000).contains(primarySource.sampleRate),
       n > 0, !primarySource.bookmark.isEmpty, primarySource.sha256.count == 64,

@@ -96,8 +96,13 @@ public actor AnalysisActor {
 
   /// The instruments above a slash bass. Imported parts may be offset or incomplete.
   static func upperHarmony(_ stems: [StemAsset], source: AudioSourceRef) -> PCM? {
-    let six = stems.contains { $0.track.generatorID == SeparationModel.six.rawValue }
-    let kinds: [StemKind] = six ? [.other, .guitar, .piano] : [.other]
+    let six = stems.contains {
+      SeparationModel(rawValue: $0.track.generatorID)?.sources.contains(.piano) == true
+    }
+    let adaptive = stems.contains { $0.track.generatorID == StemTrack.residualID }
+    let kinds: [StemKind] = adaptive
+      ? stems.map(\.track.kind).filter { ![.drums, .bass, .vocals].contains($0) }
+      : six ? [.other, .guitar, .piano] : [.other]
     let parts = kinds.compactMap { stem($0, in: stems, source: source) }
     guard parts.count == kinds.count else { return nil }
     return parts.dropFirst().reduce(parts[0]) { mix, part in
@@ -135,11 +140,16 @@ public struct ChartAnalysis: Sendable {
       generatorID: "chord_viterbi_foote_v1", sourceSHA256: source.sha256)
     next.chords = try merge(chords, live.chords)
     next.keys = try merge(keys, live.keys)
-    let cuts = grid.beats.filter {
-      $0.isDownbeat && live.validLoop(0, $0.sourceFrame)
-        && live.validLoop($0.sourceFrame, source.frameCount)
+    // A structural edit makes the live section map authoritative, including
+    // off-grid pickups and any cuts removed by a merge. Renames still align.
+    if live.manualSectionLayout != true {
+      let cuts = grid.beats.filter {
+        $0.isDownbeat && live.validLoop(0, $0.sourceFrame)
+          && live.validLoop($0.sourceFrame, source.frameCount)
+      }
+      next.sections = try merge(sections, live.sections, boundaries: cuts.map(\.sourceFrame))
+      next.followSectionLoops(from: live)
     }
-    next.sections = try merge(sections, live.sections, boundaries: cuts.map(\.sourceFrame))
     guard
       next.sections.count <= 1
         || next.sections.allSatisfy({ live.validLoop($0.startFrame, $0.endFrame) })

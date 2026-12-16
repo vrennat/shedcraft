@@ -17,7 +17,7 @@ struct SilentTransport: Transport {
   }
 }
 
-@MainActor private func rehearsal(_ url: URL, model: SeparationModel = .four) throws -> Session {
+@MainActor private func rehearsal(_ url: URL, model: SeparationModel = .four, adaptive: Bool = false) throws -> Session {
   let bar: Int64 = 32000
   let count = 100 * bar
   let source = try AudioSourceRef(
@@ -71,11 +71,13 @@ struct SilentTransport: Transport {
   let pcm = PCM(rate: source.sampleRate, left: samples, right: samples)
   var assets = [UUID: StemAsset]()
   p.separationModel = model
-  for kind in model.slots {
-    let asset = try StemAsset(pcm, kind: kind, generator: model.rawValue, source: source)
+  if adaptive { p.automaticParts = StemKind.allCases }
+  for kind in p.automaticParts ?? model.slots {
+    let generator = adaptive ? (kind == .other ? StemTrack.residualID : StemTrack.megaID) : model.rawValue
+    let asset = try StemAsset(pcm, kind: kind, generator: generator, source: source)
     assets[asset.track.id] = asset
     var track = asset.track
-    track.gainDB = [-3, 1.5, -12, -4.5, -2, 0][kind.slot]
+    track.gainDB = [-3, 1.5, -12, -4.5, -2, 0, 2, -4, -6, 0][kind.slot]
     p.stems.append(track)
   }
   p.changeBand(1) { $0.gain = -4 }
@@ -141,6 +143,48 @@ struct SilentTransport: Transport {
   return session
 }
 
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))
+@MainActor func sectionRender() async throws {
+  _ = NSApplication.shared
+  let folder = URL(
+    fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_UI_RENDERS"]))
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let s = try rehearsal(URL(fileURLWithPath: #filePath), model: .six)
+  defer { s.rollCache.close() }
+  s.rollVisible = false
+  s.chartVisible = true
+  s.alternate(.piano)
+  try #require(s.alternating == .piano)
+  for light in [false, true] {
+    let style = light ? "light" : "dark"
+    try await render(s, 1000, 660, light: light, to: folder.appending(path: "sections-\(style).png"))
+    try await render(s, 1440, 900, light: light, to: folder.appending(path: "sections-wide-\(style).png"))
+  }
+  try await render(s, 1000, 660, light: false, to: folder.appending(path: "section-drag.png"),
+                   previewCut: true)
+  s.alternate(.bass)
+  try await renderPanels(s, to: folder.appending(path: "practice-panels.png"))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))
+@MainActor func instrumentRender() async throws {
+  _ = NSApplication.shared
+  let folder = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["SHED_UI_RENDERS"]))
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let session = try rehearsal(URL(fileURLWithPath: #filePath), model: .six, adaptive: true)
+  defer { session.rollCache.close() }
+  session.eqOpen = true
+  session.eqStem = .strings
+  session.p.changeBand(1, stem: .strings) { $0.gain = -4 }
+  session.p.mode = .side
+  for light in [true, false] {
+    let suffix = light ? "light" : "dark"
+    try await render(session, 1000, 660, light: light, to: folder.appending(path: "auto-\(suffix).png"))
+    try await render(session, 1440, 900, light: light, to: folder.appending(path: "auto-wide-\(suffix).png"))
+    try await renderPanels(session, to: folder.appending(path: "auto-mix-\(suffix).png"), light: light)
+  }
+}
+
 /// Opt in with SHED_UI_RENDERS pointing to an output directory. Never order a window on screen.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))
 @MainActor func workspaceRender() async throws {
@@ -173,6 +217,10 @@ struct SilentTransport: Transport {
   try await render(six, 1440, 900, light: false, to: folder.appending(path: "six-wide.png"))
   try await renderPanels(six, to: folder.appending(path: "six-panels.png"))
   six.rollCache.close()
+  let detailed = try rehearsal(URL(fileURLWithPath: #filePath), model: .detailed)
+  try await renderPanels(detailed, to: folder.appending(path: "detailed-panels.png"))
+  try await renderPanels(detailed, to: folder.appending(path: "detailed-light.png"), light: true)
+  detailed.rollCache.close()
   let session = try rehearsal(URL(fileURLWithPath: #filePath))
   let cases: [(Int, Int, Bool, Bool)] = [
     (1240, 1330, false, true), (1000, 860, true, true),
@@ -334,6 +382,7 @@ struct SilentTransport: Transport {
   session.eqOpen = false
   try await renderWelcome(to: folder.appendingPathComponent("welcome.png"))
   try await renderWelcome(to: folder.appendingPathComponent("welcome-empty.png"), empty: true)
+  try await renderWelcome(to: folder.appendingPathComponent("welcome-recovery.png"), recovery: true)
   try await renderPanels(session, to: folder.appendingPathComponent("panels.png"))
 }
 
@@ -377,16 +426,19 @@ struct SilentTransport: Transport {
   session.eqOpen = false
 }
 
-@MainActor private func renderWelcome(to url: URL, empty: Bool = false) async throws {
+@MainActor private func renderWelcome(
+  to url: URL, empty: Bool = false, recovery: Bool = false
+) async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let shelf = empty ? Shelf(Library(folder: dir.appending(path: "Empty"))) : try await exampleShelf(dir)
+  if recovery { shelf.recoveryNotice = ([.newer(4)], dir) }
   let view = NSHostingView(
     rootView: WelcomeView(
       shelf: shelf, youtube: YouTubeImport(), open: { _, _, _ in },
       choose: {}))
-  view.frame = NSRect(x: 0, y: 0, width: 1160, height: 740)
-  view.appearance = NSAppearance(named: .darkAqua)
+  view.frame = NSRect(x: 0, y: 0, width: recovery ? 1000 : 1160, height: recovery ? 638 : 740)
+  view.appearance = NSAppearance(named: recovery ? .aqua : .darkAqua)
   let window = NSWindow(
     contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
   window.appearance = view.appearance
@@ -425,7 +477,7 @@ struct SilentTransport: Transport {
     var summary = LibrarySummary(
       title: song.0, origin: song.1, opened: Date() - song.2 * 3600, waveform: waveform,
       loop: song.3, musicalKey: song.4, bpm: song.5, seconds: song.6, leftOff: song.7)
-    summary.key = String(format: "%064x", i + 1)
+    summary.key = song.1 == .project ? "p-" + UUID().uuidString : String(format: "%064x", i + 1)
     summary.bookmark = try file.bookmarkData(options: .withoutImplicitSecurityScope)
     try library.write(summary)
     if i == songs.count - 1 { try FileManager.default.removeItem(at: file) }
@@ -436,14 +488,14 @@ struct SilentTransport: Transport {
   return shelf
 }
 
-@MainActor private func renderPanels(_ session: Session, to url: URL) async throws {
+@MainActor private func renderPanels(_ session: Session, to url: URL, light: Bool = false) async throws {
   let view = NSHostingView(
     rootView: HStack(alignment: .top, spacing: 20) {
       SourcePanel(s: session) {}
       ForEach(session.mix.stems.prefix(2)) { StemPanel(s: session, stem: $0) {} }
     }.padding(20).background(Color(nsColor: .windowBackgroundColor)))
   view.frame = NSRect(x: 0, y: 0, width: 840, height: 310)
-  view.appearance = NSAppearance(named: .darkAqua)
+  view.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
   let window = NSWindow(
     contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
   window.appearance = view.appearance
@@ -457,7 +509,7 @@ struct SilentTransport: Transport {
 }
 
 @MainActor private func render(
-  _ session: Session, _ width: Int, _ height: Int, light: Bool, to url: URL
+  _ session: Session, _ width: Int, _ height: Int, light: Bool, to url: URL, previewCut: Bool = false
 ) async throws {
   let workspace = practiceWorkspace(session)
   let frame = NSRect(x: 0, y: 0, width: width, height: height)
@@ -476,7 +528,25 @@ struct SilentTransport: Transport {
   }
   #expect(root.bounds.size == frame.size)
   #expect(!window.isVisible)
-  try checkTimeSurfaces(root, roll: session.rollVisible)
+  let strip = try checkTimeSurfaces(
+    root, roll: session.rollVisible, sections: !session.timelineSections.isEmpty)
+  if previewCut {
+    let view = try #require(strip)
+    let before = session.p
+    let offset = session.timeline.song.x(before.sections[1].startFrame, view.bounds.width)
+    func event(_ kind: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
+      let pt = view.convert(NSPoint(x: x, y: view.bounds.midY), to: nil)
+      try #require(root.hitTest(pt) === view)
+      return try #require(NSEvent.mouseEvent(
+        with: kind, location: pt, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    }
+    view.mouseDown(with: try event(.leftMouseDown, offset))
+    view.mouseDragged(with: try event(.leftMouseDragged, offset + 50))
+    try await Task.sleep(for: .milliseconds(120))
+    root.layoutSubtreeIfNeeded()
+    #expect(session.p == before)
+  }
   let bitmap = try #require(
     NSBitmapImageRep(
       bitmapDataPlanes: nil, pixelsWide: Int(root.bounds.width),
@@ -486,16 +556,28 @@ struct SilentTransport: Transport {
   try captureWaves(in: root, root: root, into: bitmap)
   let png = try #require(bitmap.representation(using: .png, properties: [:]))
   try png.write(to: url)
+  if previewCut { strip?.cancelOperation(nil) }
   window.contentViewController = nil
 }
 
-@MainActor private func checkTimeSurfaces(_ root: NSView, roll: Bool) throws {
+@MainActor private func checkTimeSurfaces(_ root: NSView, roll: Bool, sections: Bool) throws
+  -> SectionInputView?
+{
+  var strip: SectionInputView?
   var areas = [TimelineInput.Lane: CGRect]()
   // A collapsed mixer still produces a PNG, with names painted over gain controls.
   func checkMeter(_ view: LevelView) {
     #expect(view.bounds.width >= 40)
+    let frame = view.convert(view.bounds, to: root)
+    #expect(frame.minX >= 0 && frame.maxX <= root.bounds.width)
   }
   func visit(_ view: NSView) {
+    if let input = view as? SectionInputView {
+      let rect = input.convert(input.bounds, to: root)
+      strip = input
+      let middle = CGPoint(x: rect.midX, y: rect.midY)
+      #expect(root.hitTest(root.convert(middle, to: root.superview)) === input)
+    }
     if let meter = view as? LevelView { checkMeter(meter) }
     if let input = view as? TimelineInputView {
       let rect = input.convert(input.bounds, to: root)
@@ -508,10 +590,19 @@ struct SilentTransport: Transport {
   visit(root)
   #expect(areas.count == (roll ? 4 : 3))
   let wave = try #require(areas[.waveform])
-  #expect(wave.width >= 900)
+  if sections {
+    let view = try #require(strip)
+    let area = view.convert(view.bounds, to: root)
+    let overview = try #require(areas[.overview])
+    #expect(area.width == overview.width && area.minX == overview.minX && area.height >= 18)
+  } else {
+    #expect(strip == nil)
+  }
+  #expect(wave.width >= 900 && wave.maxX <= root.bounds.width)
   #expect(wave.height >= 56)
   for lane in roll ? [TimelineInput.Lane.roll, .ruler] : [.ruler] {
     let area = try #require(areas[lane])
     #expect(area.minX == wave.minX && area.width == wave.width)
   }
+  return strip
 }

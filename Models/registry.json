@@ -19,6 +19,15 @@
     "weightsLicenseSummary": "The Demucs maintainer says the htdemucs_6s weight license is unclear. The code license covers the code only.",
     "upstreamURL": "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th"
   }, {
+    "id": "bs_roformer_sw_6stem",
+    "displayName": "BS RoFormer SW Fixed · 6 stems",
+    "url": "https://github.com/jonkubis/BS-ROFO-SW-Fixed-CoreML/releases/download/v0.1.0/BS-ROFO-SW-Fixed-CoreML-v0.1.0.zip",
+    "sha256": "eb420c4fc20175fbfe9a7f32b8fef3ab1dd3a814915ae5db4b4ca29238519794",
+    "sizeBytes": 327642134,
+    "codeLicense": "MIT (Jon Kubis’s conversion and driver code only)",
+    "weightsLicenseSummary": "No license has been verified for jarredou’s model weights. Download only if permitted. Shedcraft extracts only the Core ML package and runs no code from the archive.",
+    "upstreamURL": "https://huggingface.co/jarredou/BS-ROFO-SW-Fixed"
+  }, {
     "id": "beat_this_final0",
     "displayName": "Beat This! · beats and downbeats",
     "url": "https://huggingface.co/jessengatai/supracut-beat-this/resolve/33fe1a5a3edb44f6063d71e549d8ea774a41eaa1/BeatThis.mlmodelc.zip",

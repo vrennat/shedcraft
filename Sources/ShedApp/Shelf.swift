@@ -10,6 +10,7 @@ import ShedCore
   let library: Library
   private(set) var entries = [LibraryEntry]()
   var removalFailure: String?
+  var recoveryNotice: (errors: [ProjectFormatError], folder: URL)?
   @ObservationIgnored private var queue: Task<Void, Never>?
 
   init(_ library: Library) { self.library = library }

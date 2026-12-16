@@ -43,3 +43,4 @@ conflict with `SPEC.md` or `SPEC-APPENDIX.md`, this file wins. Newest amendments
     engine selection from the app, projects and the telemetry in amendment 4.
     Other engines can return if a human listening test disagrees.
 12. **Build recording-synced notation and piano roll editing now** (Tanner). This supersedes the founding notation schedule for the native staff and guitar/bass tab viewer and editing transcribed notes in the piano roll. Keep edits with the song through analysis and include them in MusicXML and MIDI. Direct score and tab entry remain outside this change.
+13. **Version saved projects** (Tanner, 2026-12-15). This supersedes amendment 8 for project files. Shedcraft must recognize breaking changes and handle them gracefully. For 0.1.1, the implementation uses format 3, upgrades 0.1.0 projects on save and preserves the previous metadata. See [project compatibility](SPEC-APPENDIX.md#project-compatibility).

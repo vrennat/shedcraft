@@ -205,7 +205,7 @@ private struct LoopBar: View {
       ScrollView(.horizontal) {
         HStack(spacing: 5) {
           ForEach(s.p.savedLoops) { loop in
-            Button(loop.name) { s.select(loop.a, loop.b) }
+            Button(loop.name) { s.select(loop.a, loop.b, fixedRange: loop.fixedRange) }
               .tip(
                 loop.name,
                 "Loop from \(clockTime(loop.a, rate: s.rate)) to \(clockTime(loop.b, rate: s.rate))."
@@ -213,6 +213,19 @@ private struct LoopBar: View {
           }
         }
       }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
+      if let part = s.alternating {
+        Button {
+          s.alternate(nil)
+        } label: {
+          HStack(spacing: 5) {
+            Text(s.backingPass ? "Play" : "Listen").frame(width: 34)
+            Text(part.rawValue.capitalized).bold()
+            Image(systemName: "xmark").imageScale(.small)
+          }.foregroundStyle(Color.loopInk)
+        }
+        .accessibilityLabel("Stop alternating \(part.rawValue)")
+        .tip("Stop alternating", "Restore the stem mix. Mute or solo also ends alternating.")
+      }
       PracticeControls(s: s)
       markers
       TimelineControls(s: s)
@@ -239,7 +252,9 @@ private struct LoopBar: View {
 
   private var markers: some View {
     Menu {
-      Button("+ Section") { s.perform(.section) }
+      Button("Split Section at Playhead") { s.splitAtPlayhead() }
+      Divider()
+      Button("+ Section Marker") { s.perform(.section) }
       Button("+ Bar") { s.perform(.bar) }
       Button("+ Beat") { s.perform(.beat) }
       Section("Jump to marker") {
@@ -260,7 +275,7 @@ private struct LoopBar: View {
       Button("Save loop") {
         s.edit { p in
           let name = s.loopName.isEmpty ? "Loop \(p.savedLoops.count + 1)" : s.loopName
-          p.savedLoops.append(SavedLoop(name, p.a, p.b))
+          p.savedLoops.append(SavedLoop(name, p.a, p.b, fixedRange: p.fixedLoopRange))
         }
         s.loopName = ""
         saving = false

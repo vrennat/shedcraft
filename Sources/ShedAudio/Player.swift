@@ -1,27 +1,35 @@
 import AVFoundation
 import ShedCore
 import ShedDSP
+import Synchronization
 
 extension Project {
-  func settings(tone: Bool = false) -> ShedSettings {
+  func settings(tone: Bool = false, alternating: StemKind? = nil) -> ShedSettings {
     var s = ShedSettings()
+    if loop, !originalMix, let alternating,
+      stems.contains(where: { $0.kind == alternating }),
+      stems.contains(where: { $0.kind != alternating })
+    {
+      s.alternatingStem = Int32(alternating.slot + 1)
+    }
     let solo = stems.contains(where: \.isSoloed)
-    var voices = Array(repeating: ShedVoice(), count: Int(ShedStemCount))
     let config = resolvedPractice
     s.holdBeats = config.holdBeats
     s.restartBeats = Int32(config.countIn)
-    for stem in stems {
-      let i = stem.kind.slot
-      if stem.kind == config.target { s.targetStem = Int32(i + 1) }
-      if !originalMix { s.mask |= 1 << i }
-      voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
-      voices[i].offset = stem.alignmentOffsetFrames
-      if let equalizer = stem.equalizer { EQ.write(equalizer.applied, to: &s.stemBands, row: i) }
-      if !stem.isMuted && (!solo || stem.isSoloed) {
-        voices[i].gain = Float(pow(10, stem.gainDB / 20))
+    withUnsafeMutableBytes(of: &s.voices) { raw in
+      let voices = raw.bindMemory(to: ShedVoice.self)
+      for stem in stems {
+        let i = stem.kind.slot
+        if stem.kind == config.target { s.targetStem = Int32(i + 1) }
+        if !originalMix { s.mask |= 1 << i }
+        voices[i].pitch = (stem.followsGlobalPitch ? pitch : 0) + (stem.octaveUpMonitor ? 12 : 0)
+        voices[i].offset = stem.alignmentOffsetFrames
+        if let equalizer = stem.equalizer { EQ.write(equalizer.applied, to: &s.stemBands, row: i) }
+        if s.alternatingStem != 0 || (!stem.isMuted && (!solo || stem.isSoloed)) {
+          voices[i].gain = Float(pow(10, stem.gainDB / 20))
+        }
       }
     }
-    s.voices = (voices[0], voices[1], voices[2], voices[3], voices[4], voices[5])
     s.speed = speedRatio
     s.pitch = pitch
     s.bpm = bpm
@@ -44,6 +52,7 @@ extension Project {
 public struct Position: Sendable {
   public let armed, signalPresent: Bool
   public let frame: Int64, playing: Bool, speed: Double, count: Int
+  public var backingPass = false
 }
 
 public typealias StemAudio = [UUID: PCM]
@@ -69,7 +78,7 @@ private func stage(
 public struct AudioStartTimeout: LocalizedError {
   public var errorDescription: String? { "Shedcraft could not start audio output." }
   public var recoverySuggestion: String? {
-    "macOS did not answer the audio device. Check that an output is selected in System Settings > Sound, then try again. If it keeps happening, restart your Mac."
+    "If macOS is asking for microphone access, you can choose “Don’t Allow” for playback. Check the output in System Settings → Sound, then relaunch Shedcraft."
   }
 }
 
@@ -108,6 +117,109 @@ func offMain<T>(
   }
 }
 
+/// Core Audio can block on a route change, even for a latency query or stop.
+/// Keep device calls off the UI and serialize teardown behind pending queries.
+private final class DeviceOutput: Sendable {
+  private let queue = DispatchQueue(label: "org.shedcraft.output", qos: .userInitiated)
+  // The source node holds the graph, so transfer their ownership together.
+  // The render callback and UI polling never take the device lock.
+  private struct Device {
+    let engine = AVAudioEngine()
+    let node: AVAudioSourceNode
+    let graph: OpaquePointer
+    var changes: NSObjectProtocol?
+  }
+  private let device: Mutex<Device>
+  private let timing = Mutex((latency: 0.0, pending: false, closed: false))
+
+  // Called once during initialization. Player is the sole producer until close.
+  var graph: OpaquePointer { device.withLock { $0.graph } }
+  var latency: Double { timing.withLock { $0.latency } }
+
+  init(_ pcm: PCM) throws {
+    guard let ptr = shedCreate(pcm.rate, pcm.left, pcm.right, Int64(pcm.left.count)) else {
+      throw CocoaError(.featureUnsupported)
+    }
+    guard let format = AVAudioFormat(standardFormatWithSampleRate: pcm.rate, channels: 2),
+      let source = shedSourceNode(ptr, format)
+    else {
+      shedDestroy(ptr)
+      throw CocoaError(.featureUnsupported)
+    }
+    device = Mutex(Device(node: source, graph: ptr))
+    do {
+      let seconds = try device.withLock { output in
+        let engine = output.engine, node = output.node
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: node.outputFormat(forBus: 0))
+        engine.prepare()
+        try engine.start()
+        return engine.outputNode.presentationLatency
+      }
+      timing.withLock { $0.latency = seconds }
+    } catch {
+      tearDown()
+      throw error
+    }
+  }
+
+  func observeChanges() {
+    device.withLock { output in
+      output.changes = NotificationCenter.default.addObserver(
+        forName: .AVAudioEngineConfigurationChange, object: output.engine, queue: nil
+      ) { [weak self] _ in self?.refresh(reconfigure: true) }
+    }
+  }
+
+  func refresh(reconfigure: Bool = false) {
+    let schedule = timing.withLock { state in
+      guard !state.closed, reconfigure || !state.pending else { return false }
+      state.pending = true
+      return true
+    }
+    guard schedule else { return }
+    queue.async { [self] in
+      guard !timing.withLock({ $0.closed }) else { return }
+      let seconds = device.withLock { output in
+        // The default mixer follows the new hardware format when restarted.
+        if reconfigure && !output.engine.isRunning { try? output.engine.start() }
+        return output.engine.outputNode.presentationLatency
+      }
+      timing.withLock {
+        $0.latency = seconds
+        $0.pending = false
+      }
+    }
+  }
+
+  func close() {
+    timing.withLock { $0.closed = true }
+    queue.async { [self] in tearDown() }
+  }
+
+  private func tearDown() {
+    device.withLock { output in
+      if let changes = output.changes {
+        NotificationCenter.default.removeObserver(changes)
+        output.changes = nil
+      }
+      output.engine.stop()
+      output.engine.detach(output.node)
+      shedDestroy(output.graph)
+    }
+  }
+}
+
+struct OutputHealth {
+  private var lastBlock: Double?
+  private(set) var stalled = false
+
+  mutating func update(at time: Double, received: Bool) {
+    if received || lastBlock == nil { lastBlock = time }
+    stalled = time - (lastBlock ?? time) > 2
+  }
+}
+
 public final class Player {
   /// Starting the engine waits on CoreAudio, which can stall behind a system prompt or a slow
   /// device, so the app never does it on the main thread.
@@ -131,38 +243,26 @@ public final class Player {
   private var loaded = [StemKind: UUID]()
   public var renderFailed: Bool { shedFailed(graph) }
   private var clock = PlaybackClock()
-  /// Seconds from a block's host time to the speaker.
-  private var latency = 0.0
+  private let output: DeviceOutput
   private let graph: OpaquePointer
-  private let engine = AVAudioEngine()
-  private let node: AVAudioSourceNode
+  private var health = OutputHealth()
+  public var outputStalled: Bool { health.stalled }
   public init(_ track: Track) throws {
-    let pcm = track.pcm
-    guard let ptr = shedCreate(pcm.rate, pcm.left, pcm.right, Int64(pcm.left.count)) else {
-      throw CocoaError(.featureUnsupported)
-    }
-    graph = ptr
-    guard let format = AVAudioFormat(standardFormatWithSampleRate: pcm.rate, channels: 2),
-      let source = shedSourceNode(ptr, format)
-    else {
-      shedDestroy(ptr)
-      throw CocoaError(.featureUnsupported)
-    }
-    node = source
-    engine.attach(node)
-    engine.connect(node, to: engine.mainMixerNode, format: node.outputFormat(forBus: 0))
-    engine.prepare()
-    try engine.start()
-    latency = engine.outputNode.presentationLatency
+    output = try DeviceOutput(track.pcm)
+    graph = output.graph
+    output.observeChanges()
   }
   deinit {
     stopInput()
-    engine.stop()
-    engine.detach(node)
-    shedDestroy(graph)
+    output.close()
   }
   public func send(
     _ p: Project, audio: StemAudio = [:], tone: Bool, frame: Int64 = -1, playing: Int32 = -1
+  ) -> Bool {
+    send(p, audio: audio, tone: tone, frame: frame, playing: playing, alternating: nil)
+  }
+  public func send(
+    _ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32, alternating: StemKind?
   ) -> Bool {
     let timing = p.resolvedGrid
     if timing != stagedGrid {
@@ -171,8 +271,9 @@ public final class Player {
       stagedGrid = timing
     }
     // The device can change between plays.
-    if frame >= 0 || playing >= 0 { latency = engine.outputNode.presentationLatency }
-    return stage(graph, p, audio, &loaded) && shedSend(graph, p.settings(tone: tone), frame, playing)
+    if frame >= 0 || playing >= 0 { output.refresh() }
+    return stage(graph, p, audio, &loaded)
+      && shedSend(graph, p.settings(tone: tone, alternating: alternating), frame, playing)
   }
   /// Take the peaks without copying the equalizer's scope samples.
   public func meterPeaks() -> Levels {
@@ -197,8 +298,13 @@ public final class Player {
   public func poll(at time: Double) -> Position? {
     clock.expect(shedSerial(graph))
     var s = ShedStatus()
-    while shedPoll(graph, &s) { clock.add(s) }
-    return clock.position(at: time - latency)
+    var received = false
+    while shedPoll(graph, &s) {
+      received = true
+      clock.add(s)
+    }
+    health.update(at: time, received: received)
+    return health.stalled ? nil : clock.position(at: time - output.latency)
   }
 }
 

@@ -300,6 +300,14 @@ struct MeterFader: View {
     let track = CGRect(x: 0, y: 1, width: size.width, height: size.height - 2)
     let unity = x(GainTaper.position(of: 0))
     let handle = x(position)
+    var context = context
+    // Dense Auto mixes put the name across most of the fader. Leave the
+    // center open and show the handle and unity mark along both edges.
+    if size.width < 96 {
+      var edges = Path(CGRect(x: 0, y: 0, width: size.width, height: 6))
+      edges.addRect(CGRect(x: 0, y: size.height - 6, width: size.width, height: 6))
+      context.clip(to: edges)
+    }
     context.fill(
       Path(
         CGRect(x: min(unity, handle), y: track.maxY - 3, width: abs(handle - unity), height: 3)),

@@ -27,6 +27,24 @@ struct WelcomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       }
     }
+    .safeAreaInset(edge: .bottom) {
+      if let notice = shelf.recoveryNotice {
+        HStack(spacing: 12) {
+          if notice.errors.count > 1 {
+            Text("Shedcraft couldn’t open \(notice.errors.count) recovery copies. They’re still in the Recovery folder.")
+          } else if case .newer(let version) = notice.errors.first {
+            Text("Update Shedcraft to recover a project saved in format \(version).")
+          } else if let error = notice.errors.first {
+            Text("Couldn’t open a recovery copy. " + error.localizedDescription)
+          }
+          Button("Show in Finder") { NSWorkspace.shared.open(notice.folder) }
+          Button { shelf.recoveryNotice = nil } label: {
+            Image(systemName: "xmark")
+          }.buttonStyle(.plain).accessibilityLabel("Dismiss")
+        }
+        .font(.callout).padding()
+      }
+    }
     .background(Color.desk)
     .contentShape(Rectangle())
     .overlay {
@@ -327,7 +345,7 @@ private struct StemSketch: View {
       let decay: Double = exp(-Double(i % 12) / 5.0)
       let velocity = 0.55 + 0.4 * noise(i, 7)
       return CGFloat(decay * velocity * swell)
-    case .other: return CGFloat((0.3 + 0.55 * noise(i, 5)) * swell)
+    case .other, .horns, .strings, .organ, .synth: return CGFloat((0.3 + 0.55 * noise(i, 5)) * swell)
     }
   }
 }

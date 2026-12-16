@@ -6,7 +6,7 @@
 Learn songs by ear. Slow down a recording, loop a phrase, then solo the part
 you’re learning or mute it to play along.
 
-[**Download Shedcraft 0.1.0 for Mac**](https://github.com/vrennat/shedcraft/releases/download/v0.1.0/Shedcraft-0.1.0.dmg) · Apple silicon · macOS 26 or later
+[**Download Shedcraft for Mac**](https://github.com/vrennat/shedcraft/releases/latest) · Apple silicon · macOS 26 or later
 
 Open the disk image and drag Shedcraft to Applications. Or install with Homebrew.
 
@@ -20,10 +20,10 @@ To trust just this cask, run `brew trust --cask vrennat/tap/shedcraft`, then ret
 ## First use
 
 Open a recording with Command-O or drop it on the welcome window. The first
-import automatically downloads about 143 MB of [models](Models/registry.json)
-for notes (Basic Pitch), beats (Beat This!) and six stems (HTDemucs).
-Analysis runs on your Mac. Your audio stays there. Once the models are
-installed, you can analyze local recordings offline. After a network
+import downloads up to 143 MB of [models](Models/registry.json)
+for notes, beats and stem separation. The app includes its main instrument
+model, so you can separate a song even if the download fails. Once the
+models are installed, all analysis works offline. Your audio stays on your Mac. After a network
 interruption, a retry resumes from the last complete chunk. **Cancel**
 stops analysis and discards the current partial download.
 
@@ -33,7 +33,8 @@ use **Analyze → Detect Beats** or **Separate Stems** to retry, or press P
 and choose **Download Basic Pitch…** for notes.
 
 Shedcraft is early. Project formats and settings may change between versions.
-Keep your original recordings. Older projects may not open.
+Keep your original recordings. If you also use 0.1.0, choose **Save a Copy…**
+before editing an older project. That version may not recognize new instruments.
 
 ## Opening a song
 
@@ -50,8 +51,9 @@ To remove a song, click × or right-click and choose **Remove from Recents…**.
 If you confirm, the library deletes the recording’s saved loops, edits and mix. Your audio and any saved .shed projects stay on disk.
 
 The library lives in `~/Library/Application Support/Shedcraft/Library`.
-Shedcraft skips unreadable entries and moves an unreadable song package to
-`Set aside` before saving fresh state. If a library write fails, Shedcraft
+Shedcraft skips unreadable entries and moves corrupt song packages to
+`Set aside` before saving fresh state. If a song uses a newer project format,
+Shedcraft asks you to update and leaves the song in place. If a library write fails, Shedcraft
 warns you, tries to keep a recovery copy and asks you to save a project before
 leaving the song if the problem persists.
 
@@ -84,8 +86,23 @@ crash, choose **Recover** on launch and save the recovered copy as a new
 project. If Shedcraft loses access to the recording, select the original
 file again. Shedcraft verifies its contents and audio format.
 
+**Upgrading from 0.1.0** · Shedcraft 0.1.1 reads your existing projects.
+The first save or autosave in place writes format 3 and keeps the old metadata
+as `project-v2.json` inside the package. To use that snapshot in 0.1.0,
+duplicate the project in Finder, choose **Show Package Contents** on the copy
+and replace `project.json` there with `project-v2.json`. Avoid switching
+between app versions on the same library. The older app can move upgraded
+songs to `Set aside` and start a fresh mix.
+
 Command-E offers audio, chart and detected-note formats. Export audio to a
 new WAV or M4A file. The click, count-in and reference tone are monitor-only.
+
+To trade passes with the recording, loop a phrase and choose **Stems** in
+**Mix**. Open **…** on the part you want to learn, choose **Listen, then play**,
+and start playback. The first pass solos that part. The next plays the other
+parts so you can take its place. The speed trainer counts each pair as one pass.
+Click **×** beside the part name to return to your mix. Exports use your saved
+mix settings.
 
 ## Hands-free practice
 
@@ -124,12 +141,20 @@ Set the meter, tap a tempo and place bar one, or choose **Analyze → Detect Bea
 to lock it. Locked bars appear in orange. Use `[` and `]` to step by bar.
 
 **Analyze → Analyze Chords & Sections** charts the song on the current grid.
-Run it again after editing the timing. It uses Bass and Other, plus Guitar
-and Piano for six-part mixes. If a required part is missing or imported, it
+Run it again after editing the timing. It uses Bass and the accompanying
+instruments. If a required part is missing or imported, it
 uses the recording. You can do this offline with a manual grid.
 
 Click a section above the overview to loop it. `Option+[` and `Option+]`
-move the loop between sections.
+move the loop between sections. Drag a divider to a barline or hold Option
+while dragging for a free cut. Right-click a section to rename, split, merge
+or delete it. Deleting a section gives its time to a neighbor and keeps all
+the audio. For an exact cut, choose **Markers → Split Section at Playhead**.
+This also works before analysis.
+
+Loops made by clicking a section follow its boundaries, including saved loops.
+A–B ranges you draw yourself stay in place. Command-Z undoes one edit at a time.
+Once you edit the layout, running analysis again keeps your section boundaries.
 
 Press C to show or hide the chart. Choose Concert, Roman or Nashville, and
 use the Key menu to change the current section, key segment or whole song.
@@ -209,24 +234,25 @@ tempo, or run Detect Beats for a grid that follows tempo changes.
 
 ## Stems and pitch
 
-New songs split into **six stems** by default. Try Command-5 to hear Guitar
-on its own, then press it again and use Option-5 to practice over the rest of
-the band. Piano can pick up other instruments and audible artifacts. Compare
-it with the original before relying on it. At the default levels with flat
-EQ, the generated parts add up to the original recording because Other
-includes the difference left over after separation.
+New songs use **Auto**. Open **Mix** (or **Original**) at the bottom of the
+window to hear the original, switch channels, or choose a part. Auto keeps
+parts that sound active. **Other** holds the remainder, so with all faders
+at 0 dB and flat EQ, generated parts add back up to the recording.
 
-- Open **Mix** (or **Original**) at the bottom of the window to switch
-  between **Stems** and **Original**, or change channels. Click the amber
-  channel indicator to restore stereo.
-- For a four-part mix, choose **4 stems** and **Separate Again…**. This
-  downloads a separate model (79 MB) on first use and groups guitar and
-  piano into Other. Choose **6 stems** to split them out again.
-- A successful split replaces every part, including imported files.
-  Command-Z restores the previous set. To change just one part, choose
-  it under **Replace a stem with a file**. Open **…** beside that part
+- **Isolate Instrument** solos an existing part or extracts a new one from
+  Other. Click **S** to hear the band again or **M** to practice without
+  that part. A quiet instrument can be missed or leak into another part.
+- [Auto](docs/auto-stems.md) can separate drums, bass, vocals, guitar,
+  piano, horns, bowed strings, organ and synth. Try **Isolate Instrument**
+  if a part you want is missing.
+- Opening an older mix keeps its existing tracks. **Separate Again** runs
+  Auto on the original recording. If Auto misses a part with edits or a
+  practice target, Shedcraft keeps your previous mix.
+- **Replace from File…** changes one part. Open **…** beside that part
   for **Auto-align** (within two seconds) or **Offset in frames**.
-  Positive values delay the part.
+  Positive values delay the part. Imported tracks prevent a full split.
+  You can still isolate an instrument from an unmodified Other track.
+  Command-Z restores the previous mix.
 
 Drag a stem’s level bar to adjust its volume. Double-click to return to
 0 dB. Press E to open the equalizer. **All** shapes the whole mix. Choose a
@@ -252,7 +278,8 @@ Keep external stem originals. The project cache holds aligned WAVs and
 waveform peaks. If stem files are missing, the player uses the original
 recording until you separate again or reimport the missing parts.
 
-Model weights download separately from the app. The Demucs maintainer says
+The app includes a converted subset of [MVSep Mega](docs/auto-stems.md).
+It can also use a separately downloaded model. The Demucs maintainer says
 the [license for the weights is unclear](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#L319-L326).
 See the [six-stem model notes](docs/six-stem.md) for provenance and earlier
 measurements.
@@ -316,8 +343,9 @@ forbid commercial use or redistribution.
 
 The [release guide](docs/RELEASING.md) covers `scripts/release.sh`.
 
-Run `scripts/package-dmg.sh` without release variables for an ad-hoc signed local
-image in .build/distribution. Move an existing image before rerunning. For an
+Set `SHED_MEGA_PACKAGE` to the converted Mega.mlpackage as described in the
+[release guide](docs/RELEASING.md). Run `scripts/package-dmg.sh` without
+signing variables for an ad-hoc signed local image in .build/distribution. Move an existing image before rerunning. For an
 authorized release, SHED_DEVELOPER_ID selects a Developer ID Application
 identity and SHED_NOTARY_PROFILE selects a stored notarytool keychain profile.
 Supplying both submits the app and disk image to Apple, staples each ticket

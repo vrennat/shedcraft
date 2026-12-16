@@ -4,8 +4,11 @@ import ShedCore
 // A private package per session. Never use the user's original project as
 // a recovery destination, even if it still exists when the app relaunches.
 public struct RecoverySnapshot: Sendable {
-  public static let folder = URL.applicationSupportDirectory.appendingPathComponent(
-    "Shedcraft/Recovery")
+  #if SHED_PREVIEW
+  public static let folder = URL.applicationSupportDirectory.appending(path: "Shedcraft/Recovery (Auto preview)")
+  #else
+  public static let folder = URL.applicationSupportDirectory.appending(path: "Shedcraft/Recovery")
+  #endif
   public let url: URL
   public private(set) var state: Project?
 
@@ -42,7 +45,9 @@ public struct RecoverySnapshot: Sendable {
     self.state = state
   }
 
-  public static func pending(in folder: URL = folder) throws -> [Self] {
+  public static func pending(
+    in folder: URL = folder, incompatible: (ProjectFormatError) -> Void = { _ in }
+  ) throws -> [Self] {
     let fm = FileManager.default
     guard fm.fileExists(atPath: folder.path) else { return [] }
     try PackageStore.check(folder.deletingLastPathComponent(), directory: true)
@@ -51,9 +56,16 @@ public struct RecoverySnapshot: Sendable {
     return files.compactMap { url in
       guard url.pathExtension == "shed",
         UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil,
-        let lease = Lease(url), let project = try? PackageStore.read(url), lease.owns(url)
+        let lease = Lease(url)
       else { return nil }
-      return Self(url: url, state: project, lease: lease)
+      do {
+        let project = try PackageStore.read(url)
+        guard lease.owns(url) else { return nil }
+        return Self(url: url, state: project, lease: lease)
+      } catch let error as ProjectFormatError {
+        incompatible(error)
+      } catch {}
+      return nil
     }
   }
 

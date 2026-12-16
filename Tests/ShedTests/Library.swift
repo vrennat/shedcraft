@@ -143,13 +143,11 @@ private func same(_ a: URL?, _ b: URL) -> Bool {
   old.format = 0
   old.key = "p-" + UUID().uuidString
   try JSONEncoder().encode(old).write(to: entries.appending(path: old.key + ".json"))
-  // A project from an older format.
-  var stale = try await Track.open(file).project
-  stale.schemaVersion = 0
-  try JSONEncoder().encode(stale).write(to: package.appending(path: "project.json"))
+  // Truncated JSON is unreadable. Unsupported versions have a separate, protected path.
+  try Data("{".utf8).write(to: package.appending(path: "project.json"))
 
   #expect(library.entries().isEmpty)
-  #expect(library.state(for: hash) == nil)
+  #expect(try library.state(for: hash) == nil)
   _ = try await practice(file, in: dir, shelf: shelf) { session in
     #expect(session.track.diskState == nil)
     session.select(12000, 36000)
@@ -354,6 +352,17 @@ private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
   return (session, shelf)
 }
 
+@Test @MainActor func emptyRecoveryDoesNotBlockOpeningALaunchFile() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let document = PracticeDocument(shelf: Shelf(Library(folder: dir)), youtube: YouTubeImport())
+  document.window.isReleasedWhenClosed = false
+  document.offerRecovery(in: dir)
+  // Finder can deliver the URL in the same run-loop turn, before any task runs.
+  #expect(!document.loading)
+  _ = await document.quit().value
+}
+
 @Test @MainActor func songChangesRunOneAtATime() async {
   let changes = SongChanges()
   var log = [String]()
@@ -473,7 +482,7 @@ func anotherInstanceCannotOverwriteANewerLibrarySave(remembered: Bool) async thr
   await second.rememberNow()
 
   let hash = first.p.primarySource.sha256
-  #expect(library.state(for: hash) == first.p)
+  #expect(try library.state(for: hash) == first.p)
   #expect(second.libraryFailure != nil && second.dirty)
   second.ask = { _ in .alertThirdButtonReturn }
   #expect(!(await second.release()))
@@ -483,7 +492,7 @@ func anotherInstanceCannotOverwriteANewerLibrarySave(remembered: Bool) async thr
   try second.write(to: rescued, copy: false)
   await second.rememberNow()
   #expect(try PackageStore.read(rescued) == second.p)
-  #expect(library.state(for: hash) == first.p)
+  #expect(try library.state(for: hash) == first.p)
   #expect(Set(library.entries().map(\.summary.origin)) == [.file, .project])
   first.close()
   second.close()
@@ -505,7 +514,7 @@ func anotherInstanceCannotOverwriteANewerLibrarySave(remembered: Bool) async thr
   }
   await memory.settled()
   #expect(memory.failure == nil)
-  #expect(library.state(for: state.primarySource.sha256) == state)
+  #expect(try library.state(for: state.primarySource.sha256) == state)
   let reopened = try await Track.open(file, library: library)
   #expect(reopened.diskState == state)
 
@@ -517,7 +526,7 @@ func anotherInstanceCannotOverwriteANewerLibrarySave(remembered: Bool) async thr
   defer { session.close() }
   session.perform(.section)
   let deadline = ContinuousClock.now + .seconds(5)
-  while library.state(for: state.primarySource.sha256) != session.p, .now < deadline {
+  while try library.state(for: state.primarySource.sha256) != session.p, .now < deadline {
     try await Task.sleep(for: .milliseconds(100))
   }
   #expect(try await Track.open(file, library: library).diskState == session.p)
@@ -537,7 +546,7 @@ func anotherInstanceCannotOverwriteANewerLibrarySave(remembered: Bool) async thr
   defer { session.close() }
   await session.rememberNow()
   #expect(session.libraryFailure != nil)
-  #expect(library.state(for: session.p.primarySource.sha256) == session.p)
+  #expect(try library.state(for: session.p.primarySource.sha256) == session.p)
   try FileManager.default.removeItem(at: library.summaries)
   session.perform(.section)
   await session.rememberNow()
@@ -556,7 +565,7 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
   _ = try await practice(file, in: dir, shelf: shelf)
   await shelf.reload()
   let entry = try #require(shelf.entries.first)
-  let original = try #require(library.state(for: entry.id))
+  let original = try #require(try library.state(for: entry.id))
   var current = original
   var row = entry.summary
   if changedPackage {
@@ -570,7 +579,7 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
   shelf.remove(entry)
   #expect(shelf.entries.count == 1)
   await shelf.settled()
-  #expect(library.state(for: entry.id) == current)
+  #expect(try library.state(for: entry.id) == current)
   #expect(shelf.entries.first?.summary == row)
   #expect(shelf.removalFailure != nil)
   shelf.remove(try #require(shelf.entries.first))
@@ -599,5 +608,5 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
   enqueue(original)
   await memory.settled()
   #expect(memory.failure == nil)
-  #expect(library.state(for: original.primarySource.sha256) == original)
+  #expect(try library.state(for: original.primarySource.sha256) == original)
 }
