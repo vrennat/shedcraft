@@ -173,14 +173,14 @@ struct SilentTransport: Transport {
 
 private final class LevelProbe: PracticeInput {
   var inputRunning = false
-  var levels = [Float]()
+  var levels = [InputLevel]()
   func startInput() throws -> Bool {
     inputRunning = true
     return false
   }
   func stopInput() { inputRunning = false }
   func restartOnDropout(_ enabled: Bool) {}
-  func inputLevels() -> [Float] {
+  func inputLevels() -> [InputLevel] {
     defer { levels = [] }
     return levels
   }
@@ -227,7 +227,9 @@ private final class LevelProbe: PracticeInput {
   }
   try await panel("practice-start.png", light: false)
   for _ in 0..<12 {
-    probe.levels = [Float](repeating: 0.001, count: 1000) + [Float](repeating: 0.2, count: 2150)
+    probe.levels =
+      [InputLevel](repeating: .init(rest: 0.001), count: 1000)
+      + [InputLevel](repeating: .init(rest: 0.2), count: 2150)
     s.mic.update()
   }
   for light in [false, true] {

@@ -205,8 +205,25 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   beats steady. See [M3 verification](m3-verification.md).
 - Playing is judged from the mic level alone, 50 times a second: above
   −42 dBFS and at least twice the quietest level of the last minute, which
-  leaves out a fan or hum. Rests under three seconds count as playing. Speakers
-  count too, so the panel recommends headphones.
+  leaves out a fan or hum. Rests under three seconds count as playing.
+- Tanner put echo cancellation in scope on 2026-12-23, which the spec had left
+  out of v1. The timer now takes the song out of what the mic hears. Apple’s
+  voice processing stays off, because it is made for speech and would damage
+  instrument sound. `SpeakerEcho` is an adaptive filter that learns the path
+  from both output channels to the mic, over 0.4 seconds. Playing has to be
+  louder than a quarter of the song’s level at the mic. About 5 seconds of both
+  sounds can wait in memory, and nothing is saved or sent.
+- Simulated on 40-second excerpts of real songs, with one separated part as the
+  player. Settings were chosen on four songs and parts and checked on six more.
+  All ten: with nobody playing, 3.1 ± 1.8 s were counted, against 38.1 ± 4.7 s
+  before, and 3.6 ± 2.7 s in a room with a 0.5 s echo. Playing was found
+  99.2 ± 2.1% of the time (n=8, two parts play under 20 s there), and 87 ± 16%
+  at 30% of that level. Turning the volume up midway counted 7.3 ± 4.7 s.
+  Speakers driven into distortion remain the weak case, with 13.8 ± 16.3 s. A first version that compared averaged spectra failed
+  in the echoing room (32 s). No real room has been measured yet.
 - The session is kept in memory only. No level or audio is written to disk or
   sent. Auto-Restart and the session share one microphone, and either can run
   alone. The idle alert is off by default and sounds once per pause.
+- Local builds are signed with the Developer ID when the Mac has one (Tanner,
+  2026-12-23: no new microphone prompt for every build). macOS ties the
+  permission to the signature, and an ad-hoc signature changes with each build.

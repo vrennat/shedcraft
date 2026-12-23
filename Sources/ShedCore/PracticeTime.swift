@@ -1,3 +1,14 @@
+/// How loud 20 ms of the input were: the song coming back through speakers, and
+/// everything else.
+public struct InputLevel: Equatable, Sendable {
+  public var rest: Float
+  public var song: Float
+  public init(rest: Float, song: Float = 0) {
+    self.rest = rest
+    self.song = song
+  }
+}
+
 /// How much of a practice session was spent playing, judged only from how loud
 /// the input was in each 20 ms.
 public struct PracticeTime: Equatable, Sendable {
@@ -17,6 +28,9 @@ public struct PracticeTime: Equatable, Sendable {
   /// The quietest level in each of the last sixty seconds. A fan or amp hum
   /// louder than the silence level is the room, not the player.
   private var room = [Float](repeating: .infinity, count: 60)
+  /// The power of the song and of everything else over about 0.2 seconds.
+  private var song: Float = 0
+  private var rest: Float = 0
 
   public init() {}
 
@@ -25,17 +39,22 @@ public struct PracticeTime: Equatable, Sendable {
   public var idle: Double { Double(quiet) / Self.rate }
   public var share: Double { levels == 0 ? 0 : Double(played) / Double(levels) }
 
-  public mutating func hear(_ level: Float) {
+  public mutating func hear(_ input: InputLevel) {
+    let level = input.rest
     let second = levels / Int(Self.rate) % room.count
     if levels % Int(Self.rate) == 0 { room[second] = .infinity }
     room[second] = min(room[second], level)
     levels += 1
+    song = 0.9 * song + input.song * input.song
+    rest = 0.9 * rest + level * level
     if deaf > 0 {
       deaf -= 1
       quiet += 1
       return
     }
-    guard level >= max(Self.silence, 2 * room.min()!) else {
+    // A little of the song always stays in the rest, so the player has to be
+    // louder than a quarter of its level.
+    guard level >= max(Self.silence, 2 * room.min()!), rest >= song / 16 else {
       quiet += 1
       return
     }

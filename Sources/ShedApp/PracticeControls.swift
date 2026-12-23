@@ -9,12 +9,12 @@ protocol PracticeInput: AnyObject {
   func startInput() throws -> Bool
   func stopInput()
   func restartOnDropout(_ enabled: Bool)
-  func inputLevels() -> [Float]
+  func inputLevels() -> [InputLevel]
 }
 extension Player: PracticeInput {}
 
 /// Owns the microphone for the features that listen to it. It runs while any of
-/// them is on, and only its level is ever read.
+/// them is on. What it hears stays in memory for a few seconds at most.
 @MainActor @Observable final class MicControl {
   enum Use { case restart, timing }
   /// What the practice timer shows. It changes once a second at most.
@@ -300,7 +300,7 @@ struct PracticeSummary: View {
         ForEach([1, 2, 3, 5, 10, 15], id: \.self) { Text("After \($0) min").tag($0) }
       }
       .tip("Idle alert", "Plays a sound when you haven’t played for this long.")
-      Text("Rests under \(Int(PracticeTime.rest)) seconds count as playing. Use headphones, or the recording counts too.")
+      Text("Rests under \(Int(PracticeTime.rest)) seconds count as playing. Speakers work, but headphones are more exact.")
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }.padding(16).frame(width: 280)
   }

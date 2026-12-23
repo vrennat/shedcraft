@@ -228,24 +228,32 @@ public final class Player {
   }
   private var microphone: Microphone?
   public var inputRunning: Bool { microphone?.running == true }
+  private var echo = SpeakerEcho()
   public func startInput() throws -> Bool {
     stopInput()
     _ = inputLevels()
+    echo = SpeakerEcho()
     let input = try Microphone(graph: graph)
     microphone = input
+    shedTap(graph, true)
     return input.bluetooth
   }
   public func stopInput() {
     microphone = nil
     shedListen(graph, false)
+    shedTap(graph, false)
   }
   /// Restarts the loop when the playing stops.
   public func restartOnDropout(_ enabled: Bool) { shedListen(graph, enabled) }
-  /// The input's level for each 20 ms since the last call. Never its samples.
-  public func inputLevels() -> [Float] {
-    var levels = [Float](repeating: 0, count: 1024)
+  /// The input's level for each 20 ms since the last call, and how loud the song
+  /// is in it when it comes from speakers. Never the sound itself.
+  public func inputLevels() -> [InputLevel] {
+    var slice = ShedSlice()
+    while shedOutputSlice(graph, &slice) { echo.play(slice) }
+    while shedInputSlice(graph, &slice) { echo.hear(slice) }
+    var levels = [ShedLevel](repeating: ShedLevel(), count: 1024)
     let count = Int(shedInputLevels(graph, &levels, Int32(levels.count)))
-    return Array(levels.prefix(count))
+    return echo.levels(Array(levels.prefix(count)))
   }
   private var stagedGrid: BeatGrid?
   private var loaded = [StemKind: UUID]()

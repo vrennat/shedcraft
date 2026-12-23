@@ -137,8 +137,13 @@ when you haven’t played for 1 to 15 minutes, and again only after you’ve pla
 some more. It starts turned off.
 
 A session carries on when you open another song. The result is gone when you
-start the next session or quit. Use headphones, because the mic can’t tell a
-loud recording or click from your playing. A steady hum or fan is ignored.
+start the next session or quit. A steady hum or fan is ignored.
+
+You can play along with speakers. Shedcraft knows what it is playing and takes
+that out of what the mic hears. It learns your room in the first few seconds,
+which can count as playing. Headphones are more exact, above all when the
+speakers are loud enough to distort or you play much more quietly than they do.
+Mic Auto-Restart still needs headphones or a direct input.
 
 ## Timeline
 

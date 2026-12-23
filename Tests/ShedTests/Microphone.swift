@@ -42,12 +42,16 @@ private final class DeviceProbe: PracticeInput {
   }
   func stopInput() { inputRunning = false }
   var restarts = false
-  var levels = [Float]()
+  var levels = [InputLevel]()
   func restartOnDropout(_ enabled: Bool) { restarts = enabled }
-  func inputLevels() -> [Float] {
+  func inputLevels() -> [InputLevel] {
     defer { levels = [] }
     return levels
   }
+}
+
+private func levels(_ level: Float, _ count: Int) -> [InputLevel] {
+  [InputLevel](repeating: InputLevel(rest: level), count: count)
 }
 
 @Test @MainActor func microphoneLifecycle() async {
@@ -89,13 +93,13 @@ private final class DeviceProbe: PracticeInput {
   control.toggle(device, for: .timing) { true }
   await control.pending?.value
   #expect(control.timing && !control.enabled && device.inputRunning && !device.restarts)
-  device.levels = [0] + [Float](repeating: 0.1, count: 499)
+  device.levels = levels(0, 1) + levels(0.1, 499)
   control.update()
   #expect(control.summary == .init(elapsed: 10, playing: 9, percent: 100))
   // The second feature joins the running input.
   control.toggle(device) { true }
   #expect(control.enabled && device.restarts && device.starts == 1)
-  device.levels = [Float](repeating: 0, count: 50 * 61)
+  device.levels = levels(0, 50 * 61)
   control.update()
   control.update()
   #expect(alerts == 1)
@@ -110,7 +114,7 @@ private final class DeviceProbe: PracticeInput {
   await next.pending?.value
   #expect(!control.timing && !device.inputRunning && next.timing && other.inputRunning)
   // The first two seconds are left out as the alert’s own sound.
-  other.levels = [Float](repeating: 0.1, count: 50 * 29)
+  other.levels = levels(0.1, 50 * 29)
   next.update()
   #expect(next.summary?.elapsed == 100 && next.summary?.playing == 36)
   next.toggle(other, for: .timing) { true }
