@@ -58,6 +58,7 @@
 		68A087345EEDE75CC10405B6 /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFC1CF65625EE1332138C01 /* Layout.swift */; };
 		6D79946BE05303179823B283 /* Progression.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F82EB50A4DDF66742283AE /* Progression.swift */; };
 		6DA3DF196F06E5C40C670CD2 /* NoteEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400409A3C21518C6D8E3804E /* NoteEditing.swift */; };
+		6FDFF58B076B1A234749415D /* Leftovers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 409E2DA19155763B08936458 /* Leftovers.swift */; };
 		71D6C5D9004DD9F71F4AAC9A /* ChartExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F32E328A55C79B5DABF8931 /* ChartExport.swift */; };
 		785B1687893C023BEAAB5F2C /* PracticeControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA96B5832DF9467EBACFDB8C /* PracticeControls.swift */; };
 		79CA4EC9B48BCE8726B1A655 /* PracticeTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF788C54D02211FDCC14E9B4 /* PracticeTime.swift */; };
@@ -220,6 +221,7 @@
 		3E0AE49A559CA687CA07455E /* FeedbackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackView.swift; sourceTree = "<group>"; };
 		3F879FD66053F60CB5D0A169 /* PCM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCM.swift; sourceTree = "<group>"; };
 		400409A3C21518C6D8E3804E /* NoteEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditing.swift; sourceTree = "<group>"; };
+		409E2DA19155763B08936458 /* Leftovers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Leftovers.swift; sourceTree = "<group>"; };
 		445F8F2415318F0517DD2ADE /* Pedals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pedals.swift; sourceTree = "<group>"; };
 		4739A52F5D8CBA903FCD7AB3 /* SectionEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionEditing.swift; sourceTree = "<group>"; };
 		47639A73B626F1912DDEEA2E /* PitchNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchNote.swift; sourceTree = "<group>"; };
@@ -357,6 +359,7 @@
 				BB5A980360C108B409C7B9AB /* Harmony.swift */,
 				DF17CF25309C3A0FD80EFA6C /* InstrumentOverlap.swift */,
 				C412F0932B7AD53457385097 /* KeyChanges.swift */,
+				409E2DA19155763B08936458 /* Leftovers.swift */,
 				E699E9E65B90BDEEEAC79B4E /* Mega.swift */,
 				503E40FA23261A06F722F4EF /* Models.swift */,
 				F8DAE04AB2B0A584F7ED5DA2 /* NoteMIDI.swift */,
@@ -728,6 +731,7 @@
 				5F7CCCB90E98F3C75DD20487 /* Harmony.swift in Sources */,
 				873DE5D96BFAAD0654B7D264 /* InstrumentOverlap.swift in Sources */,
 				CB51B471381A4073EDC69F3F /* KeyChanges.swift in Sources */,
+				6FDFF58B076B1A234749415D /* Leftovers.swift in Sources */,
 				CAA65E307DC404FC547855AA /* Mega.swift in Sources */,
 				55FE69B107E675564F2E2990 /* Models.swift in Sources */,
 				AB96667441BF98E8F4962EC2 /* NoteMIDI.swift in Sources */,

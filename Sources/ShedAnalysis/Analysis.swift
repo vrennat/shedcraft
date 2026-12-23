@@ -99,12 +99,14 @@ public actor AnalysisActor {
     let six = stems.contains {
       SeparationModel(rawValue: $0.track.generatorID)?.sources.contains(.piano) == true
     }
+    // Fixed layouts always have Other. Auto drops it when nothing is left over.
     let adaptive = stems.contains { $0.track.generatorID == StemTrack.residualID }
+      || !stems.contains { $0.track.kind == .other }
     let kinds: [StemKind] = adaptive
       ? stems.map(\.track.kind).filter { ![.drums, .bass, .vocals].contains($0) }
       : six ? [.other, .guitar, .piano] : [.other]
     let parts = kinds.compactMap { stem($0, in: stems, source: source) }
-    guard parts.count == kinds.count else { return nil }
+    guard !parts.isEmpty, parts.count == kinds.count else { return nil }
     return parts.dropFirst().reduce(parts[0]) { mix, part in
       PCM(rate: source.sampleRate, left: vDSP.add(mix.left, part.left),
           right: vDSP.add(mix.right, part.right))

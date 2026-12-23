@@ -3,7 +3,8 @@
 Starting with 0.1.1, Auto builds a mixer for each recording. Click **S** to
 solo a detected part or choose **Mix → Isolate Instrument** to look for a
 quieter one. Existing projects keep their saved layouts and shortcuts.
-New projects can have up to nine instrument faders plus Other.
+New projects can have up to nine instrument faders, plus Other when there
+is something for it to hold.
 
 ## How it works
 
@@ -62,21 +63,73 @@ and noted that the training audio has separate rights holders. See
   in that comparison so a synth playing the bass line is less likely to
   displace it. A far quieter copy still loses to the louder instrument.
   These thresholds are heuristics.
-- Other is the sample-aligned remainder after subtracting the selected estimates.
-  An explicit isolation can split that remainder again. It keeps unrelated
+- What remains after subtracting the selected estimates is sample-aligned.
+  Auto keeps it as Other if it holds an instrument. Otherwise it is room
+  sound, leakage and the model's own error, and goes back to the parts.
+  See [Other](#other) for the rule. A recording with a single part keeps Other.
+- An explicit isolation can split Other again. It keeps unrelated
   audio files and settings and solos the new part. For Strings, Auto
   listens to the original recording for bass context. It checks how much
   of that estimate is still in Other and limits the amount it removes
   in each quarter-second interval. If the evidence is too weak, it leaves
-  the existing mix alone. A user-supplied or shifted
+  the existing mix alone. Without Other, Auto splits the whole recording
+  again and adds the requested part if most of it isn't in another fader
+  already. This takes as long as a full split and needs a mix without
+  imported parts. A user-supplied or shifted
   Other cannot be split in place. Removing the solo restores the full mix.
   Prior edits to Other still apply to the new remainder. A full split stops
   if it would discard an edited part or the current practice target.
 - A saved Auto layout records the exact parts and their providers. Opening it
   needs the cached WAV files, not a running model. Missing audio falls back to
-  original playback. The release uses the regular library and recovery folder.
+  original playback. Versions before this change can't open a project whose
+  Auto mix has no Other. The release uses the regular library and recovery folder.
   Keep a separate copy if a project needs to open in 0.1.0. The developer
   preview script still isolates its library and opens projects as copies.
+
+### Other
+
+Through 0.1.1, Other was always there and held whatever the parts left behind.
+When Auto had a fader for every instrument, that was mostly room sound and
+error, roughly 12 to 25 dB below the mix. It sounded like reverb.
+
+`Leftovers` compares the remainder with the parts in 93 ms windows. A part
+explains sound at its own frequencies, and for half a second after it stops,
+because a room keeps sounding. Auto subtracts that much power from the
+remainder and measures the loudest four seconds of what is left, between
+200 Hz and 16 kHz. Above −19 dB relative to the mix, Other stays as it is.
+Below 200 Hz, a gap is nearly always a missed bass note or a drum still
+ringing, so it doesn't count as an instrument.
+
+If Other goes, each part takes a share of every frequency in every window, in
+proportion to the fourth root of its power there. The shares add up to one,
+and the parts add up to the recording as before (−142 dB error or lower).
+
+The rule was set on 32 made-up songs of 24 seconds and then run once on 32
+others. They were mixed from instrument loops in recorded rooms, with other
+loops and rooms in the second set. Half the songs had an instrument without
+a fader, such as harmonica, harp, sitar or congas. All used Mega with Basic.
+
+| 32 unseen songs | Other kept | Other returned |
+| --- | ---: | ---: |
+| With an instrument that has no fader | 10 | 6 |
+| Without one | 2 | 14 |
+
+In the six songs with an extra instrument that lost Other, most of that
+instrument had gone to another fader. Its squared correlation with Other was
+0.15 or less.
+
+On the 20 songs that lost Other, the parts scored 0.12 ± 0.68 dB better than
+before against each part with its room sound (n = 76). The worst lost 2.36 dB
+and the best gained 2.14 dB. In the 12 songs that kept Other, returning it
+would have cost the parts 1.92 ± 2.66 dB (n = 47).
+
+The 200 Hz limit came later. On one real four-minute song, a few missed low
+notes had kept an Other that was otherwise reverb. Adding the limit removed it
+and changed none of the 64 decisions. That is the only real song tested so far.
+
+On the tuning songs we also tried cleaning an Other that stays, by returning
+only what the parts explain. It changed Other by 0.10 ± 0.50 dB (n = 13) and the
+parts by 0.00 ± 0.23 dB (n = 51), so Auto leaves it alone.
 
 ## Local measurements
 

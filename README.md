@@ -264,12 +264,15 @@ tempo, or run Detect Beats for a grid that follows tempo changes.
 
 New songs use **Auto**. Open **Mix** (or **Original**) at the bottom of the
 window to hear the original, switch channels, or choose a part. Auto keeps
-parts that sound active. **Other** holds the remainder, so with all faders
-at 0 dB and flat EQ, generated parts add back up to the recording.
+parts that sound active. **Other** appears when there is an instrument Auto
+has no fader for. If all that's left is room sound and leakage, Auto gives it
+back to the parts it came from and leaves Other out. Either way, with all
+faders at 0 dB and flat EQ, generated parts add back up to the recording.
 
 - **Isolate Instrument** solos an existing part or extracts a new one from
-  Other. Click **S** to hear the band again or **M** to practice without
-  that part. A quiet instrument can be missed or leak into another part.
+  Other. Without Other, it splits the recording again to look for the part.
+  Click **S** to hear the band again or **M** to practice without that part.
+  A quiet instrument can be missed or leak into another part.
 - [Auto](docs/auto-stems.md) can separate drums, bass, vocals, guitar,
   piano, horns, bowed strings, organ and synth. Try **Isolate Instrument**
   if a part you want is missing.
