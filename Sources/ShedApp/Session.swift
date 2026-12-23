@@ -757,6 +757,12 @@ extension Player: Transport {
       catch { message = "Tempo change would lose a locked bar." }
     }
   }
+  func scaleBeats(doubling: Bool) {
+    edit { project in
+      do { try project.scaleBeats(doubling: doubling) }
+      catch { message = error.localizedDescription }
+    }
+  }
   func setMeter(_ meter: Meter) {
     edit { project in
       do { try project.setMeter(meter) }
