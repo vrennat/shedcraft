@@ -797,7 +797,11 @@ extension Player: Transport {
         chosen.octaves += doubling ? 1 : -1
         // They cancel out, so the estimate counts again. It may have arrived in between.
         if !chosen.tempo, let estimatedTempo, project.bpm != estimatedTempo.bpm {
+          // A new tempo moves the sections to its bars, but scaling leaves them in place.
+          let sections = project.sections
+          project.sections = []
           Self.fill(&project, from: estimatedTempo, keeping: chosen)
+          project.sections = sections
         }
       } catch { message = error.localizedDescription }
     }

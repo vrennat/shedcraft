@@ -318,13 +318,15 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
 - Both refuse a result outside 20 to 400 BPM, the range of a manual tempo, except
   that **÷2** can always take back an earlier **×2**.
   Recents used to hide a song outside it, and now lists it without a tempo.
-- Four independent reviews (Codex, gpt-6.3-astra) found ten, twelve, ten and five
-  defects, among them sections that moved, a locked bar that detecting again
+- Five independent reviews (Codex, gpt-6.3-astra) found ten, twelve, ten, five and
+  three defects, among them sections that moved, a locked bar that detecting again
   dropped or renumbered, and estimates that undo, the library or a saved file
-  lost. Each one that was fixed has a test. Claude kept four as they are. Two are
+  lost. Each one that was fixed has a test. Claude kept six as they are. Two are
   by design: a manual tempo doesn't pass on its scaling, and one without a stored
-  grid ignores sections. Two are rare and lose no edit: undoing a **÷2** made
-  while the tempo was estimated has no redo if the estimate is the same tempo,
-  and an estimate that a locked bar rules out is dropped without a message. One
+  grid ignores sections. Four are rare and lose no edit: undoing a **÷2** made
+  while the tempo was estimated has no redo if the estimate is the same tempo; an
+  estimate that a locked bar rules out is dropped without a message; and, as in
+  0.1.1, a song keeps 120 BPM when it is closed during the estimate after bar one
+  was set, or when a practice setting changes while a reopened import resumes. One
   more test applies random edits to 2,000 songs and checks that nothing the
   player placed moves.

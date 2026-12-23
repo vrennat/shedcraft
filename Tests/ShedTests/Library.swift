@@ -800,6 +800,49 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
   }
 }
 
+/// Analysis can place sections on the doubled beats before they are halved again.
+@Test(arguments: [nil, Meter(3, 4)])
+@MainActor func scalingBackKeepsSections(meter: Meter?) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  let session = Session(
+    try await Track.open(file), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  let start = session.p
+  if let meter { session.setMeter(meter) }
+  session.scaleBeats(doubling: true)
+  session.applyEstimate(.init(bpm: 97, barOne: 24000), startedWith: start)
+  #expect(session.p.bpm == 240)
+  let bars = session.p.resolvedGrid.beats.filter(\.isDownbeat).map(\.sourceFrame)
+  let end = session.p.primarySource.frameCount
+  let cut = try #require(bars.first { $0 > end / 3 })
+  session.edit {
+    $0.sections = [
+      SongSection(startFrame: 0, endFrame: cut, label: "A"),
+      SongSection(startFrame: cut, endFrame: end, label: "B"),
+    ]
+    $0.a = 0
+    $0.b = cut
+    $0.loop = true
+    $0.savedLoops = [SavedLoop("A", 0, cut)]
+  }
+  let before = session.p
+  try #require(before.sections.count == 2 && before.savedLoops.count == 1)
+  session.scaleBeats(doubling: false)
+  #expect(session.p.bpm == 97 && session.p.grid == 24000)
+  #expect(session.p.sections == before.sections && session.p.savedLoops == before.savedLoops)
+  #expect(session.p.a == before.a && session.p.b == before.b)
+  // The song can still be scaled either way.
+  for doubling in [true, false, false, true] {
+    #expect(session.p.canScaleBeats(doubling: doubling))
+    session.scaleBeats(doubling: doubling)
+    #expect(session.p.sections == before.sections && session.p.savedLoops == before.savedLoops)
+  }
+  #expect(session.p.bpm == 97 && session.p.grid == 24000)
+}
+
 /// Saving while the tempo is estimated doesn't make the provisional tempo final.
 @Test @MainActor func savingWhileEstimatingKeepsTheEstimate() async throws {
   let dir = try temporary()
