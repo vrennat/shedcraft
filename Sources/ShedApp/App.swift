@@ -301,6 +301,7 @@ final class PracticeWindow: NSWindow {
   let preferences = Preferences()
   let shelf: Shelf
   private let youtube: YouTubeImport
+  private let practice: PracticeLedger
   var session: Session? {
     didSet { preferences.current.session = session }
   }
@@ -308,9 +309,10 @@ final class PracticeWindow: NSWindow {
   /// one before left.
   let changes = SongChanges()
   var loading: Bool { changes.busy }
-  init(shelf: Shelf, youtube: YouTubeImport) {
+  init(shelf: Shelf, youtube: YouTubeImport, practice: PracticeLedger = .shared) {
     self.shelf = shelf
     self.youtube = youtube
+    self.practice = practice
     super.init()
   }
   override func makeWindowControllers() {
@@ -358,6 +360,8 @@ final class PracticeWindow: NSWindow {
   func quit() -> Task<Bool, Never> {
     changes.run { [self] in
       guard await leave() else { return false }
+      // Closing the song saved its practice time, unless another copy was saving.
+      practice.save()
       await shelf.settled()
       return true
     }

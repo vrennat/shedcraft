@@ -64,7 +64,7 @@ public struct PracticeLog: Sendable {
       for (key, time) in days {
         var total = contents.days[key] ?? Day()
         total += time
-        // A rest counts as playing once the playing resumes, which can be the next day.
+        // Another copy can have cleared the file since a rest that counts as playing.
         total.playing = min(total.playing, total.elapsed)
         guard total.isValid else { throw CocoaError(.fileWriteUnknown) }
         contents.days[key] = total

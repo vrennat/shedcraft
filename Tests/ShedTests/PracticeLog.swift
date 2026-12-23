@@ -191,7 +191,8 @@ extension PracticeLog {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }
     let log = PracticeLog(folder: dir)
-    var now = midnight + start, here = zone
+    // Each batch arrives just after its last level passed.
+    var now = midnight + start + 0.09, here = zone
     let practice = Practice(PracticeLedger(log) { (now, here) })
     await practice.start()
     practice.hear(silence(1) + sound(1499)) { now += 0.1 }
@@ -204,20 +205,26 @@ extension PracticeLog {
   }
 }
 
-/// A rest that ends just after midnight can’t give the new day more playing than time.
+/// A rest counts on the day it happened, once the playing after it shows it was one.
 @Test @MainActor func restOverMidnight() async throws {
-  let dir = try temporary()
-  defer { try? FileManager.default.removeItem(at: dir) }
-  let log = PracticeLog(folder: dir)
   let zone = try #require(TimeZone(identifier: "America/Los_Angeles"))
   let midnight = Date(timeIntervalSince1970: 1_773_039_600)
-  var now = midnight - 10
-  let practice = Practice(PracticeLedger(log) { (now, zone) })
-  await practice.start()
-  practice.hear(silence(1) + sound(399) + silence(125) + sound(75)) { now += 0.1 }
-  practice.control.stop()
-  let days = try log.week(to: midnight, in: zone).days.suffix(2).map(\.time)
-  #expect(days.map(\.elapsed) == [10, 2] && days[1].playing == 2 && days[0].playing >= 7)
+  // Seconds of rest before midnight, and of playing before it that count.
+  for (rest, playing) in [(2, 9), (3, 6)] {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let log = PracticeLog(folder: dir)
+    var now = midnight - 10 + 0.09
+    let practice = Practice(PracticeLedger(log) { (now, zone) })
+    await practice.start()
+    practice.hear(
+      silence(50) + sound((9 - rest) * 50) + silence(rest * 50) + silence(rest == 3 ? 5 : 0)
+        + sound(100)
+    ) { now += 0.1 }
+    practice.control.stop()
+    let days = try log.week(to: midnight, in: zone).days.suffix(2).map(\.time)
+    #expect(days == [.init(elapsed: 10, playing: playing), .init(elapsed: 2, playing: 2)])
+  }
 }
 
 /// Another copy of Shedcraft is saving at that moment.
@@ -246,6 +253,45 @@ extension PracticeLog {
   second.control.stop()
   #expect(!ledger.failed)
   #expect(try log.week().total.elapsed == 60)
+}
+
+/// The lock was held when the window closed, and is free again when the app quits.
+@Test @MainActor func quittingSavesWhatClosingCouldNot() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let log = PracticeLog(folder: dir.appending(path: "Practice"))
+  let ledger = PracticeLedger(log)
+  let practice = Practice(ledger)
+  await practice.start()
+  try FileManager.default.createDirectory(at: log.folder, withIntermediateDirectories: true)
+  practice.hear(silence(50) + sound(29 * 50))
+  let folder = open(log.folder.path, O_RDONLY | O_DIRECTORY)
+  try #require(flock(folder, LOCK_EX | LOCK_NB) == 0)
+  practice.control.stop()
+  #expect(ledger.failed)
+  close(folder)
+  let document = PracticeDocument(
+    shelf: Shelf(Library(folder: dir)), youtube: YouTubeImport(), practice: ledger)
+  document.window.isReleasedWhenClosed = false
+  #expect(await document.quit().value)
+  #expect(!ledger.failed)
+  #expect(try log.week().total == .init(elapsed: 30, playing: 29))
+}
+
+/// A rest from before Clear doesn’t come back as playing.
+@Test @MainActor func clearingDuringARest() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let log = PracticeLog(folder: dir)
+  try log.add(.init(elapsed: 60, playing: 30))
+  let ledger = PracticeLedger(log)
+  let practice = Practice(ledger)
+  await practice.start()
+  practice.hear(silence(50) + sound(350) + silence(145))
+  ledger.clear()
+  practice.hear(sound(50) + silence(250))
+  practice.control.stop()
+  #expect(try log.week().total == .init(elapsed: 6, playing: 1))
 }
 
 @Test @MainActor func clearingLeavesNothingBehind() async throws {

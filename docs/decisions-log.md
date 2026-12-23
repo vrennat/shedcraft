@@ -289,12 +289,17 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   changes or the app quits. A crash loses a minute at most, and a session past
   midnight counts for both days. Time that could not be saved stays in the ledger
   for the next save, also when that is another session or song, until the app
-  quits. **Clear…** drops it along with the file.
-- A short rest counts as playing once the playing resumes, so it can end on the
-  day after it began. A day never gets more playing than time.
-- An independent review (Codex, gpt-6.3-astra) of the first version, in which each
-  song kept its own unsaved time, found five ways to lose, misdate, double or
-  bring back time. The ledger replaced it, and each has a test.
+  has quit. **Clear…** drops it along with the file.
+- The ledger counts in the timer’s own steps of 20 ms, not in seconds, so a short
+  rest counts as playing on the day it happened, also when it runs past midnight,
+  and one from before **Clear…** doesn’t come back. An update takes 0.004 ms
+  (median of 590, M4 Pro).
+- Two independent reviews (Codex, gpt-6.3-astra) found five and seven defects in
+  earlier versions, which kept unsaved time per song and then in whole seconds.
+  Each that was fixed has a test. Claude kept three as they are: clearing while a
+  second copy of the app runs leaves that copy’s last minute, sound that waited
+  for a stalled app counts when it is read, and a file edited by hand to hold the
+  same date twice loses one of them.
 - A file that is damaged or from a newer version is left as it is until the
   player clears it.
 - The file is read and written on the main thread. With ten years of daily

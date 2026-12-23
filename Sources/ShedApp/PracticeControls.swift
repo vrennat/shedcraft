@@ -35,8 +35,6 @@ extension Player: PracticeInput {}
   /// The practice session under way, or the last one.
   private(set) var summary: Summary?
   @ObservationIgnored private var time = PracticeTime()
-  /// How much of the session the ledger has.
-  @ObservationIgnored private var counted = PracticeLog.Day()
   let ledger: PracticeLedger
   /// Keeps the timer and its alert running while another app is in front.
   @ObservationIgnored private var activity: (any NSObjectProtocol)?
@@ -69,10 +67,7 @@ extension Player: PracticeInput {}
   /// Takes in the levels since the last call and counts their time.
   private func hear() {
     guard timing, let input else { return }
-    for level in input.inputLevels() { time.hear(level) }
-    let now = PracticeLog.Day(elapsed: Int(time.elapsed), playing: Int(time.playing))
-    ledger.add(.init(elapsed: now.elapsed - counted.elapsed, playing: now.playing - counted.playing))
-    counted = now
+    ledger.hear(input.inputLevels().map { time.hear($0) })
     publish()
   }
 
@@ -112,7 +107,6 @@ extension Player: PracticeInput {}
     }
     if use == .timing {
       time = PracticeTime()
-      counted = .init()
       summary = nil
     }
     start(use, on: device, permission: permission)
@@ -124,7 +118,6 @@ extension Player: PracticeInput {}
     // Stopping can hear a little more, so it comes first.
     if timing { previous.stop() }
     time = previous.time
-    counted = previous.counted
     summary = previous.summary
     guard timing else { return }
     start(.timing, on: device) { true }
@@ -371,7 +364,7 @@ struct PracticeHistory: View {
           Text(unreadable ? "Could not read your practice history." : "Could not update your practice history.")
             .fixedSize(horizontal: false, vertical: true)
           Spacer()
-          if unreadable { clear }
+          if week?.hasAny != true { clear }
         }
       }
     }
