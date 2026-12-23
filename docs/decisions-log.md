@@ -321,8 +321,8 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
 - Both refuse a result outside 20 to 400 BPM, the range of a manual tempo, except
   that **÷2** can always take back an earlier **×2**.
   Recents used to hide a song outside it, and now lists it without a tempo.
-- Six independent reviews (Codex, gpt-6.3-astra) found ten, twelve, ten, five, three
-  and five defects, among them sections that moved, a locked bar that detecting again
+- Seven independent reviews (Codex, gpt-6.3-astra) found ten, twelve, ten, five,
+  three, five and one defects, among them sections that moved, a locked bar that detecting again
   dropped or renumbered, and estimates that undo, the library or a saved file
   lost. Each one that was fixed has a test. Claude kept eight as they are. Two are
   by design: a manual tempo doesn't pass on its scaling, and one without a stored

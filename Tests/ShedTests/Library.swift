@@ -777,8 +777,14 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
     session.scaleBeats(doubling: doubling)
   }
   #expect(session.p == provisional && session.chosen.isEmpty)
+  // The buttons come on with the estimate, not a moment before.
+  var enabled: Task<Double, Never>?
+  withObservationTracking { _ = session.estimating } onChange: {
+    MainActor.assumeIsolated { enabled = Task { session.p.bpm } }
+  }
   await estimate.value
   let start = session.p
+  #expect(await enabled?.value == start.bpm)
   #expect(abs(start.bpm - 97) < 0.5 && session.canScaleBeats(doubling: true))
   session.scaleBeats(doubling: true)
   #expect(session.p.bpm == 2 * start.bpm && session.p.grid == start.grid && !session.chosen.isEmpty)

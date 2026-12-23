@@ -746,20 +746,22 @@ extension Player: Transport {
   /// nor dirties the document, unless that was already saved with the provisional tempo.
   @discardableResult func estimateTempo() -> Task<Void, Never> {
     let start = p
-    let found = findTempo()
-    return Task { [weak self] in
-      guard let found = await found.value else { return }
-      self?.applyEstimate(found, startedWith: start)
+    return findTempo { session, found in
+      if let found { session.applyEstimate(found, startedWith: start) }
     }
   }
-  /// Takes about 0.05 seconds for a song of four minutes.
-  func findTempo() -> Task<TempoEstimate.Result?, Never> {
+  /// Takes about 0.05 seconds for a song of four minutes. `use` runs before anything can
+  /// see that the estimate is in.
+  func findTempo(
+    _ use: @escaping @MainActor (Session, TempoEstimate.Result?) -> Void
+  ) -> Task<Void, Never> {
     let pcm = track.pcm
     estimating = true
     return Task { [weak self] in
       let found = await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value
-      self?.estimating = false
-      return found
+      guard let self else { return }
+      use(self, found)
+      estimating = false
     }
   }
 
