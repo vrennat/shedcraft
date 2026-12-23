@@ -10,6 +10,7 @@ protocol PracticeInput: AnyObject {
   func stopInput()
   func restartOnDropout(_ enabled: Bool)
   func inputLevels() -> [InputLevel]
+  func forgetInput()
 }
 extension Player: PracticeInput {}
 
@@ -47,7 +48,8 @@ extension Player: PracticeInput {}
 
   func stop() {
     hear()
-    if timing { endSession() }
+    if timing { finishSummary() }
+    ledger.save()
     pending?.cancel()
     pending = nil
     input?.stopInput()
@@ -72,9 +74,9 @@ extension Player: PracticeInput {}
   }
 
   func clearHistory() {
-    // What the input still holds is from before, too.
-    hear()
     ledger.clear()
+    // What the input still holds is from before, too.
+    if !ledger.failed { input?.forgetInput() }
   }
 
   /// Takes in the latest levels and notices an input that went away.
@@ -98,10 +100,9 @@ extension Player: PracticeInput {}
   private func publish() {
     if summary?.elapsed != latest.elapsed { summary = latest }
   }
-  private func endSession() {
+  private func finishSummary() {
     // A rest can have turned into playing since the last whole second.
     if summary != nil { summary = latest }
-    ledger.save()
   }
 
   func toggle(
@@ -113,7 +114,10 @@ extension Player: PracticeInput {}
     if uses.contains(use) {
       update()
       guard uses.remove(use) != nil else { return }  // The input had gone away.
-      if use == .timing { endSession() }
+      if use == .timing {
+        finishSummary()
+        ledger.save()
+      }
       if uses.isEmpty { return stop() }
       if use == .timing { rest() } else { listen() }
       return
@@ -146,7 +150,7 @@ extension Player: PracticeInput {}
     }
     if let input {
       // Levels from before the session are not part of it.
-      if use == .timing { _ = input.inputLevels() } else { listen() }
+      if use == .timing { input.forgetInput() } else { listen() }
       return
     }
     message = ""

@@ -406,3 +406,40 @@ func restartsWithARealSong() throws {
     }
   }
 }
+
+/// What the mic delivered before `forget` never comes out, wherever it waits. Nothing after
+/// it is lost.
+@Test(arguments: [false, true]) func forgettingWhatTheMicHeard(processed: Bool) async throws {
+  let silence = [Float](repeating: 0, count: 48000)
+  let graph = try #require(shedCreate(48000, silence, silence, 48000))
+  defer { shedDestroy(graph) }
+  shedTap(graph, true)
+  let listener = Listener(graph: graph)
+  defer { listener.stop() }
+  var heard = 0
+  func hear(_ level: Float, _ blocks: Int) {
+    let sound = [Float](repeating: level, count: 960)
+    for _ in 0..<blocks {
+      shedInput(graph, sound, sound, 960, 48000, 100 + Double(heard) / 50)
+      heard += 1
+    }
+  }
+  // These wait to have the song taken out, because nothing was played yet.
+  hear(0.5, 10)
+  if processed { try await Task.sleep(for: .milliseconds(100)) }
+  listener.forget()
+  hear(0.25, 1)
+  hear(0, 9)
+  var (l, r) = (silence, silence)
+  for i in 0..<heard + 5 { shedRenderAt(graph, &l, &r, 960, 100 + Double(i) / 50) }
+  // Pushes the last of them out.
+  hear(0, 5)
+  var levels = [InputLevel]()
+  let end = ContinuousClock.now + .seconds(5)
+  while levels.count < 10, ContinuousClock.now < end {
+    levels += listener.take()
+    try await Task.sleep(for: .milliseconds(5))
+  }
+  #expect(levels.count >= 10 && levels.count <= 15)
+  #expect(levels.first?.rest == 0.25 && levels.dropFirst().allSatisfy { $0.rest == 0 })
+}

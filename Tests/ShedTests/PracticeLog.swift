@@ -18,6 +18,7 @@ private final class Mic: PracticeInput {
     defer { levels = [] }
     return levels
   }
+  func forgetInput() { levels = [] }
 }
 /// The first level is quiet, so the rest stand out from the room.
 private func playing(_ seconds: Int) -> [InputLevel] {
@@ -276,6 +277,24 @@ extension PracticeLog {
   #expect(await document.quit().value)
   #expect(!ledger.failed)
   #expect(try log.week().total == .init(elapsed: 30, playing: 29))
+}
+
+@Test @MainActor func closingTheSongTriesAgain() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let log = PracticeLog(folder: dir)
+  let ledger = PracticeLedger(log)
+  let practice = Practice(ledger)
+  await practice.start()
+  practice.hear(playing(30))
+  let folder = open(dir.path, O_RDONLY | O_DIRECTORY)
+  try #require(flock(folder, LOCK_EX | LOCK_NB) == 0)
+  practice.control.toggle(practice.device, for: .timing) { true }
+  #expect(ledger.failed)
+  close(folder)
+  practice.control.stop()
+  #expect(!ledger.failed)
+  #expect(try log.week().total.elapsed == 30)
 }
 
 /// A rest from before Clear doesn’t come back as playing.

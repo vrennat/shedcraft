@@ -294,10 +294,15 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   rest counts as playing on the day it happened, also when it runs past midnight,
   and one from before **Clear…** doesn’t come back. An update takes 0.004 ms
   (median of 590, M4 Pro).
-- **Clear…** first takes in what the mic has heard so far, so none of it counts
-  afterwards.
-- Three independent reviews (Codex, gpt-6.3-astra) found five, seven and three
-  defects in earlier versions. The first kept unsaved time per song, the second
+- **Clear…** also leaves out what the mic has heard and the timer hasn’t counted
+  yet, including sound that still waits to have the song taken out. Mic
+  Auto-Restart hears it all the same. A session that starts while Auto-Restart is
+  on begins the same way.
+- The summary of a session is about that session, not the history. It keeps
+  counting through **Clear…**, and drops its own fraction of a second, which the
+  day’s total keeps.
+- Four independent reviews (Codex, gpt-6.3-astra) found five, seven, three and
+  four defects in earlier versions. The first kept unsaved time per song, the second
   counted whole seconds. Each that was fixed has a test. Claude kept four as they are: clearing while a
   second copy of the app runs leaves that copy’s last minute, sound that waited
   for a stalled app counts when it is read, a file edited by hand to hold the same

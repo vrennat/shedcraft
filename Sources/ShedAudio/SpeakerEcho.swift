@@ -37,7 +37,8 @@ final class SpeakerEcho {
   private var output = [Int64: ShedSlice]()
   private var last: Int64 = -1
   private var silentBlocks = partitions
-  private var waiting = [ShedLevel]()
+  /// Levels to return once the sound around them is known.
+  private(set) var waiting = [ShedLevel]()
   /// What the newest blocks are made of.
   private var shares = [Int64: Share]()
   private struct Share {

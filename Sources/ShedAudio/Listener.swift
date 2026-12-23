@@ -9,10 +9,15 @@ import Synchronization
 final class Listener: Sendable {
   /// About 20 seconds.
   private static let kept = 1024
-  /// Used only while `echo` is locked.
+  /// Used only while `ear` is locked.
   private nonisolated(unsafe) let graph: OpaquePointer
+  private struct Ear {
+    let echo = SpeakerEcho()
+    /// How many of the next levels to keep to itself, see `forget`.
+    var skip = 0
+  }
   /// Nil once the listener has stopped.
-  private let echo = Mutex<SpeakerEcho?>(SpeakerEcho())
+  private let ear = Mutex<Ear?>(Ear())
   private let levels = Mutex([InputLevel]())
   private let timer: any DispatchSourceTimer
 
@@ -32,7 +37,7 @@ final class Listener: Sendable {
   /// Returns when the graph is no longer in use.
   func stop() {
     timer.cancel()
-    echo.withLock { $0 = nil }
+    ear.withLock { $0 = nil }
   }
 
   /// The levels since the last call.
@@ -43,9 +48,24 @@ final class Listener: Sendable {
     }
   }
 
+  /// Leaves out everything heard before this call, including what still waits to have
+  /// the song taken out. The loop restart hears it all the same.
+  func forget() {
+    ear.withLock { ear in
+      guard let echo = ear?.echo else { return }
+      _ = hear(graph, echo)
+      ear?.skip = echo.waiting.count
+      levels.withLock { $0 = [] }
+    }
+  }
+
   private func listen() {
-    let new = echo.withLock { echo in echo.map { hear(graph, $0) } ?? [] }.map(\.input)
-    levels.withLock { $0 = ($0 + new).suffix(Self.kept) }
+    ear.withLock { ear in
+      guard let echo = ear?.echo, let skip = ear?.skip else { return }
+      let new = hear(graph, echo).map(\.input)
+      ear?.skip = max(0, skip - new.count)
+      levels.withLock { $0 = ($0 + new.dropFirst(skip)).suffix(Self.kept) }
+    }
   }
 }
 
