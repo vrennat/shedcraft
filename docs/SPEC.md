@@ -29,7 +29,7 @@ Shedcraft is a free, open-source, native macOS practice and ear-transcription ap
 | `AN-02` | M3 | the first tester #2 | Beat-aligned chords (bundled CQT-Viterbi DSP; optional `BTC` download), key estimate, inline edit, per-section Roman progressions + Concert/Roman/Nashville toggle. | Emits beat-snapped `ChordEvent`s; `-2 st` global shift transposes Concert labels (`Fm7` to `Ebm7`) with Roman fixed; measure and report WCSR on CC0 Billboard subset. |
 | `AN-03` | M3 | the first tester #1 | Beat-synchronous chroma self-similarity + Foote novelty downbeat-aligned repetition blocks (`A`, `B`, `C`, user-renamable). | Sections tile `[0, frameCount]` contiguously on downbeats with `0` overlap; clicking any section block sets `activeLoop` to `[startFrame, endFrame]`. |
 | `NT-01` | M3 | the first tester #4 | Playhead-synced section/bar Chord Chart, vector PDF print, MusicXML 4.0 (`<harmony>`, `<rehearsal>`) and tempo-mapped MIDI export. | `.musicxml` passes MusicXML 4.0 XSD validation and opens in MuseScore 4 with bars, chords, and rehearsal marks; `.mid` opens with tempo map and markers. |
-| `PR-01` | M4 | the first tester #7 | Stem-gated mic auto-restart (headphones/DI): arms after `>= 2` player onsets; fades + count-in restarts loop on mid-phrase silence while target stem mask `E(t) = 1`. | Scripted envelope suite: `0` restarts unarmed, during rests (`E(t) = 0`), or monotonic sustain decay; restarts on mid-phrase dropout; `VoiceProcessingIO == false`. |
+| `PR-01` | M4 | the first tester #7 | Stem-gated mic auto-restart (headphones, DI or speakers): arms after `>= 2` player onsets; fades + count-in restarts loop on mid-phrase silence while target stem mask `E(t) = 1`. | Scripted envelope suite: `0` restarts unarmed, during rests (`E(t) = 0`), or monotonic sustain decay; restarts on mid-phrase dropout; `VoiceProcessingIO == false`. |
 | `SP-01` | M5 | Base, the first tester #4 | Bar-aligned Metal CQT spectrogram piano roll + on-demand bundled `Basic Pitch` (Core ML) note contours on stem/loop; raw or beat-quantized `.mid` export. | Piano roll stays horizontally aligned with waveform barlines across zoom levels; `.mid` opens in MuseScore 4; measure and report inference time (`n=5`, mean ± sd). |
 
 ### 1.2 the first tester Traceability, Baseline Omissions & v1 Non-Goals
@@ -85,10 +85,11 @@ Separate `AVAudioPlayerNode`s cannot hold sub-millisecond phase alignment across
 
 ### 3.4 Stem-Gated Mic Auto-Restart (`PR-01`, M4)
 
-v1 scopes `PR-01` to **headphones or direct instrument/line input** (zero speaker bleed):
+`PR-01` listens through **headphones, a direct instrument/line input, or speakers**. Headphones and direct input have no speaker bleed and are the most exact:
 1. **Input hygiene:** Set `AVAudioInputNode.isVoiceProcessingEnabled = false` so macOS voice processing does not attenuate sustained notes. Warn if the selected input is a Bluetooth headset mic (which drops Bluetooth output from stereo A2DP to mono HFP) and recommend a built-in or USB mic.
 2. **Expected-Activity Mask `E(t) in {0, 1}`:** Pre-compute a `50 Hz` RMS envelope per stem. For the muted/targeted stem, `E(t) = 1` where stem RMS exceeds an adaptive noise floor (`-40 dBFS` default) and `0` on rests (`E(t) = 1` across the loop when no stems exist).
 3. **Arming & dropout:** Each loop pass starts unarmed and arms after `>= 2` distinct player note onsets. While armed and `E(t) = 1`, if player RMS stays below the silence floor—and is not a smooth, monotonically decaying sustain—for the hold window (`1.5` beats default, clamped `[450 ms, 1200 ms]`), fade playback over `80 ms`, play a `2-beat` tempo-matched count-in, and restart at `activeLoop.startFrame`.
+4. **Speakers (Tanner, 2026-12-23):** `SpeakerEcho` takes the song out of the input before step 3. What it leaves behind scales with the song, so the silence floor rises to `35%` of the song’s level at the mic, but never above `25%` of the player’s own recent level, and a note must reach `50%` of the song’s level and `70%` of its level at that instant. Nothing arms until about `6 s` of the song has been heard. An input that falls silent while the song is loud has no bleed in it, and steps 1–3 apply unchanged.
 
 ### 3.5 Persistence Essentials & Single-Window UX
 
@@ -125,7 +126,7 @@ There is no infrastructure-only `M0`. Every milestone ships a runnable `Shedcraf
 - **Exit Gates:** All §1.1 checks for `AN-01..03`, `NT-01`. Measure and report: full-track analysis wall-clock time (`n=5`, mean ± sd) and chord WCSR on CC0 McGill Billboard subset. **Human gate:** the first tester charts and exports chords for a song he is learning.
 
 ### M4 — Stem-Gated Mic Auto-Restart & Practice Polish
-- **Deliverables:** `PR-01` (headphones/DI duplex input with `VoiceProcessingIO = false`, Bluetooth HFP mic warning banner, `50 Hz` stem Expected-Activity Mask `E(t)`, `>= 2`-onset arming, sustain-decay guard, hold timer, `80 ms` fade + count-in + loop restart, UI controls for target stem, dropout beats, count-in beats).
+- **Deliverables:** `PR-01` (headphones/DI/speaker duplex input with `VoiceProcessingIO = false`, Bluetooth HFP mic warning banner, `50 Hz` stem Expected-Activity Mask `E(t)`, `>= 2`-onset arming, sustain-decay guard, hold timer, `80 ms` fade + count-in + loop restart, UI controls for target stem, dropout beats, count-in beats).
 - **Exit Gates:** All §1.1 checks for `PR-01`. Measure and report: trigger-to-count-in latency (`n=10`, mean ± sd). **Human gate:** the first tester practices a loop hands-free via headphones or audio interface and tunes default hold/count-in thresholds.
 
 ### M5 — Basic Pitch Piano Roll, Release Packaging & Final v1 Sign-Off

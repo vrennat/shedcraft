@@ -77,7 +77,7 @@ private func hear(_ time: inout PracticeTime, _ level: Float, _ seconds: Double,
   half.withUnsafeBufferPointer { shedInput(g, $0.baseAddress!, $0.baseAddress!, 960, 48000, 1) }
   quiet.withUnsafeBufferPointer { shedInput(g, $0.baseAddress!, $0.baseAddress!, 480, 48000, 0) }
   half.withUnsafeBufferPointer { shedInput(g, $0.baseAddress!, $0.baseAddress!, 480, 48000, 0) }
-  var levels = [ShedLevel](repeating: ShedLevel(level: -1, slice: -2), count: 8)
+  var levels = [ShedLevel](repeating: ShedLevel(level: -1, slice: -2, pass: 0), count: 8)
   #expect(shedInputLevels(g, &levels, 8) == 2)
   #expect(levels[0].level == 0.5 && abs(levels[1].level - 0.35355) < 0.0001 && levels[2].level == -1)
   // Only a block with a host time says when it was.

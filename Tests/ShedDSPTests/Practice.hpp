@@ -10,6 +10,9 @@ struct Trial {
   ShedSettings s{};
   ShedStatus status{};
   double clock = 1;
+  // The song in the input, and whether the room is known.
+  float song = 0;
+  bool loud = true, learned = true;
   Trial() {
     std::fill_n(mix, length, .25f);
     graph = shedCreate(hz, mix, mix, length);
@@ -54,6 +57,10 @@ struct Trial {
 #ifndef RTSAN
     watching = false;
 #endif
+    ShedLevel heard;
+    while (shedInputLevels(graph, &heard, 1))
+      shedHear(graph, {heard, std::sqrt(std::max(0.f, heard.level * heard.level - song * song)),
+                       song, loud, learned});
   }
   void play(float level, int windows = 1) {
     while (windows--) {
@@ -61,6 +68,8 @@ struct Trial {
       render(tick);
     }
   }
+  // The player or what is left of the song, on top of the song.
+  void over(float level, int windows = 1) { play(std::hypot(song, level), windows); }
   void phrase() {
     play(.2f, 5);
     play(0, 3);
@@ -179,6 +188,44 @@ void practice() {
     assert(t.status.count == 0 && t.status.frame == t.s.a);
     for (int i = 0; i < 3; ++i)
       assert(out[i * beat + 1] > .01f);
+  }
+  for (int scenario = 0; scenario < 5; ++scenario) {
+    // Speakers. The song never stops, and leaves a little when taken out.
+    Trial t;
+    t.song = .2f;
+    t.learned = scenario != 1;
+    t.start();
+    t.over(0, 10);
+    // Traces of drums are not notes. Neither is anything softer than the song.
+    for (int i = 0; i < 4; ++i) {
+      t.over(scenario == 2 ? .12f : .3f, 5);
+      t.over(.02f, 5);
+    }
+    assert(t.status.armed == (scenario != 2) && !t.status.restarts);
+    if (scenario == 3) { // Still there, only softer.
+      t.over(.09f, 60);
+      assert(t.status.signalPresent && !t.status.restarts);
+    } else if (scenario == 4) { // Short traces only slow it down.
+      for (int i = 0; i < 6; ++i) {
+        t.over(.02f, 8);
+        t.over(.1f, 2);
+      }
+      assert(t.status.restarts == 1);
+    } else {
+      t.over(.02f, 60);
+      assert(t.status.restarts == (scenario == 0));
+    }
+  }
+  for (int loud = 0; loud <= 1; ++loud) {
+    // Headphones, before the room is known. A silent input shows that the song
+    // is not in it, unless the song is just soft.
+    Trial t;
+    t.learned = false;
+    t.start();
+    t.phrase();
+    t.loud = loud;
+    t.play(0, 39);
+    assert(t.status.restarts == loud);
   }
   double sum = 0, sum2 = 0;
   for (int i = 0; i < 10; ++i) {

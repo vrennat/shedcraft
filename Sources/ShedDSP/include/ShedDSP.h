@@ -81,15 +81,28 @@ bool shedStageBeats(AudioTransportGraph *, const int64_t *frames, const bool *so
                     int64_t count);
 // Stop the input producer before disabling or destroying the graph.
 void shedListen(AudioTransportGraph *, bool enabled);
-// The input's RMS level over 20 ms, and the slice it ended in, or -1 when the
-// host time is unknown.
+// The input's RMS level over 20 ms, the slice it ended in, or -1 when the host
+// time is unknown, and the pass over the loop it belongs to.
 typedef struct {
   float level;
   int64_t slice;
+  uint64_t pass;
 } ShedLevel;
 // Take the levels since the last call, oldest first. One consumer thread.
 // About 20 seconds are kept.
 int shedInputLevels(AudioTransportGraph *, ShedLevel *levels, int capacity);
+// What is known about a level.
+typedef struct {
+  ShedLevel level;
+  // The level without the song, and the song's own over about 0.2 seconds.
+  float rest, song;
+  // The app plays about as loud as it did lately.
+  bool loud;
+  // Enough of the song was heard to trust `rest` and `song`.
+  bool learned;
+} ShedHeard;
+// Hand a level back to the loop restart, on the same thread and in the same order.
+void shedHear(AudioTransportGraph *, ShedHeard heard);
 // `time` is the host time of the first sample in seconds, 0 when unknown.
 void shedInput(AudioTransportGraph *, const float *left, const float *right,
                int frames, double inputRate, double time);

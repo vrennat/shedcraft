@@ -38,8 +38,22 @@ final class SpeakerEcho {
   private var last: Int64 = -1
   private var silentBlocks = partitions
   private var waiting = [ShedLevel]()
-  /// The share of the newest blocks' level that is not the song, and the song's.
-  private var shares = [Int64: InputLevel]()
+  /// What the newest blocks are made of.
+  private var shares = [Int64: Share]()
+  private struct Share {
+    /// Of the level, how much is not the song, and how much is. While the app is
+    /// learning, taking the song out can add more than it takes.
+    var rest: Float = 1
+    var song: Float = 0
+    var loud = true
+  }
+  /// The song's power in the input over about 0.2 seconds.
+  private var recent: Float = 0
+  /// The loudest block played, forgotten over a minute.
+  private var loudest: Float = 0
+  /// Blocks the path was learned from. It takes about 6 seconds.
+  private var lessons = 0
+  private static let enough = 300
 
   deinit {
     vDSP_DFT_DestroySetup(forward)
@@ -49,9 +63,16 @@ final class SpeakerEcho {
   func hear(_ slice: ShedSlice) { heard.append(slice) }
   func play(_ slice: ShedSlice) { output[slice.index] = slice }
 
+  struct Level {
+    /// For the loop restart.
+    var heard: ShedHeard
+    /// For practice time.
+    var input: InputLevel
+  }
+
   /// Takes in new levels and returns those the sound around them is known for. The
   /// newest may wait for the next call.
-  func levels(_ new: [ShedLevel]) -> [InputLevel] {
+  func levels(_ new: [ShedLevel]) -> [Level] {
     let known = output.keys.max() ?? -1
     var done = 0
     // The output is normally ahead. After half a second it is not coming.
@@ -63,11 +84,19 @@ final class SpeakerEcho {
     output = output.filter { $0.key >= last }
 
     waiting += new
-    var result = [InputLevel]()
+    var result = [Level]()
     for level in waiting {
       if level.slice > last, waiting.count - result.count <= 50 { break }
-      let share = shares[level.slice] ?? InputLevel(rest: 1)
-      result.append(InputLevel(rest: level.level * share.rest, song: level.level * share.song))
+      let share = shares[level.slice] ?? Share()
+      let power = level.level * level.level * (1 - share.rest * share.rest)
+      recent = 0.9 * recent + 0.1 * power
+      let rest = level.level * min(1, share.rest)
+      result.append(
+        Level(
+          heard: ShedHeard(
+            level: level, rest: rest, song: max(0, recent).squareRoot(), loud: share.loud,
+            learned: lessons >= Self.enough),
+          input: InputLevel(rest: rest, song: level.level * share.song)))
     }
     waiting.removeFirst(result.count)
     shares = shares.filter { $0.key > last - 50 }
@@ -85,6 +114,12 @@ final class SpeakerEcho {
     }
     advance(to: slice.index)
     last = slice.index
+    let playing = max(
+      vDSP.rootMeanSquare(Self.channel(0, of: output[last])),
+      vDSP.rootMeanSquare(Self.channel(1, of: output[last])))
+    loudest = max(0.9995 * loudest, playing)
+    var share = Share(loud: playing >= 0.5 * loudest)
+    defer { shares[last] = share }
     // Nothing to take out, and nothing to learn from.
     guard silentBlocks < Self.partitions else { return }
     let microphone = Self.channel(0, of: slice)
@@ -92,10 +127,11 @@ final class SpeakerEcho {
     let rest = vDSP.subtract(microphone, song)
     let level = vDSP.rootMeanSquare(microphone)
     if level > 0 {
-      shares[slice.index] = InputLevel(
-        rest: min(1, vDSP.rootMeanSquare(rest) / level), song: vDSP.rootMeanSquare(song) / level)
+      share.rest = vDSP.rootMeanSquare(rest) / level
+      share.song = vDSP.rootMeanSquare(song) / level
     }
     learn(from: rest)
+    lessons += 1
   }
 
   private func advance(to index: Int64) {

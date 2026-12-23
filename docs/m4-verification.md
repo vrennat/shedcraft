@@ -99,3 +99,5 @@ devices. Check the dot, keyboard shortcut, MIDI learn, count-in and fade
 by ear. Measure physical latency with loopback. After M5 the first tester
 should practice real phrases with rests and sustains and tune the hold
 and count-in defaults. Noise, bleed and soft attacks may change detection.
+Repeat through speakers in a real room: stop mid-phrase, play softly, and
+leave the loop running with nobody playing.

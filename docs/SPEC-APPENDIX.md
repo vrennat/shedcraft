@@ -292,7 +292,7 @@ with the desired backup. Later edits are absent from that snapshot.
 | `v1.x` | `PR-07` | Rolling practice take ring buffer & A/B | Pre-allocated 3-pass mic buffer to audition last pass vs target stem; Sparkle 2 updater. |
 | `v1.x` | `NT-04` | Timed lyric / text blocks | Bar-anchored text/lyric lane imported or typed alongside chord blocks. |
 | `v2` | `NT-03` | Integrated notation & guitar tab editor | Step-time/MIDI entry, key-aware enharmonics, fretboard solver, blended synth ([DECISIONS.md](DECISIONS.md#L10)). |
-| `Later` | `PR-03..06` | Speaker AEC for Auto-Restart, wake words, knocks, heatmaps, Earned Tempo, Wait Mode | Frozen-PBFDAF room calibration, `SFSpeechRecognizer` wake words, double-knock triggers, stumble heatmaps, mastery speed steps, online-DTW (`pymatchmaker`) Wait Mode. |
+| `Later` | `PR-03..06` | Wake words, knocks, heatmaps, Earned Tempo, Wait Mode | `SFSpeechRecognizer` wake words, double-knock triggers, stumble heatmaps, mastery speed steps, online-DTW (`pymatchmaker`) Wait Mode. |
 
 **Name candidates checked (2026-12-13):** Search template validated first against 6 known-positive collisions (`Earshed`, `Headchart`, `Shedloop`, `Stavecraft`, `EarBench`, `Pinblock`, all disqualified). **Shedcraft** *(working choice)*: zero music/audio/software hits (physical garden-shed builders only). **Staffwright**: zero hits across industries. **PickupBar**: zero app hits (`Pickup Music` lesson site exists). **Chartbench**: academic LLM chart benchmark only. **BarCue**: billiard cues only.
 

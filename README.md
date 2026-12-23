@@ -107,7 +107,7 @@ mix settings.
 
 ## Hands-free practice
 
-Use headphones or a direct instrument input. Choose the input in macOS Sound
+Headphones or a direct instrument input work best. Choose the input in macOS Sound
 settings. A Bluetooth headset mic can switch playback to mono. Prefer the
 built-in mic or a USB interface.
 
@@ -143,7 +143,9 @@ You can play along with speakers. Shedcraft knows what it is playing and takes
 that out of what the mic hears. It learns your room in the first few seconds,
 which can count as playing. Headphones are more exact, above all when the
 speakers are loud enough to distort or you play much more quietly than they do.
-Mic Auto-Restart still needs headphones or a direct input.
+Mic Auto-Restart works the same way. Through speakers it starts listening after
+about 6 seconds, needs notes at least half as loud as the song at the mic, and
+misses a stop now and then rather than restarting while you play.
 
 ## Timeline
 
