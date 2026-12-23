@@ -46,7 +46,7 @@ public struct BeatGrid: Codable, Equatable, Sendable {
   public private(set) var beats: [BeatAnchor]
   /// How many times the player doubled detected beats, or halved them if negative. Detecting
   /// again keeps that choice. Absent otherwise, and in a manual grid.
-  fileprivate var octave: Int?
+  fileprivate(set) var octave: Int?
 
   // 20 to 400 BPM is a little over four.
   private static let octaves = -5...5
