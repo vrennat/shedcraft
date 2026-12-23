@@ -227,11 +227,10 @@ extension Session {
   /// only while the timing is still the default or the estimate, never over a
   /// tempo or bar one set by hand.
   @discardableResult func resumeImport() -> Task<Void, Never> {
-    let pcm = track.pcm
     let start = p
+    let finding = start.beatGrid == nil ? findTempo() : nil
     return Task { [weak self] in
-      let found = start.beatGrid == nil
-        ? await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value : nil
+      let found = await finding?.value
       guard let self, !suspended else { return }
       let estimated = found.map { $0.bpm == start.bpm && $0.barOne == start.grid } ?? false
       let fresh = start.bpm == Project.defaultBPM && start.grid == 0

@@ -288,7 +288,9 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   objection is that a wrong pulse doesn't say where the new barlines go. A
   detected 2/4 becomes 4/4 with the same barlines. In any other meter each bar
   turns into two, or two bars into one. **÷2** starts a new pair of bars at each
-  section and locked bar. A meter that the player chose stays.
+  section and locked bar. A meter that the player chose stays, and so does a bar
+  one that the player placed, even if a section shortly before it then no longer
+  starts on a barline.
 - Neither moves a section or a loop, not even one that is off the beat.
 - **÷2** after **×2** gives the earlier beats and bars back exactly. Doubled
   barlines carry a mark for this, because one bar of an odd length would
@@ -313,20 +315,24 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
 - While a new recording opens, the session records whether the player has set the
   tempo or bar one. The estimate fills in the rest, and beats are then not
   detected on their own. Comparing values could not tell: bar one can be marked
-  at the start of the recording, where it was anyway. **×2** and **÷2** cancel
-  out here too, so the estimate counts again after both.
+  at the start of the recording, where it was anyway. **×2** and **÷2** wait for
+  the estimate, which takes 0.05 seconds for a song of four minutes and 0.12 for
+  ten (median of 5, M4 Pro). Three reviews had found faults in combining them.
 - Both refuse a result outside 20 to 400 BPM, the range of a manual tempo, except
   that **÷2** can always take back an earlier **×2**.
   Recents used to hide a song outside it, and now lists it without a tempo.
-- Five independent reviews (Codex, gpt-6.3-astra) found ten, twelve, ten, five and
-  three defects, among them sections that moved, a locked bar that detecting again
+- Six independent reviews (Codex, gpt-6.3-astra) found ten, twelve, ten, five, three
+  and five defects, among them sections that moved, a locked bar that detecting again
   dropped or renumbered, and estimates that undo, the library or a saved file
-  lost. Each one that was fixed has a test. Claude kept six as they are. Two are
+  lost. Each one that was fixed has a test. Claude kept eight as they are. Two are
   by design: a manual tempo doesn't pass on its scaling, and one without a stored
-  grid ignores sections. Four are rare and lose no edit: undoing a **÷2** made
-  while the tempo was estimated has no redo if the estimate is the same tempo; an
-  estimate that a locked bar rules out is dropped without a message; and, as in
-  0.1.1, a song keeps 120 BPM when it is closed during the estimate after bar one
-  was set, or when a practice setting changes while a reopened import resumes. One
+  grid ignores sections. Six are rare. An estimate that a locked bar rules out is
+  dropped without a message. Locking a barline that only **×2** added, right before
+  a section, and then using **÷2** and detecting again moves that section to the
+  lock. A song of almost ten hours can grow past the size limit when doubled, and
+  then can’t be saved until that is undone. As in 0.1.1, a song keeps 120 BPM when
+  it is closed during the estimate after bar one was set, or when a practice
+  setting changes while a reopened import resumes, and Recents shows another tempo
+  than the song when a locked bar stretches a manual one. One
   more test applies random edits to 2,000 songs and checks that nothing the
   player placed moves.

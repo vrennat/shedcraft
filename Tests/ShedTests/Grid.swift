@@ -456,9 +456,15 @@ func halvingUndoesDoubling(_ bars: [Int]) async throws {
           continue
         }
         let starts = Set(p.resolvedGrid.beats.filter(\.isDownbeat).map(\.sourceFrame))
+        // A locked bar one stays bar one, even with a section less than a new bar before it.
+        let one = try #require(grid.beats.first { $0.barNumber == 1 })
         #expect(p.sections.dropFirst().map(\.startFrame).allSatisfy { start in
           starts.contains(start) || !lines.contains { $0.sourceFrame == start }
+            || (one.isUserLocked && start < one.sourceFrame)
         })
+        if one.isUserLocked {
+          #expect(p.resolvedGrid.beats.first { $0.barNumber == 1 }?.sourceFrame == one.sourceFrame)
+        }
       }
       try p.validate()
       let next = p.resolvedGrid
@@ -530,6 +536,39 @@ private struct SplitMix: RandomNumberGenerator {
   try p.scaleBeats(doubling: false)
   #expect(p.sections == sections)
   #expect(barlines(p.resolvedGrid) == [4000, 8000])
+}
+
+/// Where the player put bar one counts for more than a section before it, which stays in place.
+@Test(arguments: [Meter.common, Meter(3, 4)])
+func halvingKeepsAChosenBarOne(_ meter: Meter) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let plain = try await longSong(dir)
+  let end = plain.primarySource.frameCount
+  var manual = plain
+  try manual.setMeter(meter)
+  let bar = 2 * Int64(meter.numerator)
+  let gap = manual.resolvedGrid.beats[1].sourceFrame - manual.resolvedGrid.beats[0].sourceFrame
+  try manual.useManualTempo(manual.bpm, barOne: gap * bar)
+  var locked = plain
+  locked.beatGrid = try detected([4, 4], pickup: 8, source: plain.primarySource)
+  try locked.lockBar(1, at: 8000 * unit)
+  for var p in [manual, locked] {
+    let one = try #require(p.resolvedGrid.beats.first { $0.barNumber == 1 }).sourceFrame
+    // One bar before bar one, so halving can't have a barline on both.
+    let cut = p.beatGrid?.generatorID == "manual" ? one - gap * bar / 2 : 4000 * unit
+    p.sections = [
+      SongSection(startFrame: 0, endFrame: cut, label: "A"),
+      SongSection(startFrame: cut, endFrame: end, label: "B"),
+    ]
+    let start = p
+    for doubling in [false, true] {
+      try p.scaleBeats(doubling: doubling)
+      let first = try #require(p.resolvedGrid.beats.first { $0.barNumber == 1 })
+      #expect(first.sourceFrame == one && first.isDownbeat)
+      #expect(p.sections == start.sections && p.grid == start.grid)
+    }
+  }
 }
 
 @Test func detectingAgainKeepsHalvedBarsInPlace() async throws {

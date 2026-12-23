@@ -192,12 +192,13 @@ public struct BeatGrid: Codable, Equatable, Sendable {
       guard result.halvings! <= Self.octaves else { throw GridEditError.pulse }
     }
     // A section can start on a barline of the pickup. If that would no longer be one, the song's
-    // bars are counted from there.
+    // bars are counted from there, unless the player put bar one where it is.
     let one = beats.firstIndex { $0.barNumber == 1 } ?? 0
     let early = beats[..<one].indices.filter {
       beats[$0].isDownbeat && kept.contains(beats[$0].sourceFrame)
     }
-    let fits = early.allSatisfy { (one - $0).isMultiple(of: 2 * result.meter.numerator) }
+    let fits = generatorID == "manual" || beats[one].isUserLocked
+      || early.allSatisfy { (one - $0).isMultiple(of: 2 * result.meter.numerator) }
     let first = fits ? one : early[0]
     var starts = Set<SourceFrame>()
     var bars = 0, count = 0

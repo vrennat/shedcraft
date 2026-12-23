@@ -100,6 +100,8 @@ extension Player: Transport {
   private var recovered = false
   let undo = UndoManager()
   @ObservationIgnored private var estimatedTempo: TempoEstimate.Result?
+  /// Until the estimate is in, there is no tempo to double or halve.
+  private(set) var estimating = false
   /// What the player has set since opening, so the estimate and the first beat detection don't
   /// replace it. The values can't tell: bar one can be chosen at the start of the recording,
   /// where it was anyway.
@@ -107,8 +109,7 @@ extension Player: Transport {
     var bpm = false, barOne = false
     /// Doubled this many times, or halved if negative.
     var octaves = 0
-    var tempo: Bool { bpm || octaves != 0 }
-    var isEmpty: Bool { !tempo && !barOne }
+    var isEmpty: Bool { !bpm && octaves == 0 && !barOne }
   }
   @ObservationIgnored private(set) var chosen = Chosen()
   @ObservationIgnored private(set) lazy var history = UndoLog(undo)
@@ -744,12 +745,21 @@ extension Player: Transport {
   /// Fills in a new recording's tempo. It is recomputed on each open, so it neither enters undo
   /// nor dirties the document, unless that was already saved with the provisional tempo.
   @discardableResult func estimateTempo() -> Task<Void, Never> {
-    let pcm = track.pcm
     let start = p
+    let found = findTempo()
+    return Task { [weak self] in
+      guard let found = await found.value else { return }
+      self?.applyEstimate(found, startedWith: start)
+    }
+  }
+  /// Takes about 0.05 seconds for a song of four minutes.
+  func findTempo() -> Task<TempoEstimate.Result?, Never> {
+    let pcm = track.pcm
+    estimating = true
     return Task { [weak self] in
       let found = await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value
-      guard let self, let found else { return }
-      applyEstimate(found, startedWith: start)
+      self?.estimating = false
+      return found
     }
   }
 
@@ -772,10 +782,10 @@ extension Player: Transport {
     _ project: inout Project, from estimate: TempoEstimate.Result, keeping chosen: Chosen
   ) {
     let grid = project.resolvedGrid
-    guard grid.generatorID == "manual", !(chosen.tempo && chosen.barOne) else { return }
+    guard grid.generatorID == "manual", !(chosen.bpm && chosen.barOne) else { return }
     let locked = grid.beats.first { $0.isUserLocked && $0.barNumber == 1 }?.sourceFrame
     try? project.useManualTempo(
-      chosen.tempo ? project.bpm : estimate.bpm,
+      chosen.bpm ? project.bpm : estimate.bpm,
       barOne: locked ?? (chosen.barOne ? project.grid : estimate.barOne))
   }
   /// Leaves bar one where it is unless given another.
@@ -790,19 +800,15 @@ extension Player: Transport {
       catch { message = "Tempo change would lose a locked bar." }
     }
   }
+  func canScaleBeats(doubling: Bool) -> Bool {
+    !estimating && p.canScaleBeats(doubling: doubling)
+  }
   func scaleBeats(doubling: Bool) {
+    guard !estimating else { return }
     edit { project in
       do {
         try project.scaleBeats(doubling: doubling)
         chosen.octaves += doubling ? 1 : -1
-        // They cancel out, so the estimate counts again. It may have arrived in between.
-        if !chosen.tempo, let estimatedTempo, project.bpm != estimatedTempo.bpm {
-          // A new tempo moves the sections to its bars, but scaling leaves them in place.
-          let sections = project.sections
-          project.sections = []
-          Self.fill(&project, from: estimatedTempo, keeping: chosen)
-          project.sections = sections
-        }
       } catch { message = error.localizedDescription }
     }
   }

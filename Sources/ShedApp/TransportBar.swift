@@ -218,7 +218,7 @@ private struct TempoControl: View {
     _ label: String, _ title: String, _ detail: String, doubling: Bool
   ) -> some View {
     Button(label) { s.scaleBeats(doubling: doubling) }
-      .disabled(!s.p.canScaleBeats(doubling: doubling))
+      .disabled(!s.canScaleBeats(doubling: doubling))
       .accessibilityLabel(title).tip(title, detail)
   }
 

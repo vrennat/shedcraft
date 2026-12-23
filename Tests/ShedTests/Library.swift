@@ -703,7 +703,7 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
 /// Other timing edits made while the tempo is estimated keep what they set, and take the rest from
 /// the estimate when it arrives, as do undo and redo.
 @Test(arguments: [
-  "meter", "lock", "first bar", "bar at the start", "tempo", "tap", "double", "double and halve",
+  "meter", "lock", "first bar", "bar at the start", "tempo", "tap",
 ])
 @MainActor func editsWhileEstimatingKeepTheEstimate(_ edit: String) async throws {
   let dir = try temporary()
@@ -723,10 +723,6 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
     case "first bar": session.lockBar(1, at: 500)
     case "tempo": session.setTempo(121)
     case "tap": session.setTempo(121, barOne: 0)
-    case "double": session.scaleBeats(doubling: true)
-    case "double and halve":
-      session.scaleBeats(doubling: true)
-      session.scaleBeats(doubling: false)
     default:
       session.frame = 0
       session.perform(.bar)
@@ -748,9 +744,6 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
         #expect(p.resolvedGrid.beats.first { $0.barNumber == 1 }?.sourceFrame == 500)
       case "tempo": #expect(p.bpm == 121 && p.grid > 0)
       case "tap": #expect(p.bpm == 121 && p.grid == 0)
-      // The player has heard the click and wants it twice as fast.
-      case "double": #expect(p.bpm == 240 && p.grid > 0)
-      case "double and halve": #expect(abs(p.bpm - 97) < 0.5 && p.grid > 0)
       default: #expect(abs(p.bpm - 97) < 0.5 && p.grid == 0 && p.markers.count == 1)
       }
     }
@@ -762,61 +755,35 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
   }
 }
 
-/// Doubling and halving cancel out, and then the estimate counts, whenever it arrives.
-@Test(arguments: [[true, false], [false, true], [true, false, false, true]], [nil, Meter(3, 4)])
-@MainActor func estimateArrivesWhileScaling(_ steps: [Bool], meter: Meter?) async throws {
-  let dir = try temporary()
-  defer { try? FileManager.default.removeItem(at: dir) }
-  let file = dir.appending(path: "Song.wav")
-  try clicks(bpm: 97).write(file)
-  let estimate = TempoEstimate.Result(bpm: 97, barOne: 24000)
-  for arrival in 0...steps.count {
-    let session = Session(
-      try await Track.open(file), url: file, player: QuietPlayer(),
-      recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
-    session.undo.groupsByEvent = false
-    func grouped(_ change: () -> Void) {
-      session.undo.beginUndoGrouping()
-      change()
-      session.undo.endUndoGrouping()
-    }
-    let start = session.p
-    if let meter { grouped { session.setMeter(meter) } }
-    var states = [Project]()
-    for (i, doubling) in steps.enumerated() {
-      if i == arrival { session.applyEstimate(estimate, startedWith: start) }
-      states.append(session.p)
-      grouped { session.scaleBeats(doubling: doubling) }
-    }
-    if arrival == steps.count { session.applyEstimate(estimate, startedWith: start) }
-    let end = session.p
-    #expect(end.bpm == 97 && end.grid == 24000 && end.resolvedGrid.meter == meter ?? .common)
-    #expect(session.chosen.isEmpty && session.dirty == (meter != nil), "\(steps), \(arrival)")
-    // The last step still has its own undo.
-    session.undo.undo()
-    if arrival < steps.count { #expect(session.p == states.last) }
-    session.undo.redo()
-    #expect(session.p == end && session.chosen.isEmpty)
-  }
-}
-
-/// Analysis can place sections on the doubled beats before they are halved again.
+/// There is nothing to double until the estimate is in. From then on **÷2** takes back **×2**,
+/// also in a saved copy, and leaves alone what the analysis placed on the doubled beats.
 @Test(arguments: [nil, Meter(3, 4)])
-@MainActor func scalingBackKeepsSections(meter: Meter?) async throws {
+@MainActor func scalingWaitsForTheEstimate(meter: Meter?) async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let file = dir.appending(path: "Song.wav")
   try clicks(bpm: 97).write(file)
-  let session = Session(
-    try await Track.open(file), url: file, player: QuietPlayer(),
-    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
-  let start = session.p
+  func open(_ url: URL) async throws -> Session {
+    Session(
+      try await Track.open(url), url: url, player: QuietPlayer(),
+      recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  }
+  let session = try await open(file)
+  let estimate = session.estimateTempo()
   if let meter { session.setMeter(meter) }
+  let provisional = session.p
+  for doubling in [true, false] {
+    #expect(!session.canScaleBeats(doubling: doubling))
+    session.scaleBeats(doubling: doubling)
+  }
+  #expect(session.p == provisional && session.chosen.isEmpty)
+  await estimate.value
+  let start = session.p
+  #expect(abs(start.bpm - 97) < 0.5 && session.canScaleBeats(doubling: true))
   session.scaleBeats(doubling: true)
-  session.applyEstimate(.init(bpm: 97, barOne: 24000), startedWith: start)
-  #expect(session.p.bpm == 240)
-  let bars = session.p.resolvedGrid.beats.filter(\.isDownbeat).map(\.sourceFrame)
+  #expect(session.p.bpm == 2 * start.bpm && session.p.grid == start.grid && !session.chosen.isEmpty)
   let end = session.p.primarySource.frameCount
+  let bars = session.p.resolvedGrid.beats.filter(\.isDownbeat).map(\.sourceFrame)
   let cut = try #require(bars.first { $0 > end / 3 })
   session.edit {
     $0.sections = [
@@ -828,19 +795,17 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
     $0.loop = true
     $0.savedLoops = [SavedLoop("A", 0, cut)]
   }
-  let before = session.p
-  try #require(before.sections.count == 2 && before.savedLoops.count == 1)
-  session.scaleBeats(doubling: false)
-  #expect(session.p.bpm == 97 && session.p.grid == 24000)
-  #expect(session.p.sections == before.sections && session.p.savedLoops == before.savedLoops)
-  #expect(session.p.a == before.a && session.p.b == before.b)
-  // The song can still be scaled either way.
-  for doubling in [true, false, false, true] {
-    #expect(session.p.canScaleBeats(doubling: doubling))
-    session.scaleBeats(doubling: doubling)
-    #expect(session.p.sections == before.sections && session.p.savedLoops == before.savedLoops)
+  let doubled = session.p
+  let saved = dir.appending(path: "Song.shed")
+  try session.write(to: saved, copy: true)
+  let again = try await open(saved)
+  for s in [session, again] {
+    s.scaleBeats(doubling: false)
+    #expect(s.p.bpm == start.bpm && s.p.grid == start.grid && s.chosen.octaves == (s === again ? -1 : 0))
+    #expect(s.p.resolvedGrid.beats.map(\.sourceFrame) == start.resolvedGrid.beats.map(\.sourceFrame))
+    #expect(s.p.sections == doubled.sections && s.p.savedLoops == doubled.savedLoops)
+    #expect(s.p.a == doubled.a && s.p.b == doubled.b)
   }
-  #expect(session.p.bpm == 97 && session.p.grid == 24000)
 }
 
 /// Saving while the tempo is estimated doesn't make the provisional tempo final.
