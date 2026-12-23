@@ -16,7 +16,14 @@ enum FeedbackContext {
     let key = project.keys.first.map {
       FeedbackSong.keyName(tonic: $0.tonicPitchClass, isMinor: $0.isMinor)
     }
-    return FeedbackSong(seconds: seconds, bpm: project.bpm, key: key)
+    // The feedback service accepts only 20–400 BPM, even for irregular detected grids.
+    var bpm = project.bpm
+    if let grid = project.beatGrid, grid.generatorID != "manual",
+      let detected = grid.typicalBPM(rate: rate), (20...400).contains(detected)
+    {
+      bpm = detected
+    }
+    return FeedbackSong(seconds: seconds, bpm: bpm, key: key)
   }
 
   @MainActor static func metadata(of session: Session?) -> FeedbackMetadata {

@@ -42,6 +42,36 @@ import Testing
   #expect(session.p.loop && session.p.semitones == 3)
 }
 
+/// Beats aren't detected over a tempo or bar one that the player set while the song was opening.
+@Test(arguments: ["none", "bar", "tempo", "double", "double and halve"])
+@MainActor func importAnalysisKeepsTimingSetByHand(_ edit: String) async throws {
+  let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "test.wav")
+  try fixture(1).write(file)
+  let session = Session(
+    try await Track.open(file), url: file, player: SilentTransport(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  defer { session.close() }
+  switch edit {
+  case "bar":
+    session.frame = 500
+    session.perform(.bar)
+  case "tempo": session.setTempo(121)
+  case "double": session.scaleBeats(doubling: true)
+  case "double and halve":
+    session.scaleBeats(doubling: true)
+    session.scaleBeats(doubling: false)
+  default: break
+  }
+  session.autoAnalyze(after: Task {})
+  await session.job?.value
+  // There is no model here, so trying to detect beats is reported.
+  let tried = session.message.contains("Beats:")
+  #expect(tried == (edit == "none" || edit == "double and halve"))
+}
+
 /// Stems are the default, and using a stem control always returns to them.
 @Test @MainActor func stemControlsSwitchAwayFromTheOriginalMix() async throws {
   let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

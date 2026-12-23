@@ -227,19 +227,19 @@ extension Session {
   /// only while the timing is still the default or the estimate, never over a
   /// tempo or bar one set by hand.
   @discardableResult func resumeImport() -> Task<Void, Never> {
-    let pcm = track.pcm
     let start = p
-    return Task { [weak self] in
-      let found = start.beatGrid == nil
-        ? await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value : nil
-      guard let self, !suspended else { return }
+    guard start.beatGrid == nil else {
+      return Task { [weak self] in self?.autoAnalyze(after: Task {}, keepTiming: true) }
+    }
+    return findTempo { session, found in
+      guard !session.suspended else { return }
       let estimated = found.map { $0.bpm == start.bpm && $0.barOne == start.grid } ?? false
       let fresh = start.bpm == Project.defaultBPM && start.grid == 0
-      if start.beatGrid == nil && p == start && (fresh || estimated) {
-        if let found { applyEstimate(found, startedWith: start) }
-        autoAnalyze(after: Task {})
+      if session.p == start && (fresh || estimated) {
+        if let found { session.applyEstimate(found, startedWith: start) }
+        session.autoAnalyze(after: Task {})
       } else {
-        autoAnalyze(after: Task {}, keepTiming: true)
+        session.autoAnalyze(after: Task {}, keepTiming: true)
       }
     }
   }
@@ -256,7 +256,8 @@ extension Session {
       let before = session.p
       let pitch = try await session.importModel(.pitch, index: 0)
       if let pitch { session.rollCache.use(pitch.model, pitch.archive) }
-      let beats = keepTiming || before.beatGrid != nil ? nil : try await session.importModel(.beats, index: 1)
+      let keepTiming = keepTiming || before.beatGrid != nil || !session.chosen.isEmpty
+      let beats = keepTiming ? nil : try await session.importModel(.beats, index: 1)
       // A resumed import keeps every finished split, including user replacements.
       var automatic: InstrumentModel?
       if before.stems.isEmpty {
@@ -271,7 +272,11 @@ extension Session {
       if let beats {
         try await session.stage(.beats) {
           let prediction = try await session.predictBeats(beats.model, beats.archive)
-          try session.installBeats(prediction, startedWith: before)
+          if session.chosen.isEmpty {
+            try session.installBeats(prediction, startedWith: before)
+          } else {
+            session.message = "Kept your newer tempo settings."
+          }
           if session.timing.generatorID != ModelID.beats.rawValue {
             session.importProgress?.failures[.beats] = session.message
           }

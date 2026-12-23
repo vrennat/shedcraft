@@ -98,7 +98,7 @@ public struct PracticeConfig: Codable, Equatable, Sendable {
 
 public struct Project: Codable, Equatable, Sendable {
   /// Independent of the app version. Add a reader to ProjectDocument for each breaking change.
-  public static let currentSchemaVersion = 3
+  public static let currentSchemaVersion = 4
   public internal(set) var schemaVersion = Self.currentSchemaVersion
   public var id = UUID()
   public var primarySource: AudioSourceRef
