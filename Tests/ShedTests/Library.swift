@@ -310,6 +310,44 @@ private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
   return PCM(rate: rate, left: samples, right: samples)
 }
 
+@Test(arguments: [false, true])
+@MainActor func markerUndoKeepsTempoEstimatedDuringEditing(undoBeforeEstimate: Bool) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  let session = Session(
+    try await Track.open(file), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  session.undo.groupsByEvent = false
+  let estimate = session.estimateTempo()
+  session.undo.beginUndoGrouping()
+  session.edit { $0.markers.append(Marker(.beat, "Beat", 500)) }
+  session.undo.endUndoGrouping()
+  if undoBeforeEstimate { session.undo.undo() }
+  await estimate.value
+  if undoBeforeEstimate { session.undo.redo() }
+  let estimated = session.p
+  #expect(estimated.markers.count == 1)
+  #expect(abs(estimated.bpm - 97) < 0.5)
+  #expect(estimated.grid > 0)
+  session.undo.undo()
+  #expect(session.p.markers.isEmpty)
+  #expect(session.p.bpm == estimated.bpm)
+  #expect(session.p.grid == estimated.grid)
+  #expect(!session.undo.canUndo)
+  session.undo.redo()
+  #expect(session.p == estimated)
+
+  session.undo.beginUndoGrouping()
+  session.setTempo(130, barOne: 4410)
+  session.undo.endUndoGrouping()
+  session.undo.undo()
+  #expect(session.p == estimated)
+  session.undo.redo()
+  #expect(session.p.bpm == 130 && session.p.grid == 4410)
+}
+
 @Test @MainActor func finishingACutShortImportKeepsATempoSetByHand() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
@@ -609,4 +647,248 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
   await memory.settled()
   #expect(memory.failure == nil)
   #expect(try library.state(for: original.primarySource.sha256) == original)
+}
+
+/// Marking a beat or bar moves bar one too. The estimate then supplies only the tempo.
+@Test(arguments: [Action.beat, .bar])
+@MainActor func markedBarOneKeepsTempoEstimate(_ action: Action) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  let recovery = dir.appending(path: "Recovery")
+  let session = Session(
+    try await Track.open(file), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: recovery))
+  session.undo.groupsByEvent = false
+  let estimate = session.estimateTempo()
+  session.frame = 500
+  session.undo.beginUndoGrouping()
+  session.perform(action)
+  session.undo.endUndoGrouping()
+  #expect(session.p.bpm == 120 && session.p.grid == 500)
+  await estimate.value
+  let marked = session.p
+  #expect(abs(marked.bpm - 97) < 0.5 && marked.grid == 500 && marked.markers.count == 1)
+  // A crash now has to bring back the tempo as well.
+  let copy = try #require(
+    FileManager.default.contentsOfDirectory(at: recovery, includingPropertiesForKeys: nil).first)
+  #expect(try PackageStore.read(copy).bpm == marked.bpm)
+  session.undo.undo()
+  #expect(session.p.markers.isEmpty && session.p.bpm == marked.bpm && session.p.grid > 500)
+  session.undo.redo()
+  #expect(session.p == marked)
+}
+
+@Test @MainActor func tempoSetWhileEstimatingStays() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  let session = Session(
+    try await Track.open(file), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  session.undo.groupsByEvent = false
+  let estimate = session.estimateTempo()
+  session.undo.beginUndoGrouping()
+  session.setTempo(130, barOne: 4410)
+  session.undo.endUndoGrouping()
+  let chosen = session.p
+  await estimate.value
+  #expect(session.p == chosen)
+  session.undo.undo()
+  #expect(abs(session.p.bpm - 97) < 0.5 && session.p.grid > 0 && !session.dirty)
+}
+
+/// Other timing edits made while the tempo is estimated keep what they set, and take the rest from
+/// the estimate when it arrives, as do undo and redo.
+@Test(arguments: [
+  "meter", "lock", "first bar", "bar at the start", "tempo", "tap",
+])
+@MainActor func editsWhileEstimatingKeepTheEstimate(_ edit: String) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  for undone in [false, true] {
+    let session = Session(
+      try await Track.open(file), url: file, player: QuietPlayer(),
+      recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+    session.undo.groupsByEvent = false
+    let estimate = session.estimateTempo()
+    session.undo.beginUndoGrouping()
+    switch edit {
+    case "meter": session.setMeter(Meter(3, 4))
+    case "lock": session.lockBar(2, at: 90000)
+    case "first bar": session.lockBar(1, at: 500)
+    case "tempo": session.setTempo(121)
+    case "tap": session.setTempo(121, barOne: 0)
+    default:
+      session.frame = 0
+      session.perform(.bar)
+    }
+    session.undo.endUndoGrouping()
+    #expect(session.undo.canUndo)
+    if undone { session.undo.undo() }
+    await estimate.value
+    if undone { session.undo.redo() }
+    func check() {
+      let p = session.p
+      switch edit {
+      case "meter": #expect(abs(p.bpm - 97) < 0.5 && p.grid > 0 && p.resolvedGrid.meter == Meter(3, 4))
+      case "lock":
+        #expect(abs(p.bpm - 97) < 0.5 && p.grid > 0)
+        #expect(p.resolvedGrid.beats.filter(\.isUserLocked).map(\.sourceFrame) == [90000])
+      case "first bar":
+        #expect(abs(p.bpm - 97) < 0.5 && p.grid == 500)
+        #expect(p.resolvedGrid.beats.first { $0.barNumber == 1 }?.sourceFrame == 500)
+      case "tempo": #expect(p.bpm == 121 && p.grid > 0)
+      case "tap": #expect(p.bpm == 121 && p.grid == 0)
+      default: #expect(abs(p.bpm - 97) < 0.5 && p.grid == 0 && p.markers.count == 1)
+      }
+    }
+    check()
+    session.undo.undo()
+    #expect(abs(session.p.bpm - 97) < 0.5 && session.p.grid > 0 && !session.dirty)
+    session.undo.redo()
+    check()
+  }
+}
+
+/// There is nothing to double until the estimate is in. From then on **÷2** takes back **×2**,
+/// also in a saved copy, and leaves alone what the analysis placed on the doubled beats.
+@Test(arguments: [nil, Meter(3, 4)])
+@MainActor func scalingWaitsForTheEstimate(meter: Meter?) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  func open(_ url: URL) async throws -> Session {
+    Session(
+      try await Track.open(url), url: url, player: QuietPlayer(),
+      recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  }
+  let session = try await open(file)
+  let estimate = session.estimateTempo()
+  if let meter { session.setMeter(meter) }
+  let provisional = session.p
+  for doubling in [true, false] {
+    #expect(!session.canScaleBeats(doubling: doubling))
+    session.scaleBeats(doubling: doubling)
+  }
+  #expect(session.p == provisional && session.chosen.isEmpty)
+  // The buttons come on with the estimate, not a moment before.
+  var enabled: Task<Double, Never>?
+  withObservationTracking { _ = session.estimating } onChange: {
+    MainActor.assumeIsolated { enabled = Task { session.p.bpm } }
+  }
+  await estimate.value
+  let start = session.p
+  #expect(await enabled?.value == start.bpm)
+  #expect(abs(start.bpm - 97) < 0.5 && session.canScaleBeats(doubling: true))
+  session.scaleBeats(doubling: true)
+  #expect(session.p.bpm == 2 * start.bpm && session.p.grid == start.grid && !session.chosen.isEmpty)
+  let end = session.p.primarySource.frameCount
+  let bars = session.p.resolvedGrid.beats.filter(\.isDownbeat).map(\.sourceFrame)
+  let cut = try #require(bars.first { $0 > end / 3 })
+  session.edit {
+    $0.sections = [
+      SongSection(startFrame: 0, endFrame: cut, label: "A"),
+      SongSection(startFrame: cut, endFrame: end, label: "B"),
+    ]
+    $0.a = 0
+    $0.b = cut
+    $0.loop = true
+    $0.savedLoops = [SavedLoop("A", 0, cut)]
+  }
+  let doubled = session.p
+  let saved = dir.appending(path: "Song.shed")
+  try session.write(to: saved, copy: true)
+  let again = try await open(saved)
+  for s in [session, again] {
+    s.scaleBeats(doubling: false)
+    #expect(s.p.bpm == start.bpm && s.p.grid == start.grid && s.chosen.octaves == (s === again ? -1 : 0))
+    #expect(s.p.resolvedGrid.beats.map(\.sourceFrame) == start.resolvedGrid.beats.map(\.sourceFrame))
+    #expect(s.p.sections == doubled.sections && s.p.savedLoops == doubled.savedLoops)
+    #expect(s.p.a == doubled.a && s.p.b == doubled.b)
+  }
+}
+
+/// Saving while the tempo is estimated doesn't make the provisional tempo final.
+@Test @MainActor func savingWhileEstimatingKeepsTheEstimate() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  for meter in [nil, Meter(3, 4)] {
+    let session = Session(
+      try await Track.open(file), url: file, player: QuietPlayer(),
+      recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+    let start = session.p
+    if let meter { session.setMeter(meter) }
+    let saved = dir.appending(path: "\(UUID()).shed")
+    try session.write(to: saved, copy: false)
+    #expect(!session.dirty)
+    session.applyEstimate(.init(bpm: 97, barOne: 24000), startedWith: start)
+    #expect(session.p.bpm == 97 && session.p.grid == 24000 && session.dirty)
+    #expect(session.p.resolvedGrid.meter == meter ?? .common)
+    // Saved again without another edit.
+    for _ in 0..<60 where session.dirty { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(!session.dirty)
+    #expect(try PackageStore.read(saved) == session.p)
+  }
+}
+
+/// A tempo that the list can't show doesn't hide the song.
+@Test func summaryLeavesOutAnImpossibleTempo() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  var p = try await Track.open(file).project
+  for (gap, bpm) in [(Int64(24000), 120.0), (4800, nil)] {
+    p.beatGrid = try BeatGrid.detected(
+      (0..<8).map { $0 * gap }, downbeats: [0], generator: "test", source: p.primarySource)
+    let summary = Memory.summary(
+      p, timing: p.resolvedGrid, waveform: [], opened: Date(), project: nil)
+    #expect(summary.bpm == bpm.map { $0 * p.primarySource.sampleRate / 48000 })
+  }
+}
+
+/// What the library and the recovery copy hold follows the estimate without another edit.
+@Test @MainActor func estimateReachesTheLibraryAndRecoveryCopy() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  let library = Library(folder: dir.appending(path: "Library"))
+  let shelf = Shelf(library)
+  let kept = Session(
+    try await Track.open(file, library: library), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Kept")), shelf: shelf)
+  let start = kept.p
+  kept.frame = 500
+  kept.perform(.bar)
+  kept.applyEstimate(.init(bpm: 97, barOne: 24000), startedWith: start)
+  #expect(kept.p.bpm == 97 && kept.p.grid == 500)
+  // The write waits a second for edits to stop.
+  for _ in 0..<50 where try library.state(for: start.primarySource.sha256) != kept.p {
+    try await Task.sleep(for: .milliseconds(100))
+    await shelf.settled()
+  }
+  #expect(try library.state(for: start.primarySource.sha256) == kept.p)
+
+  let recovery = dir.appending(path: "Recovery")
+  let session = Session(
+    try await Track.open(file), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: recovery))
+  let first = session.p
+  session.frame = 24000
+  session.perform(.bar)
+  session.edit { $0.markers = [] }
+  #expect(session.dirty)
+  session.applyEstimate(.init(bpm: 97, barOne: 24000), startedWith: first)
+  #expect(!session.dirty)
+  let left = (try? FileManager.default.contentsOfDirectory(atPath: recovery.path)) ?? []
+  #expect(left.isEmpty)
 }

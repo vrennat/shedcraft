@@ -190,7 +190,7 @@ private struct TempoControl: View {
 
   private func step(_ title: String, by amount: Double, from bpm: Double) -> Step {
     let next = min(400, max(20, bpm + amount))
-    return Step(title: title, enabled: next != bpm) { s.setTempo(next, barOne: s.p.grid) }
+    return Step(title: title, enabled: next != bpm) { s.setTempo(next) }
   }
 
   @ViewBuilder private func number(_ manual: Bool, bpm: Double) -> some View {
@@ -199,7 +199,7 @@ private struct TempoControl: View {
       // Resetting to the current value: there is no detected tempo to go back to.
       ScrubValue.linear(
         "Recording tempo", text,
-        value: Binding(get: { s.p.bpm }, set: { s.setTempo($0, barOne: s.p.grid) }),
+        value: Binding(get: { s.p.bpm }, set: { s.setTempo($0) }),
         range: 20...400, step: 0.1, reset: s.p.bpm, perPoint: 0.5
       ).prominent()
     } else {
@@ -210,8 +210,16 @@ private struct TempoControl: View {
           .frame(maxWidth: .infinity, minHeight: 24).contentShape(Rectangle())
       }
       .buttonStyle(.plain).accessibilityLabel("Recording tempo").accessibilityValue(text)
-      .tip("Detected tempo", "Click for tap tempo or to set it by hand.")
+      .tip("Detected tempo", "Click to double or halve it, tap along or set it by hand.")
     }
+  }
+
+  private func beats(
+    _ label: String, _ title: String, _ detail: String, doubling: Bool
+  ) -> some View {
+    Button(label) { s.scaleBeats(doubling: doubling) }
+      .disabled(!s.canScaleBeats(doubling: doubling))
+      .accessibilityLabel(title).tip(title, detail)
   }
 
   private func tempoSettings(_ manual: Bool, bpm: Double) -> some View {
@@ -221,13 +229,21 @@ private struct TempoControl: View {
         LabeledContent("Tempo") {
           ScrubValue.linear(
             "Tempo", String(format: "%.1f BPM", bpm),
-            value: Binding(get: { s.p.bpm }, set: { s.setTempo($0, barOne: s.p.grid) }),
+            value: Binding(get: { s.p.bpm }, set: { s.setTempo($0) }),
             range: 20...400, step: 0.1, reset: 120, perPoint: 0.5
           ).frame(width: 90)
         }
       } else {
         Text(String(format: "≈ %.1f BPM detected", bpm)).monospacedDigit()
-        Button("Manual tempo") { s.setTempo(bpm, barOne: s.p.grid) }
+        Button("Manual tempo") { s.setTempo(bpm) }
+      }
+      LabeledContent("Beats") {
+        HStack(spacing: 6) {
+          beats("÷2", "Half as many beats", "Use this if the click is twice as fast as the song.",
+                doubling: false)
+          beats("×2", "Twice as many beats", "Use this if the click is half as fast as the song.",
+                doubling: true)
+        }
       }
       Button("Tap tempo") { s.tap() }.tip("Tap tempo", "Tap along to set the BPM.")
       Picker("Meter", selection: Binding(get: { s.timing.meter }, set: { s.setMeter($0) })) {

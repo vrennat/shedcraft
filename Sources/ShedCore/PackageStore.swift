@@ -34,9 +34,10 @@ private struct ProjectDocument: Decodable {
     switch version {
     case Project.currentSchemaVersion:
       project = try Project(from: decoder)
-    case 2:
-      // 0.1.0 used fixed layouts. The new section, loop and Auto fields are optional.
-      // Keep any of these fields already present in pre-release projects.
+    case 2, 3:
+      // 0.1.0 (2) used fixed layouts. 0.1.1 (3) always had Other in an Auto mix and took every
+      // beat for a steady one. The fields added since are optional. Keep any of them already
+      // present in pre-release projects.
       var upgraded = try Project(from: decoder)
       upgraded.schemaVersion = Project.currentSchemaVersion
       project = upgraded
@@ -149,13 +150,16 @@ public enum PackageStore {
     // Cache files have immutable stem IDs. Preserve only the exact pre-upgrade JSON.
     if let original, original.version < Project.currentSchemaVersion {
       let base = "project-v\(original.version)"
-      let backup = root.appendingPathComponent(base + ".json")
-      let exists = fm.fileExists(atPath: backup.path)
+      // Most disks ignore case, so a name in other capitals is taken too.
+      let backups = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).filter {
+        let name = $0.lastPathComponent.lowercased()
+        return name == base + ".json" || (name.hasPrefix(base + "-") && name.hasSuffix(".json"))
+      }
       // Retry an interrupted save without duplicating its backup. A user who restored
       // and edited an old project can upgrade again without losing either revision.
-      let same = exists && (try? metadata(backup)) == original.data
-      if !same {
-        let name = exists ? "\(base)-\(UUID().uuidString).json" : base + ".json"
+      if !backups.contains(where: { (try? metadata($0)) == original.data }) {
+        let taken = backups.contains { $0.lastPathComponent.lowercased() == base + ".json" }
+        let name = taken ? "\(base)-\(UUID().uuidString).json" : base + ".json"
         try publish(original.data, as: name, in: dir, replace: false, beforeCommit: verifyOwner)
       }
     }

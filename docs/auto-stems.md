@@ -81,10 +81,11 @@ and noted that the training audio has separate rights holders. See
   if it would discard an edited part or the current practice target.
 - A saved Auto layout records the exact parts and their providers. Opening it
   needs the cached WAV files, not a running model. Missing audio falls back to
-  original playback. Versions before this change can't open a project whose
-  Auto mix has no Other. The release uses the regular library and recovery folder.
-  Keep a separate copy if a project needs to open in 0.1.0. The developer
-  preview script still isolates its library and opens projects as copies.
+  original playback. 0.1.1 can't read an Auto mix without Other, so such
+  projects are saved in format 4, which makes it ask for an update. The release
+  uses the regular library and recovery folder. Keep a separate copy if a
+  project needs to open in an older version. The developer preview script still
+  isolates its library and opens projects as copies.
 
 ### Other
 

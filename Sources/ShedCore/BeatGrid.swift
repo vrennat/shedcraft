@@ -18,6 +18,9 @@ public struct BeatAnchor: Codable, Equatable, Sendable {
   public fileprivate(set) var sourceFrame: SourceFrame
   public fileprivate(set) var barNumber, beatInBar: Int
   public fileprivate(set) var isUserLocked = false
+  /// Set on a barline that doubling the beats added: which doubling it was, so that halving
+  /// removes it again.
+  fileprivate var split: Int?
   /// Set only where detection found no steady pulse, so most projects omit it.
   private var unsteady: Bool?
   /// False where the beat is a guess, too loose to click along to. Bars still
@@ -41,6 +44,14 @@ public struct BeatGrid: Codable, Equatable, Sendable {
   public private(set) var meter: Meter
   public private(set) var meterOverridden = false
   public private(set) var beats: [BeatAnchor]
+  /// What the player did to these beats, so that detecting again can repeat it: halved them this
+  /// many times, then doubled them once for each meter here. Halving goes back to the last of
+  /// these meters, unless the player has set another since, which leaves nil.
+  private(set) var halvings: Int?
+  private(set) var doublings: [Meter?]?
+
+  // 20 to 400 BPM is a little over four octaves.
+  private static let octaves = 5
 
   private static func manualInterval(_ project: Project) -> Double {
     project.primarySource.sampleRate * 60 / project.bpm
@@ -72,10 +83,8 @@ public struct BeatGrid: Codable, Equatable, Sendable {
       throw CocoaError(.fileReadCorruptFile)
     }
     let indices = frames.indices.filter { starts.contains(frames[$0]) }
-    let widths = zip(indices, indices.dropFirst()).map { $1 - $0 }.filter { (2...12).contains($0) }
-    let counts = Dictionary(grouping: widths, by: { $0 }).mapValues(\.count)
-    let width = counts.keys.sorted().max { counts[$0]! < counts[$1]! } ?? 4
-    let meter = Meter(width, 4)
+    let meter = commonMeter(barsAt: indices)
+    let width = meter.numerator
     let first = indices.first ?? 0
     var bar = 0
     var beat = 0
@@ -96,14 +105,23 @@ public struct BeatGrid: Codable, Equatable, Sendable {
     return result
   }
 
+  /// The most common bar length.
+  private static func commonMeter(barsAt indices: [Int]) -> Meter {
+    let widths = zip(indices, indices.dropFirst()).map { $1 - $0 }.filter { (2...12).contains($0) }
+    let counts = Dictionary(grouping: widths, by: { $0 }).mapValues(\.count)
+    return Meter(counts.keys.sorted().max { counts[$0]! < counts[$1]! } ?? 4, 4)
+  }
+
   public mutating func setMeter(_ value: Meter) {
     guard Meter.choices.contains(value) else { return }
     meter = value
     meterOverridden = true
+    doublings = doublings?.map { _ in nil }
     let first = beats.firstIndex { $0.barNumber == 1 } ?? 0
     var bar = 0
     var beat = 0
     for i in beats.indices {
+      beats[i].split = nil
       if i < first {
         beats[i].beatInBar = value.pickup(first - i)
         continue
@@ -116,6 +134,160 @@ public struct BeatGrid: Codable, Equatable, Sendable {
       beats[i].barNumber = bar
       beats[i].beatInBar = beat
     }
+  }
+
+  /// Twice as many beats, for a pulse detected at half speed. Barlines stay where they are.
+  /// A detected 2/4 becomes 4/4. Any other meter stays, so each bar turns into two.
+  func doubled(frameCount: Int64) throws -> BeatGrid {
+    var result = self
+    result.doublings = (doublings ?? []) + [meter]
+    guard result.doublings!.count <= Self.octaves else { throw GridEditError.pulse }
+    if meter == Meter(2, 4) && !meterOverridden { result.meter = .common }
+    result.beats = []
+    if generatorID == "manual" && beats.count > 1 {
+      // A manual tempo clicks from the start of the recording.
+      let gap = (beats[1].sourceFrame - beats[0].sourceFrame) / 2
+      if gap > 0 && beats[0].sourceFrame >= gap {
+        result.beats.append(BeatAnchor(
+          sourceFrame: beats[0].sourceFrame - gap, barNumber: 0, beatInBar: 0))
+      }
+    }
+    for (i, beat) in beats.enumerated() {
+      result.beats.append(beat)
+      // The last gap repeats, so the final bar can fill up.
+      let next = i + 1 < beats.count ? beats[i + 1] : beat
+      let gap = i + 1 < beats.count
+        ? next.sourceFrame - beat.sourceFrame
+        : i > 0 ? beat.sourceFrame - beats[i - 1].sourceFrame : 0
+      guard gap / 2 < frameCount - beat.sourceFrame else { continue }
+      guard gap > 1 else { throw GridEditError.pulse }
+      result.beats.append(BeatAnchor(
+        sourceFrame: beat.sourceFrame + gap / 2, barNumber: beat.barNumber, beatInBar: 0,
+        isSteady: beat.isSteady && next.isSteady))
+    }
+    result.number(
+      from: barOne, startingBarsAt: Set(beats.filter(\.isDownbeat).map(\.sourceFrame)),
+      limit: result.meter.numerator)
+    return result
+  }
+
+  /// Half as many beats, for a pulse detected at double speed. After doubling, this puts the
+  /// earlier bars and meter back. Otherwise two bars turn into one, except that a detected 8/4
+  /// becomes 4/4 and 6/4 becomes 3/4 with the same barlines. A short bar ends its pair, so one
+  /// odd bar doesn't shift the rest of the song, and a barline at `sections` starts a new one.
+  /// Locked bars always stay.
+  func halved(sections: Set<SourceFrame>) throws -> BeatGrid {
+    var result = self
+    let level = doublings?.count ?? 0
+    let earlier = doublings?.last ?? nil
+    let undoing = earlier != nil
+    let kept = undoing ? [] : sections
+    let sameBars = !undoing && !meterOverridden && (meter == Meter(8, 4) || meter == Meter(6, 4))
+    if let earlier { result.meter = earlier }
+    if sameBars { result.meter = Meter(meter.numerator / 2, 4) }
+    if level > 0 {
+      result.doublings = level > 1 ? doublings?.dropLast() : nil
+    } else {
+      result.halvings = (halvings ?? 0) + 1
+      guard result.halvings! <= Self.octaves else { throw GridEditError.pulse }
+    }
+    // A section can start on a barline of the pickup. If that would no longer be one, the song's
+    // bars are counted from there, unless the player put bar one where it is.
+    let one = beats.firstIndex { $0.barNumber == 1 } ?? 0
+    let early = beats[..<one].indices.filter {
+      beats[$0].isDownbeat && kept.contains(beats[$0].sourceFrame)
+    }
+    let fits = generatorID == "manual" || beats[one].isUserLocked
+      || early.allSatisfy { (one - $0).isMultiple(of: 2 * result.meter.numerator) }
+    let first = fits ? one : early[0]
+    var starts = Set<SourceFrame>()
+    var bars = 0, count = 0
+    result.beats = beats.enumerated().compactMap { i, beat in
+      guard i >= first else { return (first - i).isMultiple(of: 2) ? beat : nil }
+      if beat.isDownbeat {
+        let short = i > first && beats[i - 1].beatInBar < meter.numerator
+        let paired = undoing ? beat.split != level : sameBars || bars == 2 || short
+        if i == first || i == one || paired || beat.isUserLocked || kept.contains(beat.sourceFrame) {
+          starts.insert(beat.sourceFrame)
+          bars = 0
+          count = 0
+        }
+        bars += 1
+      }
+      count += 1
+      guard !count.isMultiple(of: 2) else { return nil }
+      var beat = beat
+      if beat.split == level { beat.split = nil }
+      return beat
+    }
+    guard result.beats.count > 1 else { throw GridEditError.pulse }
+    result.number(from: beats[first].sourceFrame, startingBarsAt: starts, limit: .max)
+    return result
+  }
+
+  /// Double and halve this new prediction the way the player did with `old`.
+  func scaled(like old: BeatGrid, frameCount: Int64) throws -> BeatGrid {
+    var result = self
+    // The same bars start a pair again: the ones nearest to those the player has now.
+    let bars = beats.filter(\.isDownbeat).map(\.sourceFrame)
+    var kept = Set<SourceFrame>()
+    var i = 0
+    for beat in old.beats where beat.isDownbeat && beat.barNumber > 0 && beat.split == nil {
+      while i + 1 < bars.count
+        && abs(bars[i + 1] - beat.sourceFrame) <= abs(bars[i] - beat.sourceFrame) { i += 1 }
+      if i < bars.count { kept.insert(bars[i]) }
+    }
+    // Halving and doubling cancel out once a meter chosen later has replaced their bars.
+    let halvings = old.halvings ?? 0, doublings = old.doublings ?? []
+    let replaced = doublings.filter { $0 == nil }.count
+    let cancelled = min(halvings, replaced)
+    for _ in cancelled..<halvings { result = try result.halved(sections: kept) }
+    for i in cancelled..<doublings.count {
+      result = try result.doubled(frameCount: frameCount)
+      if i < replaced { result.setMeter(old.meter) }
+    }
+    return result
+  }
+
+  private var barOne: SourceFrame {
+    (beats.first { $0.barNumber == 1 } ?? beats[0]).sourceFrame
+  }
+
+  /// Number the beats again, with bar one at `one`. A bar ends at the next start, or once it
+  /// holds `limit` beats.
+  private mutating func number(
+    from one: SourceFrame, startingBarsAt starts: Set<SourceFrame>, limit: Int
+  ) {
+    let first = beats.firstIndex { $0.sourceFrame == one } ?? 0
+    var bar = 0
+    var beat = 0
+    for i in beats.indices {
+      if i < first {
+        beats[i].barNumber = 0
+        beats[i].beatInBar = meter.pickup(first - i)
+        continue
+      }
+      let starting = i == first || starts.contains(beats[i].sourceFrame)
+      if starting || beat == limit {
+        if !starting { beats[i].split = doublings?.count }
+        bar += 1
+        beat = 0
+      }
+      beat += 1
+      beats[i].barNumber = bar
+      beats[i].beatInBar = beat
+    }
+  }
+
+  /// The mean of the beat gaps near the median. The median alone snaps to the
+  /// beat model's 20 ms steps, and the plain mean follows missed or extra beats.
+  public func typicalBPM(rate: Double) -> Double? {
+    guard beats.count > 1 else { return nil }
+    let gaps = zip(beats, beats.dropFirst()).map { $1.sourceFrame - $0.sourceFrame }.sorted()
+    let median = Double(gaps[gaps.count / 2])
+    let steady = gaps.filter { abs(Double($0) - median) <= 0.15 * median }
+    let mean = Double(steady.reduce(0, +)) / Double(max(1, steady.count))
+    return mean > 0 ? 60 * rate / mean : nil
   }
 
   // Only the spans touching the lock change. On an open side stop at the
@@ -188,7 +360,9 @@ public struct BeatGrid: Codable, Equatable, Sendable {
 
   func validate(for source: AudioSourceRef) throws {
     guard !generatorID.isEmpty, sourceSHA256 == source.sha256, !beats.isEmpty,
-      Meter.choices.contains(meter)
+      Meter.choices.contains(meter), (0...Self.octaves).contains(halvings ?? 0),
+      (doublings ?? []).count <= Self.octaves,
+      (doublings ?? []).allSatisfy({ $0.map(Meter.choices.contains) ?? true })
     else { throw CocoaError(.fileReadCorruptFile) }
     var frame: Int64 = -1
     var bar = 0
@@ -200,6 +374,7 @@ public struct BeatGrid: Codable, Equatable, Sendable {
         b.barNumber != 0 || b.beatInBar == meter.pickup(first - i),
         !(meterOverridden || generatorID == "manual") || b.beatInBar <= meter.numerator,
         !b.isUserLocked || (b.isDownbeat && b.barNumber > 0),
+        b.split.map({ b.isDownbeat && $0 > 0 && $0 <= doublings?.count ?? 0 }) ?? true,
         (bar == 0 && b.barNumber == 0)
           || (b.isDownbeat ? b.barNumber == bar + 1 : b.barNumber == bar && b.beatInBar == beat + 1)
       else { throw CocoaError(.fileReadCorruptFile) }
@@ -212,10 +387,13 @@ public struct BeatGrid: Codable, Equatable, Sendable {
 }
 
 public enum GridEditError: LocalizedError {
-  case insufficientDownbeats
+  case insufficientDownbeats, pulse
 
   public var errorDescription: String? {
-    "The new grid cannot fit every section. Kept the previous grid."
+    switch self {
+    case .insufficientDownbeats: "The new grid cannot fit every section. Kept the previous grid."
+    case .pulse: "The beats can’t be changed any further."
+    }
   }
 }
 
@@ -276,6 +454,12 @@ extension Project {
     beatGrid = next
   }
 
+  /// The range that a manual tempo can have.
+  private func checkTempo(of grid: BeatGrid) throws {
+    guard let tempo = grid.typicalBPM(rate: primarySource.sampleRate) else { return }
+    guard (20...400).contains(tempo) else { throw GridEditError.pulse }
+  }
+
   // Apply to the live project after analysis. Fail atomically if the new
   // prediction cannot represent a locked bar. Never discard a user's lock.
   public mutating func replaceGrid(_ prediction: BeatGrid) throws {
@@ -283,13 +467,44 @@ extension Project {
     try result.validate(for: primarySource)
     if let old = beatGrid {
       if old.meterOverridden { result.setMeter(old.meter) }
+      // A manual tempo says nothing about the beats that detection finds.
+      let scaled = result.generatorID != "manual" && old.generatorID != "manual"
+        && (old.halvings != nil || old.doublings != nil)
+      if scaled { result = try result.scaled(like: old, frameCount: primarySource.frameCount) }
       for lock in old.beats where lock.isUserLocked {
         try result.lock(
           bar: lock.barNumber, at: lock.sourceFrame, frameCount: primarySource.frameCount)
       }
+      if scaled { try checkTempo(of: result) }
     }
     try snapSections(to: result)
     beatGrid = result
+  }
+
+  /// Double or halve the beats when the pulse is at the wrong speed for the song. Sections and
+  /// locked bars stay where they are.
+  public mutating func scaleBeats(doubling: Bool) throws {
+    var next = self
+    if resolvedGrid.generatorID == "manual" {
+      next.bpm = doubling ? bpm * 2 : bpm / 2
+      guard (20...400).contains(next.bpm) else { throw GridEditError.pulse }
+    }
+    if let old = beatGrid {
+      let grid = try doubling
+        ? old.doubled(frameCount: primarySource.frameCount)
+        : old.halved(sections: Set(sections.dropFirst().map(\.startFrame)))
+      // Halving after doubling only goes back to beats that the song had before.
+      if doubling || old.doublings == nil { try checkTempo(of: grid) }
+      try grid.validate(for: primarySource)
+      next.beatGrid = grid
+    }
+    self = next
+  }
+
+  /// Trying is the only way to tell: the typical tempo of uneven beats doesn't exactly double.
+  public func canScaleBeats(doubling: Bool) -> Bool {
+    var copy = self
+    return (try? copy.scaleBeats(doubling: doubling)) != nil
   }
 
   public mutating func useManualTempo(_ tempo: Double, barOne: SourceFrame) throws {

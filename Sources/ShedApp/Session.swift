@@ -99,6 +99,19 @@ extension Player: Transport {
   private(set) var libraryFailure: String?
   private var recovered = false
   let undo = UndoManager()
+  @ObservationIgnored private var estimatedTempo: TempoEstimate.Result?
+  /// Until the estimate is in, there is no tempo to double or halve.
+  private(set) var estimating = false
+  /// What the player has set since opening, so the estimate and the first beat detection don't
+  /// replace it. The values can't tell: bar one can be chosen at the start of the recording,
+  /// where it was anyway.
+  struct Chosen {
+    var bpm = false, barOne = false
+    /// Doubled this many times, or halved if negative.
+    var octaves = 0
+    var isEmpty: Bool { !bpm && octaves == 0 && !barOne }
+  }
+  @ObservationIgnored private(set) var chosen = Chosen()
   @ObservationIgnored private(set) lazy var history = UndoLog(undo)
   var assets: [UUID: StemAsset]
   var job: Task<Void, Never>?
@@ -524,10 +537,14 @@ extension Player: Transport {
   /// It gets its own undo step even if a control is being dragged at the time.
   func edit(arriving: Bool = false, continuingScroll: Bool = false, _ change: (inout Project) -> Void) {
     guard !suspended else { return }
-    let old = p
+    let old = p, chosenBefore = chosen
     var next = p
     change(&next)
-    guard old != next, (try? next.validate()) != nil else { return }
+    guard old != next else { return }
+    guard (try? next.validate()) != nil else {
+      chosen = chosenBefore
+      return
+    }
     // Preflight a new voice bank before committing an edit. UndoManager has already
     // consumed its entry during replay, so restore the document and register the
     // inverse even if the normal playback send below fails.
@@ -556,8 +573,20 @@ extension Player: Transport {
     if old.changesSong(to: next) {
       if replay || !(continuingScroll || (held && dragRecorded)) {
         let name = old.changeName(to: next)
+        // An estimate replaces the opening tempo without adding an undo step.
+        // Snapshots taken before it arrived still contain the provisional tempo.
+        let provisional = estimatedTempo == nil
         undo.registerUndo(withTarget: self) { target in
-          MainActor.assumeIsolated { target.edit { $0 = old.keepingPractice(of: $0) } }
+          MainActor.assumeIsolated {
+            var restored = old
+            if provisional, let estimate = target.estimatedTempo {
+              Self.fill(&restored, from: estimate, keeping: chosenBefore)
+            }
+            target.edit {
+              $0 = restored.keepingPractice(of: $0)
+              target.chosen = chosenBefore
+            }
+          }
         }
         undo.setActionName(name)
         if !undo.isUndoing && !undo.isRedoing { history.note(name) }
@@ -583,6 +612,10 @@ extension Player: Transport {
     } else if !reconfigure {
       send()
     }
+    changed()
+  }
+  /// Keeps the new state safe: in the library, a recovery copy or, after a pause, the saved file.
+  private func changed() {
     checkpointDue = true
     flushCheckpoint()
     autosave?.cancel()
@@ -709,40 +742,76 @@ extension Player: Transport {
     timeline.fit(a - margin..<b + margin)
     timeline.resume(a)
   }
-  /// Fills in a new recording's tempo. It is recomputed on each open, so it
-  /// neither dirties the document nor enters undo.
+  /// Fills in a new recording's tempo. It is recomputed on each open, so it neither enters undo
+  /// nor dirties the document, unless that was already saved with the provisional tempo.
   @discardableResult func estimateTempo() -> Task<Void, Never> {
-    let pcm = track.pcm
     let start = p
+    return findTempo { session, found in
+      if let found { session.applyEstimate(found, startedWith: start) }
+    }
+  }
+  /// Takes about 0.05 seconds for a song of four minutes. `use` runs before anything can
+  /// see that the estimate is in.
+  func findTempo(
+    _ use: @escaping @MainActor (Session, TempoEstimate.Result?) -> Void
+  ) -> Task<Void, Never> {
+    let pcm = track.pcm
+    estimating = true
     return Task { [weak self] in
       let found = await Task.detached(priority: .utility) { TempoEstimate.find(pcm) }.value
-      guard let self, let found else { return }
-      applyEstimate(found, startedWith: start)
+      guard let self else { return }
+      use(self, found)
+      estimating = false
     }
   }
 
+  /// Edits made in the meantime stay, and undoing them brings back the estimate, not the
+  /// provisional tempo.
   func applyEstimate(_ found: TempoEstimate.Result, startedWith start: Project) {
-    guard !suspended, p.beatGrid == nil, p.bpm == start.bpm, p.grid == start.grid,
-      p.bpm == saved.bpm, p.grid == saved.grid, location == nil
-    else { return }
+    guard !suspended, start.beatGrid == nil else { return }
+    estimatedTempo = found
     var next = p
-    var clean = saved
-    do {
-      try next.useManualTempo(found.bpm, barOne: found.barOne)
-      try clean.useManualTempo(found.bpm, barOne: found.barOne)
-    } catch { return }
+    Self.fill(&next, from: found, keeping: chosen)
     p = next
-    saved = clean
+    if location == nil { Self.fill(&saved, from: found, keeping: Chosen()) }
     timing = next.resolvedGrid
     send()
+    // The library, the recovery copy and a saved file may hold the provisional tempo.
+    changed()
   }
-  func setTempo(_ bpm: Double, barOne: Int64) {
+  /// Leaves the project as it is if a locked bar doesn't fit the estimate.
+  private static func fill(
+    _ project: inout Project, from estimate: TempoEstimate.Result, keeping chosen: Chosen
+  ) {
+    let grid = project.resolvedGrid
+    guard grid.generatorID == "manual", !(chosen.bpm && chosen.barOne) else { return }
+    let locked = grid.beats.first { $0.isUserLocked && $0.barNumber == 1 }?.sourceFrame
+    try? project.useManualTempo(
+      chosen.bpm ? project.bpm : estimate.bpm,
+      barOne: locked ?? (chosen.barOne ? project.grid : estimate.barOne))
+  }
+  /// Leaves bar one where it is unless given another.
+  func setTempo(_ bpm: Double, barOne: Int64? = nil) {
     edit { project in
       do {
-        try project.useManualTempo(bpm, barOne: barOne)
+        try project.useManualTempo(bpm, barOne: barOne ?? project.grid)
         if project.beatGrid == nil { project.beatGrid = project.resolvedGrid }
+        chosen.bpm = true
+        if barOne != nil { chosen.barOne = true }
       } catch let error as GridEditError { message = error.localizedDescription }
       catch { message = "Tempo change would lose a locked bar." }
+    }
+  }
+  func canScaleBeats(doubling: Bool) -> Bool {
+    !estimating && p.canScaleBeats(doubling: doubling)
+  }
+  func scaleBeats(doubling: Bool) {
+    guard !estimating else { return }
+    edit { project in
+      do {
+        try project.scaleBeats(doubling: doubling)
+        chosen.octaves += doubling ? 1 : -1
+      } catch { message = error.localizedDescription }
     }
   }
   func setMeter(_ meter: Meter) {
@@ -842,8 +911,10 @@ extension Player: Transport {
         let number = project.markers.filter { $0.tier == tier }.count + 1
         project.markers.append(Marker(tier, "\(tier.rawValue.capitalized) \(number)", frame))
         if tier != .section && timing.generatorID == "manual" {
-          do { try project.useManualTempo(project.bpm, barOne: frame) }
-          catch let error as GridEditError { message = error.localizedDescription }
+          do {
+            try project.useManualTempo(project.bpm, barOne: frame)
+            chosen.barOne = true
+          } catch let error as GridEditError { message = error.localizedDescription }
           catch { message = "Marker added. Keeping locked barlines." }
         }
       }
@@ -871,18 +942,5 @@ extension Player: Transport {
         }
       }
     }
-  }
-}
-
-extension BeatGrid {
-  /// The mean of the beat gaps near the median. The median alone snaps to the
-  /// beat model's 20 ms steps, and the plain mean follows missed or extra beats.
-  func typicalBPM(rate: Double) -> Double? {
-    guard beats.count > 1 else { return nil }
-    let gaps = zip(beats, beats.dropFirst()).map { $1.sourceFrame - $0.sourceFrame }.sorted()
-    let median = Double(gaps[gaps.count / 2])
-    let steady = gaps.filter { abs(Double($0) - median) <= 0.15 * median }
-    let mean = Double(steady.reduce(0, +)) / Double(max(1, steady.count))
-    return mean > 0 ? 60 * rate / mean : nil
   }
 }

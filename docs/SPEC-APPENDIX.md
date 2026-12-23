@@ -237,11 +237,12 @@ SongName.shed/
 discard saved work. It is independent of the app version. Read the top-level
 integer before decoding the body. Keep the version key stable across formats.
 
-| Format | Reader behavior in 0.1.1 |
+| Format | Reader behavior |
 | --- | --- |
 | 1 | Development builds used several incompatible layouts. Direct the user to the original build. |
 | 2 | Read 0.1.0 and preview files in memory. Missing Auto and section fields keep their legacy behavior. |
-| 3 | Read and write Auto layouts, section edits and loop linkage. |
+| 3 | Read 0.1.1 files in memory: Auto layouts, section edits and loop linkage. Every beat is steady. |
+| 4 | Read and write Auto layouts without Other, passages with no steady beat, and doubled or halved beats. |
 | Later | Ask the user to update. Preserve the package, including library and recovery copies. |
 
 All reads go through `ProjectDocument` in `PackageStore.swift`. Add a decoding

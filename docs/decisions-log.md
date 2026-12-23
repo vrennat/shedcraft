@@ -274,3 +274,65 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   dereverberation, and Claude found no model for that with a usable license.
 - Existing mixes keep their Other until **Separate Again**. If Other has edits,
   Shedcraft keeps the mix and says so.
+
+## Format 4, and beats at double or half speed · 2026-12-23
+
+- Tanner approved both after Claude found the first gap and suggested the
+  second. Claude chose the details below.
+- Since 0.1.1, an Auto mix can have no Other and a beat can be marked as not
+  steady. 0.1.1 reads the first as damage, moves the song to `Set aside` and
+  starts a new mix, and drops the second on save. Decision 13 rules that out,
+  so the format is now 4. 0.1.1 leaves a format 4 song in place and asks for an
+  update.
+- **×2** and **÷2** correct a pulse detected at the wrong speed. The main
+  objection is that a wrong pulse doesn't say where the new barlines go. A
+  detected 2/4 becomes 4/4 with the same barlines. In any other meter each bar
+  turns into two, or two bars into one. **÷2** starts a new pair of bars at each
+  section and locked bar. A meter that the player chose stays, and so does a bar
+  one that the player placed, even if a section shortly before it then no longer
+  starts on a barline.
+- Neither moves a section or a loop, not even one that is off the beat.
+- **÷2** after **×2** gives the earlier beats and bars back exactly. Doubled
+  barlines carry a mark for this, because one bar of an odd length would
+  otherwise leave every later barline half a bar out.
+- The grid stores how often the beats were halved, and the meter before each
+  doubling. One net number was not enough: a 2/4 song came back as 4/4, and a
+  manual 6/4 as 3/4. Setting the meter clears those earlier meters, and **÷2**
+  then pairs bars as usual.
+- A tempo that nobody has given a meter or locked bars has no stored grid. The
+  buttons then change only the BPM, as typing it would, and bars count from bar
+  one without starting again at a section.
+- Detecting beats again keeps the choice, or keeps the old beats if a locked bar
+  or the tempo range rules it out. A locked bar keeps its number. An earlier
+  version picked the detected bar closest to it, which could make bar one bar
+  two. A manual tempo doesn't pass the choice on,
+  since it says nothing about what the model will find. If the meter was chosen
+  after **÷2** in a song with bars of odd lengths, detecting again can place the
+  beats after such a bar one beat later or earlier.
+- Known limit: a section can start on a barline that only **×2** added. **÷2**
+  removes that barline and leaves the section where it is. Detecting beats again
+  moves it to the nearest barline, as it does for any section off the beat.
+- While a new recording opens, the session records whether the player has set the
+  tempo or bar one. The estimate fills in the rest, and beats are then not
+  detected on their own. Comparing values could not tell: bar one can be marked
+  at the start of the recording, where it was anyway. **×2** and **÷2** wait for
+  the estimate, which takes 0.05 seconds for a song of four minutes and 0.12 for
+  ten (median of 5, M4 Pro). Three reviews had found faults in combining them.
+- Both refuse a result outside 20 to 400 BPM, the range of a manual tempo, except
+  that **÷2** can always take back an earlier **×2**.
+  Recents used to hide a song outside it, and now lists it without a tempo.
+- Seven independent reviews (Codex, gpt-6.3-astra) found ten, twelve, ten, five,
+  three, five and one defects, among them sections that moved, a locked bar that detecting again
+  dropped or renumbered, and estimates that undo, the library or a saved file
+  lost. Each one that was fixed has a test. Claude kept eight as they are. Two are
+  by design: a manual tempo doesn't pass on its scaling, and one without a stored
+  grid ignores sections. Six are rare. An estimate that a locked bar rules out is
+  dropped without a message. Locking a barline that only **×2** added, right before
+  a section, and then using **÷2** and detecting again moves that section to the
+  lock. A song of almost ten hours can grow past the size limit when doubled, and
+  then can’t be saved until that is undone. As in 0.1.1, a song keeps 120 BPM when
+  it is closed during the estimate after bar one was set, or when a practice
+  setting changes while a reopened import resumes, and Recents shows another tempo
+  than the song when a locked bar stretches a manual one. One
+  more test applies random edits to 2,000 songs and checks that nothing the
+  player placed moves.
