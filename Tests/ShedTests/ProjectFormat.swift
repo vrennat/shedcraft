@@ -190,6 +190,22 @@ struct ProjectFormatTests {
     #expect(try Data(contentsOf: json) != data)
   }
 
+  /// Most disks treat these as the same name.
+  @Test func backupNameInOtherCapitals() throws {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let data = try original()
+    let root = try package(dir, data)
+    let p = try PackageStore.read(root)
+    let taken = root.appending(path: "Project-v2.JSON")
+    try future.write(to: taken)
+    try PackageStore.save(p, to: root, replacing: p)
+    #expect(try Data(contentsOf: taken) == future)
+    let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+    #expect(files.contains { (try? Data(contentsOf: $0)) == data })
+    #expect(try PackageStore.read(root) == p)
+  }
+
   @Test func concurrentUpgradeStopsSave() throws {
     let dir = try temporary()
     defer { try? FileManager.default.removeItem(at: dir) }

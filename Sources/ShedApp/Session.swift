@@ -100,13 +100,17 @@ extension Player: Transport {
   private var recovered = false
   let undo = UndoManager()
   @ObservationIgnored private var estimatedTempo: TempoEstimate.Result?
-  struct Timing: OptionSet {
-    let rawValue: Int
-    static let tempo = Timing(rawValue: 1), barOne = Timing(rawValue: 2)
+  /// What the player has set since opening, so the estimate and the first beat detection don't
+  /// replace it. The values can't tell: bar one can be chosen at the start of the recording,
+  /// where it was anyway.
+  struct Chosen {
+    var bpm = false, barOne = false
+    /// Doubled this many times, or halved if negative.
+    var octaves = 0
+    var tempo: Bool { bpm || octaves != 0 }
+    var isEmpty: Bool { !tempo && !barOne }
   }
-  /// What the player has set, so the estimate doesn't replace it. The values can't tell: bar one
-  /// can be chosen at the start of the recording, where it was anyway.
-  @ObservationIgnored private(set) var chosen: Timing = []
+  @ObservationIgnored private(set) var chosen = Chosen()
   @ObservationIgnored private(set) lazy var history = UndoLog(undo)
   var assets: [UUID: StemAsset]
   var job: Task<Void, Never>?
@@ -607,6 +611,10 @@ extension Player: Transport {
     } else if !reconfigure {
       send()
     }
+    changed()
+  }
+  /// Keeps the new state safe: in the library, a recovery copy or, after a pause, the saved file.
+  private func changed() {
     checkpointDue = true
     flushCheckpoint()
     autosave?.cancel()
@@ -733,8 +741,8 @@ extension Player: Transport {
     timeline.fit(a - margin..<b + margin)
     timeline.resume(a)
   }
-  /// Fills in a new recording's tempo. It is recomputed on each open, so it
-  /// neither dirties the document nor enters undo.
+  /// Fills in a new recording's tempo. It is recomputed on each open, so it neither enters undo
+  /// nor dirties the document, unless that was already saved with the provisional tempo.
   @discardableResult func estimateTempo() -> Task<Void, Never> {
     let pcm = track.pcm
     let start = p
@@ -748,34 +756,36 @@ extension Player: Transport {
   /// Edits made in the meantime stay, and undoing them brings back the estimate, not the
   /// provisional tempo.
   func applyEstimate(_ found: TempoEstimate.Result, startedWith start: Project) {
-    guard !suspended, saved.beatGrid == nil, saved.bpm == start.bpm, saved.grid == start.grid,
-      location == nil
-    else { return }
+    guard !suspended, start.beatGrid == nil else { return }
     estimatedTempo = found
     var next = p
     Self.fill(&next, from: found, keeping: chosen)
     p = next
-    Self.fill(&saved, from: found, keeping: [])
+    if location == nil { Self.fill(&saved, from: found, keeping: Chosen()) }
     timing = next.resolvedGrid
     send()
-    // The library and the recovery copy may hold the provisional tempo.
-    checkpointDue = true
-    flushCheckpoint()
+    // The library, the recovery copy and a saved file may hold the provisional tempo.
+    changed()
   }
   /// Leaves the project as it is if a locked bar doesn't fit the estimate.
   private static func fill(
-    _ project: inout Project, from estimate: TempoEstimate.Result, keeping chosen: Timing
+    _ project: inout Project, from estimate: TempoEstimate.Result, keeping chosen: Chosen
   ) {
-    guard !chosen.contains(.tempo), project.resolvedGrid.generatorID == "manual" else { return }
+    let grid = project.resolvedGrid
+    guard grid.generatorID == "manual", !(chosen.tempo && chosen.barOne) else { return }
+    let locked = grid.beats.first { $0.isUserLocked && $0.barNumber == 1 }?.sourceFrame
     try? project.useManualTempo(
-      estimate.bpm, barOne: chosen.contains(.barOne) ? project.grid : estimate.barOne)
+      chosen.tempo ? project.bpm : estimate.bpm,
+      barOne: locked ?? (chosen.barOne ? project.grid : estimate.barOne))
   }
-  func setTempo(_ bpm: Double, barOne: Int64) {
+  /// Leaves bar one where it is unless given another.
+  func setTempo(_ bpm: Double, barOne: Int64? = nil) {
     edit { project in
       do {
-        try project.useManualTempo(bpm, barOne: barOne)
+        try project.useManualTempo(bpm, barOne: barOne ?? project.grid)
         if project.beatGrid == nil { project.beatGrid = project.resolvedGrid }
-        chosen.insert(.tempo)
+        chosen.bpm = true
+        if barOne != nil { chosen.barOne = true }
       } catch let error as GridEditError { message = error.localizedDescription }
       catch { message = "Tempo change would lose a locked bar." }
     }
@@ -784,7 +794,7 @@ extension Player: Transport {
     edit { project in
       do {
         try project.scaleBeats(doubling: doubling)
-        chosen.insert(.tempo)
+        chosen.octaves += doubling ? 1 : -1
       } catch { message = error.localizedDescription }
     }
   }
@@ -887,7 +897,7 @@ extension Player: Transport {
         if tier != .section && timing.generatorID == "manual" {
           do {
             try project.useManualTempo(project.bpm, barOne: frame)
-            chosen.insert(.barOne)
+            chosen.barOne = true
           } catch let error as GridEditError { message = error.localizedDescription }
           catch { message = "Marker added. Keeping locked barlines." }
         }

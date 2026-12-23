@@ -161,13 +161,16 @@ import ShedCore
       .deletingPathExtension
     let video = name.firstMatch(of: /\ \[[A-Za-z0-9_-]{11}\]$/)
     let key = p.keys.max { $0.endFrame - $0.startFrame < $1.endFrame - $1.startFrame }
+    // The library hides an entry with any other tempo.
+    let bpm = (p.beatGrid == nil ? p.bpm : timing.typicalBPM(rate: p.primarySource.sampleRate))
+      .flatMap { (20...400).contains($0) ? $0 : nil }
     return LibrarySummary(
       title: video.map { String(name[..<$0.range.lowerBound]) } ?? name,
       origin: project != nil ? .project : video != nil ? .youtube : .file,
       opened: opened, waveform: waveform,
       loop: p.loop ? Double(p.a) / n...Double(p.b) / n : nil,
       musicalKey: key.map { ChordSymbol.name($0.tonicPitchClass) + ($0.isMinor ? " minor" : " major") },
-      bpm: p.beatGrid == nil ? p.bpm : timing.typicalBPM(rate: p.primarySource.sampleRate),
+      bpm: bpm,
       seconds: n / p.primarySource.sampleRate, leftOff: leftOff(p, timing: timing))
   }
 

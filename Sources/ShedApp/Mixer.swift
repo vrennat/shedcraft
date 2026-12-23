@@ -256,7 +256,7 @@ extension Session {
       let before = session.p
       let pitch = try await session.importModel(.pitch, index: 0)
       if let pitch { session.rollCache.use(pitch.model, pitch.archive) }
-      let keepTiming = keepTiming || before.beatGrid != nil || session.chosen.contains(.tempo)
+      let keepTiming = keepTiming || before.beatGrid != nil || !session.chosen.isEmpty
       let beats = keepTiming ? nil : try await session.importModel(.beats, index: 1)
       // A resumed import keeps every finished split, including user replacements.
       var automatic: InstrumentModel?
@@ -272,7 +272,11 @@ extension Session {
       if let beats {
         try await session.stage(.beats) {
           let prediction = try await session.predictBeats(beats.model, beats.archive)
-          try session.installBeats(prediction, startedWith: before)
+          if session.chosen.isEmpty {
+            try session.installBeats(prediction, startedWith: before)
+          } else {
+            session.message = "Kept your newer tempo settings."
+          }
           if session.timing.generatorID != ModelID.beats.rawValue {
             session.importProgress?.failures[.beats] = session.message
           }

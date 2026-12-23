@@ -401,11 +401,17 @@ func halvingUndoesDoubling(_ bars: [Int]) async throws {
       bars, pickup: Int.random(in: 0...9, using: &random), source: p.primarySource)
     p.beatGrid = prediction
     if Bool.random(using: &random) { try p.setMeter(Meter(Int.random(in: 2...8, using: &random), 4)) }
-    var doubled = 0
+    var doubled = 0, halved = false, recounted = false
     for _ in 0..<Int.random(in: 1...6, using: &random) {
       let grid = p.resolvedGrid
       let lines = grid.beats.filter { $0.isDownbeat && $0.sourceFrame > 0 }
-      switch Int.random(in: 0..<5, using: &random) {
+      switch Int.random(in: 0..<6, using: &random) {
+      case 5:
+        guard Int.random(in: 0..<3, using: &random) == 0 else { continue }
+        try p.setMeter(Meter(Int.random(in: 2...8, using: &random), 4))
+        // Halving no longer goes back to the bars from before.
+        doubled = 0
+        recounted = halved
       case 0:
         // On a barline, or anywhere: cut freely, or left behind by an early version.
         let free = Bool.random(using: &random)
@@ -443,6 +449,7 @@ func halvingUndoesDoubling(_ bars: [Int]) async throws {
         let before = p
         guard (try? p.scaleBeats(doubling: false)) != nil else { continue }
         #expect(p.sections == before.sections)
+        halved = true
         // Only barlines that doubling added can go from under a section.
         guard doubled == 0 else {
           doubled -= 1
@@ -483,6 +490,11 @@ func halvingUndoesDoubling(_ bars: [Int]) async throws {
     #expect(p.sections == before.sections)
     guard locks.isEmpty else { continue }
     unlocked += 1
+    if recounted {
+      // Halving drops a different beat in a bar of an odd length than counting through it does.
+      #expect(abs(p.resolvedGrid.beats.count - old.beats.count) <= bars.count)
+      continue
+    }
     #expect(p.resolvedGrid.beats.map(\.sourceFrame) == old.beats.map(\.sourceFrame))
     #expect(barlines(p.resolvedGrid) == barlines(old))
   }
@@ -657,6 +669,53 @@ private struct SplitMix: RandomNumberGenerator {
   let faster = try detected([4, 4, 4], gap: 439, source: p.primarySource)
   #expect(throws: GridEditError.self) { try p.replaceGrid(faster) }
   #expect(p == doubled)
+  // In range until a locked bar pulls the beats together.
+  p.beatGrid = try detected([4], gap: 750, source: p.primarySource)
+  try p.scaleBeats(doubling: true)
+  try p.lockBar(1, at: 180 * unit)
+  let locked = p
+  let similar = try detected([4], gap: 480, source: p.primarySource)
+  #expect(throws: GridEditError.self) { try p.replaceGrid(similar) }
+  #expect(p == locked)
+}
+
+/// Uneven beats don't double to exactly twice the typical tempo, so only trying tells.
+@Test func scalingBackIsAlwaysOffered() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await longSong(dir)
+  p.primarySource.frameCount = 18000 * unit
+  p.beatGrid = try BeatGrid.detected(
+    [0, 4375, 8875, 13500].map { $0 * unit }, downbeats: [0], generator: "test",
+    source: p.primarySource)
+  #expect(!p.canScaleBeats(doubling: false))
+  let start = p
+  try p.scaleBeats(doubling: true)
+  #expect(p.canScaleBeats(doubling: false))
+  try p.scaleBeats(doubling: false)
+  #expect(p == start)
+}
+
+/// Halving and doubling cancel out. A meter chosen after that counts the detected beats.
+@Test(arguments: [3, 5, 4, 7])
+func detectingAgainKeepsAMeterChosenAfterScaling(_ width: Int) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let plain = try await longSong(dir)
+  let grid = try detected([4, 4, 4, 4, 4, 4], source: plain.primarySource)
+  for steps in [[false, true], [false, true, true], [false, false, true], [true], [false]] {
+    var p = plain
+    p.beatGrid = grid
+    for doubling in steps { try p.scaleBeats(doubling: doubling) }
+    try p.setMeter(Meter(width, 4))
+    let start = p.resolvedGrid
+    for _ in 0..<2 {
+      try p.replaceGrid(grid)
+      #expect(p.resolvedGrid.meter == start.meter && p.resolvedGrid.meterOverridden)
+      #expect(p.resolvedGrid.beats.map(\.sourceFrame) == start.beats.map(\.sourceFrame), "\(steps)")
+      #expect(barlines(p.resolvedGrid) == barlines(start), "\(steps)")
+    }
+  }
 }
 
 @Test func scaledManualBars() async throws {

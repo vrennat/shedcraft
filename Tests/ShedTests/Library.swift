@@ -702,7 +702,9 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
 
 /// Other timing edits made while the tempo is estimated keep what they set, and take the rest from
 /// the estimate when it arrives, as do undo and redo.
-@Test(arguments: ["meter", "lock", "bar at the start", "double"])
+@Test(arguments: [
+  "meter", "lock", "first bar", "bar at the start", "tempo", "tap", "double", "double and halve",
+])
 @MainActor func editsWhileEstimatingKeepTheEstimate(_ edit: String) async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
@@ -718,7 +720,13 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
     switch edit {
     case "meter": session.setMeter(Meter(3, 4))
     case "lock": session.lockBar(2, at: 90000)
+    case "first bar": session.lockBar(1, at: 500)
+    case "tempo": session.setTempo(121)
+    case "tap": session.setTempo(121, barOne: 0)
     case "double": session.scaleBeats(doubling: true)
+    case "double and halve":
+      session.scaleBeats(doubling: true)
+      session.scaleBeats(doubling: false)
     default:
       session.frame = 0
       session.perform(.bar)
@@ -735,8 +743,14 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
       case "lock":
         #expect(abs(p.bpm - 97) < 0.5 && p.grid > 0)
         #expect(p.resolvedGrid.beats.filter(\.isUserLocked).map(\.sourceFrame) == [90000])
+      case "first bar":
+        #expect(abs(p.bpm - 97) < 0.5 && p.grid == 500)
+        #expect(p.resolvedGrid.beats.first { $0.barNumber == 1 }?.sourceFrame == 500)
+      case "tempo": #expect(p.bpm == 121 && p.grid > 0)
+      case "tap": #expect(p.bpm == 121 && p.grid == 0)
       // The player has heard the click and wants it twice as fast.
-      case "double": #expect(p.bpm == 240 && p.grid == 0)
+      case "double": #expect(p.bpm == 240 && p.grid > 0)
+      case "double and halve": #expect(abs(p.bpm - 97) < 0.5 && p.grid > 0)
       default: #expect(abs(p.bpm - 97) < 0.5 && p.grid == 0 && p.markers.count == 1)
       }
     }
@@ -745,6 +759,47 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
     #expect(abs(session.p.bpm - 97) < 0.5 && session.p.grid > 0 && !session.dirty)
     session.undo.redo()
     check()
+  }
+}
+
+/// Saving while the tempo is estimated doesn't make the provisional tempo final.
+@Test @MainActor func savingWhileEstimatingKeepsTheEstimate() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  for meter in [nil, Meter(3, 4)] {
+    let session = Session(
+      try await Track.open(file), url: file, player: QuietPlayer(),
+      recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+    let start = session.p
+    if let meter { session.setMeter(meter) }
+    let saved = dir.appending(path: "\(UUID()).shed")
+    try session.write(to: saved, copy: false)
+    #expect(!session.dirty)
+    session.applyEstimate(.init(bpm: 97, barOne: 24000), startedWith: start)
+    #expect(session.p.bpm == 97 && session.p.grid == 24000 && session.dirty)
+    #expect(session.p.resolvedGrid.meter == meter ?? .common)
+    // Saved again without another edit.
+    for _ in 0..<60 where session.dirty { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(!session.dirty)
+    #expect(try PackageStore.read(saved) == session.p)
+  }
+}
+
+/// A tempo that the list can't show doesn't hide the song.
+@Test func summaryLeavesOutAnImpossibleTempo() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  var p = try await Track.open(file).project
+  for (gap, bpm) in [(Int64(24000), 120.0), (4800, nil)] {
+    p.beatGrid = try BeatGrid.detected(
+      (0..<8).map { $0 * gap }, downbeats: [0], generator: "test", source: p.primarySource)
+    let summary = Memory.summary(
+      p, timing: p.resolvedGrid, waveform: [], opened: Date(), project: nil)
+    #expect(summary.bpm == bpm.map { $0 * p.primarySource.sampleRate / 48000 })
   }
 }
 

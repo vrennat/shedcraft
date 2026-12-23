@@ -236,10 +236,15 @@ public struct BeatGrid: Codable, Equatable, Sendable {
         && abs(bars[i + 1] - beat.sourceFrame) <= abs(bars[i] - beat.sourceFrame) { i += 1 }
       if i < bars.count { kept.insert(bars[i]) }
     }
-    for _ in 0..<(old.halvings ?? 0) {
-      result = try result.halved(sections: kept)
+    // Halving and doubling cancel out once a meter chosen later has replaced their bars.
+    let halvings = old.halvings ?? 0, doublings = old.doublings ?? []
+    let replaced = doublings.filter { $0 == nil }.count
+    let cancelled = min(halvings, replaced)
+    for _ in cancelled..<halvings { result = try result.halved(sections: kept) }
+    for i in cancelled..<doublings.count {
+      result = try result.doubled(frameCount: frameCount)
+      if i < replaced { result.setMeter(old.meter) }
     }
-    for _ in old.doublings ?? [] { result = try result.doubled(frameCount: frameCount) }
     return result
   }
 
@@ -458,7 +463,7 @@ extension Project {
     beatGrid = next
   }
 
-  /// Nothing else accepts a tempo outside this range.
+  /// The range that a manual tempo can have.
   private func checkTempo(of grid: BeatGrid) throws {
     guard let tempo = grid.typicalBPM(rate: primarySource.sampleRate) else { return }
     guard (20...400).contains(tempo) else { throw GridEditError.pulse }
@@ -474,10 +479,7 @@ extension Project {
       // A manual tempo says nothing about the beats that detection finds.
       let scaled = result.generatorID != "manual" && old.generatorID != "manual"
         && (old.halvings != nil || old.doublings != nil)
-      if scaled {
-        result = try result.scaled(like: old, frameCount: primarySource.frameCount)
-        try checkTempo(of: result)
-      }
+      if scaled { result = try result.scaled(like: old, frameCount: primarySource.frameCount) }
       let locks = old.beats.filter(\.isUserLocked)
       for lock in locks {
         // A locked bar can split a pair, so later bars may have had other numbers.
@@ -488,6 +490,7 @@ extension Project {
       // Two locks can come out at the same bar.
       guard result.beats.filter(\.isUserLocked).map(\.sourceFrame) == locks.map(\.sourceFrame)
       else { throw CocoaError(.fileReadCorruptFile) }
+      if scaled { try checkTempo(of: result) }
     }
     try snapSections(to: result)
     beatGrid = result
@@ -510,6 +513,12 @@ extension Project {
       next.beatGrid = grid
     }
     self = next
+  }
+
+  /// Trying is the only way to tell: the typical tempo of uneven beats doesn't exactly double.
+  public func canScaleBeats(doubling: Bool) -> Bool {
+    var copy = self
+    return (try? copy.scaleBeats(doubling: doubling)) != nil
   }
 
   public mutating func useManualTempo(_ tempo: Double, barOne: SourceFrame) throws {
