@@ -287,8 +287,9 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
 - **×2** and **÷2** correct a pulse detected at the wrong speed. The main
   objection is that a wrong pulse doesn't say where the new barlines go. A
   detected 2/4 becomes 4/4 with the same barlines. In any other meter each bar
-  turns into two, or two bars into one, and sections and locked bars always
-  start a bar.
+  turns into two, or two bars into one. **÷2** starts a new pair of bars at each
+  section and locked bar. A meter that the player chose stays.
+- Neither moves a section or a loop, not even one that is off the beat.
 - **÷2** after **×2** gives the earlier beats and bars back exactly. Doubled
   barlines carry a mark for this, because one bar of an odd length would
   otherwise leave every later barline half a bar out.
@@ -296,15 +297,22 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   doubling. One net number was not enough: a 2/4 song came back as 4/4, and a
   manual 6/4 as 3/4. Setting the meter clears those earlier meters, and **÷2**
   then pairs bars as usual.
-- Detecting beats again keeps the choice. A manual tempo doesn't pass it on,
-  since its estimate says nothing about what the model will find.
-- Known limit: a section can start on a barline that only **×2** added and stay
-  there after **÷2**. Detecting beats again then moves it to the nearest
-  detected barline, as it does for any section.
+- A tempo that nobody has given a meter or locked bars has no stored grid. The
+  buttons then change only the BPM.
+- Detecting beats again keeps the choice, or keeps the old beats if a locked bar
+  or the tempo range rules it out. A manual tempo doesn't pass the choice on,
+  since it says nothing about what the model will find.
+- Known limit: a section can start on a barline that only **×2** added. **÷2**
+  removes that barline and leaves the section where it is. Detecting beats again
+  moves it to the nearest barline, as it does for any section off the beat.
+- While the opening tempo is being estimated, the session records whether the
+  player has set the tempo or bar one. Comparing values could not tell: bar one
+  can be marked at the start of the recording, where it was anyway.
 - Both refuse a result outside 20 to 400 BPM. Recents accepts no other tempo and
   would drop the song.
-- An independent review (Codex, gpt-6.3-astra) of the first version found ten
-  defects, among them sections that moved on **÷2** and an estimate that was
-  still lost when a beat or bar was marked meanwhile. Each has a test. One more
-  test applies random edits to 400 songs and checks that nothing the player
-  placed moves.
+- Two independent reviews (Codex, gpt-6.3-astra) found ten and then twelve
+  defects, among them sections that moved, a locked bar that detecting again
+  dropped, and estimates that undo, the library or the recovery copy lost. Each
+  one that was fixed has a test. Claude kept one as designed: a manual tempo
+  not passing on its scaling. One more test applies random edits to 2,000 songs
+  and checks that nothing the player placed moves.

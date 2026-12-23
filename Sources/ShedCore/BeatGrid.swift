@@ -44,10 +44,9 @@ public struct BeatGrid: Codable, Equatable, Sendable {
   public private(set) var meter: Meter
   public private(set) var meterOverridden = false
   public private(set) var beats: [BeatAnchor]
-  /// What the player did to detected beats, so that detecting again can repeat it: halved them
-  /// this many times, then doubled them once for each meter here. Halving goes back to the last
-  /// of these meters, unless the player has set another since, which leaves nil. Both are absent
-  /// in a manual grid.
+  /// What the player did to these beats, so that detecting again can repeat it: halved them this
+  /// many times, then doubled them once for each meter here. Halving goes back to the last of
+  /// these meters, unless the player has set another since, which leaves nil.
   private(set) var halvings: Int?
   private(set) var doublings: [Meter?]?
 
@@ -141,14 +140,11 @@ public struct BeatGrid: Codable, Equatable, Sendable {
   /// A detected 2/4 becomes 4/4. Any other meter stays, so each bar turns into two.
   func doubled(frameCount: Int64) throws -> BeatGrid {
     var result = self
-    let manual = generatorID == "manual"
-    if !manual {
-      result.doublings = (doublings ?? []) + [meter]
-      guard result.doublings!.count <= Self.octaves else { throw GridEditError.pulse }
-      if meter == Meter(2, 4) && !meterOverridden { result.meter = .common }
-    }
+    result.doublings = (doublings ?? []) + [meter]
+    guard result.doublings!.count <= Self.octaves else { throw GridEditError.pulse }
+    if meter == Meter(2, 4) && !meterOverridden { result.meter = .common }
     result.beats = []
-    if manual && beats.count > 1 {
+    if generatorID == "manual" && beats.count > 1 {
       // A manual tempo clicks from the start of the recording.
       let gap = (beats[1].sourceFrame - beats[0].sourceFrame) / 2
       if gap > 0 && beats[0].sourceFrame >= gap {
@@ -177,21 +173,21 @@ public struct BeatGrid: Codable, Equatable, Sendable {
 
   /// Half as many beats, for a pulse detected at double speed. After doubling, this puts the
   /// earlier bars and meter back. Otherwise two bars turn into one, except that a detected 8/4
-  /// becomes 4/4 and 6/4 becomes 3/4 with the same barlines, unless `pairing`. A short bar ends
-  /// its pair, so one odd bar doesn't shift the rest of the song. Locked bars and barlines at
-  /// `kept` always start a bar.
-  func halved(keeping kept: Set<SourceFrame>, pairing: Bool = false) throws -> BeatGrid {
+  /// becomes 4/4 and 6/4 becomes 3/4 with the same barlines. A short bar ends its pair, so one
+  /// odd bar doesn't shift the rest of the song, and a barline at `sections` starts a new one.
+  /// Locked bars always stay.
+  func halved(sections: Set<SourceFrame>) throws -> BeatGrid {
     var result = self
-    let manual = generatorID == "manual"
     let level = doublings?.count ?? 0
     let earlier = doublings?.last ?? nil
     let undoing = earlier != nil
-    let sameBars = !manual && !undoing && !pairing && (meter == Meter(8, 4) || meter == Meter(6, 4))
+    let kept = undoing ? [] : sections
+    let sameBars = !undoing && !meterOverridden && (meter == Meter(8, 4) || meter == Meter(6, 4))
     if let earlier { result.meter = earlier }
     if sameBars { result.meter = Meter(meter.numerator / 2, 4) }
     if level > 0 {
       result.doublings = level > 1 ? doublings?.dropLast() : nil
-    } else if !manual {
+    } else {
       result.halvings = (halvings ?? 0) + 1
       guard result.halvings! <= Self.octaves else { throw GridEditError.pulse }
     }
@@ -241,7 +237,7 @@ public struct BeatGrid: Codable, Equatable, Sendable {
       if i < bars.count { kept.insert(bars[i]) }
     }
     for _ in 0..<(old.halvings ?? 0) {
-      result = try result.halved(keeping: kept, pairing: old.meterOverridden)
+      result = try result.halved(sections: kept)
     }
     for _ in old.doublings ?? [] { result = try result.doubled(frameCount: frameCount) }
     return result
@@ -382,6 +378,7 @@ public struct BeatGrid: Codable, Equatable, Sendable {
         b.barNumber != 0 || b.beatInBar == meter.pickup(first - i),
         !(meterOverridden || generatorID == "manual") || b.beatInBar <= meter.numerator,
         !b.isUserLocked || (b.isDownbeat && b.barNumber > 0),
+        b.split.map({ b.isDownbeat && $0 > 0 && $0 <= doublings?.count ?? 0 }) ?? true,
         (bar == 0 && b.barNumber == 0)
           || (b.isDownbeat ? b.barNumber == bar + 1 : b.barNumber == bar && b.beatInBar == beat + 1)
       else { throw CocoaError(.fileReadCorruptFile) }
@@ -461,6 +458,12 @@ extension Project {
     beatGrid = next
   }
 
+  /// Nothing else accepts a tempo outside this range.
+  private func checkTempo(of grid: BeatGrid) throws {
+    guard let tempo = grid.typicalBPM(rate: primarySource.sampleRate) else { return }
+    guard (20...400).contains(tempo) else { throw GridEditError.pulse }
+  }
+
   // Apply to the live project after analysis. Fail atomically if the new
   // prediction cannot represent a locked bar. Never discard a user's lock.
   public mutating func replaceGrid(_ prediction: BeatGrid) throws {
@@ -468,16 +471,23 @@ extension Project {
     try result.validate(for: primarySource)
     if let old = beatGrid {
       if old.meterOverridden { result.setMeter(old.meter) }
-      let scaled = result.generatorID != "manual" && (old.halvings != nil || old.doublings != nil)
+      // A manual tempo says nothing about the beats that detection finds.
+      let scaled = result.generatorID != "manual" && old.generatorID != "manual"
+        && (old.halvings != nil || old.doublings != nil)
       if scaled {
         result = try result.scaled(like: old, frameCount: primarySource.frameCount)
+        try checkTempo(of: result)
       }
-      for lock in old.beats where lock.isUserLocked {
+      let locks = old.beats.filter(\.isUserLocked)
+      for lock in locks {
         // A locked bar can split a pair, so later bars may have had other numbers.
         let bar = scaled ? result.bar(near: lock.sourceFrame) : nil
         try result.lock(
           bar: bar ?? lock.barNumber, at: lock.sourceFrame, frameCount: primarySource.frameCount)
       }
+      // Two locks can come out at the same bar.
+      guard result.beats.filter(\.isUserLocked).map(\.sourceFrame) == locks.map(\.sourceFrame)
+      else { throw CocoaError(.fileReadCorruptFile) }
     }
     try snapSections(to: result)
     beatGrid = result
@@ -487,24 +497,18 @@ extension Project {
   /// locked bars stay where they are.
   public mutating func scaleBeats(doubling: Bool) throws {
     var next = self
-    let old = resolvedGrid
-    // Sections cut freely don't have to be on a barline. Going back ignores those that aren't.
-    let kept = sections.dropFirst().map(\.startFrame).filter { start in
-      manualSectionLayout != true || old.beats.contains { $0.sourceFrame == start && $0.split == nil }
-    }
-    let grid = try doubling
-      ? old.doubled(frameCount: primarySource.frameCount) : old.halved(keeping: Set(kept))
-    if grid.generatorID == "manual" {
+    if resolvedGrid.generatorID == "manual" {
       next.bpm = doubling ? bpm * 2 : bpm / 2
       guard (20...400).contains(next.bpm) else { throw GridEditError.pulse }
     }
-    // Nothing else accepts a tempo outside this range.
-    if let tempo = grid.typicalBPM(rate: primarySource.sampleRate), !(20...400).contains(tempo) {
-      throw GridEditError.pulse
+    if let old = beatGrid {
+      let grid = try doubling
+        ? old.doubled(frameCount: primarySource.frameCount)
+        : old.halved(sections: Set(sections.dropFirst().map(\.startFrame)))
+      try checkTempo(of: grid)
+      try grid.validate(for: primarySource)
+      next.beatGrid = grid
     }
-    try grid.validate(for: primarySource)
-    try next.snapSections(to: grid)
-    next.beatGrid = grid
     self = next
   }
 
