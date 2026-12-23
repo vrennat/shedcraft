@@ -99,6 +99,7 @@ extension Player: Transport {
   private(set) var libraryFailure: String?
   private var recovered = false
   let undo = UndoManager()
+  @ObservationIgnored private var estimatedTempo: TempoEstimate.Result?
   @ObservationIgnored private(set) lazy var history = UndoLog(undo)
   var assets: [UUID: StemAsset]
   var job: Task<Void, Never>?
@@ -556,8 +557,18 @@ extension Player: Transport {
     if old.changesSong(to: next) {
       if replay || !(continuingScroll || (held && dragRecorded)) {
         let name = old.changeName(to: next)
+        // An estimate replaces the opening tempo without adding an undo step.
+        // Snapshots taken before it arrived still contain the provisional grid.
+        let provisional = estimatedTempo == nil && old.beatGrid == nil
+          && old.bpm == saved.bpm && old.grid == saved.grid
         undo.registerUndo(withTarget: self) { target in
-          MainActor.assumeIsolated { target.edit { $0 = old.keepingPractice(of: $0) } }
+          MainActor.assumeIsolated {
+            var restored = old
+            if provisional, let estimate = target.estimatedTempo {
+              try? restored.useManualTempo(estimate.bpm, barOne: estimate.barOne)
+            }
+            target.edit { $0 = restored.keepingPractice(of: $0) }
+          }
         }
         undo.setActionName(name)
         if !undo.isUndoing && !undo.isRedoing { history.note(name) }
@@ -731,6 +742,7 @@ extension Player: Transport {
       try next.useManualTempo(found.bpm, barOne: found.barOne)
       try clean.useManualTempo(found.bpm, barOne: found.barOne)
     } catch { return }
+    estimatedTempo = found
     p = next
     saved = clean
     timing = next.resolvedGrid

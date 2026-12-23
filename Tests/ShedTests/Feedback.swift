@@ -50,6 +50,22 @@ private let example = FeedbackMetadata(
   }
 }
 
+@Test func feedbackUsesDetectedTempo() throws {
+  let (original, dir) = try secretProject()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var project = original
+  let frames = (0..<20).map { Int64($0 * 28_800) }
+  try project.replaceGrid(BeatGrid.detected(
+    frames, downbeats: [], generator: "beat_this_final0", source: project.primarySource))
+  #expect(FeedbackContext.song(project).bpm == 100)
+  try project.replaceGrid(BeatGrid.detected(
+    [0], downbeats: [], generator: "beat_this_final0", source: project.primarySource))
+  #expect(FeedbackContext.song(project).bpm == 120.5)
+  try project.replaceGrid(BeatGrid.detected(
+    [0, 4800], downbeats: [], generator: "beat_this_final0", source: project.primarySource))
+  #expect(FeedbackContext.song(project).bpm == 120.5)
+}
+
 @Test func payloadHasTheFieldsTheServerExpects() throws {
   let id = UUID()
   let shot = FeedbackScreenshot(type: .png, data: Data([0x89, 0x50, 0x4e, 0x47]))

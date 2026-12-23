@@ -310,6 +310,44 @@ private func clicks(bpm: Double, seconds: Double = 20) -> PCM {
   return PCM(rate: rate, left: samples, right: samples)
 }
 
+@Test(arguments: [false, true])
+@MainActor func markerUndoKeepsTempoEstimatedDuringEditing(undoBeforeEstimate: Bool) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  let session = Session(
+    try await Track.open(file), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  session.undo.groupsByEvent = false
+  let estimate = session.estimateTempo()
+  session.undo.beginUndoGrouping()
+  session.edit { $0.markers.append(Marker(.beat, "Beat", 500)) }
+  session.undo.endUndoGrouping()
+  if undoBeforeEstimate { session.undo.undo() }
+  await estimate.value
+  if undoBeforeEstimate { session.undo.redo() }
+  let estimated = session.p
+  #expect(estimated.markers.count == 1)
+  #expect(abs(estimated.bpm - 97) < 0.5)
+  #expect(estimated.grid > 0)
+  session.undo.undo()
+  #expect(session.p.markers.isEmpty)
+  #expect(session.p.bpm == estimated.bpm)
+  #expect(session.p.grid == estimated.grid)
+  #expect(!session.undo.canUndo)
+  session.undo.redo()
+  #expect(session.p == estimated)
+
+  session.undo.beginUndoGrouping()
+  session.setTempo(130, barOne: 4410)
+  session.undo.endUndoGrouping()
+  session.undo.undo()
+  #expect(session.p == estimated)
+  session.undo.redo()
+  #expect(session.p.bpm == 130 && session.p.grid == 4410)
+}
+
 @Test @MainActor func finishingACutShortImportKeepsATempoSetByHand() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
