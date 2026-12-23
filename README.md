@@ -141,7 +141,7 @@ A session carries on when you open another song. A steady hum or fan is ignored.
 The arrow also shows how long you practiced on each of the last seven days and
 how much of that was playing. The small arrows go to earlier weeks. Shedcraft
 saves only each day’s total, in its library on your Mac, and never sends it
-anywhere. **Clear…** deletes it.
+anywhere. When no session is running, **Clear…** deletes it.
 
 You can play along with speakers. Shedcraft knows what it is playing and takes
 that out of what the mic hears. It learns your room in the first few seconds,

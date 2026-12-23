@@ -76,9 +76,11 @@ public struct PracticeLog: Sendable {
   }
 
   public func clear() throws {
-    guard FileManager.default.fileExists(atPath: file.path) else { return }
+    guard FileManager.default.fileExists(atPath: folder.path) else { return }
     // Unlike FileManager, this never deletes a folder and what is in it.
-    try locked { guard unlink(file.path) == 0 else { throw CocoaError(.fileWriteUnknown) } }
+    try locked {
+      guard unlink(file.path) == 0 || errno == ENOENT else { throw CocoaError(.fileWriteUnknown) }
+    }
   }
 
   private func read() throws -> Contents {

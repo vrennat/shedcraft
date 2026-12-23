@@ -291,23 +291,25 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   for the next save, also when that is another session or song, until the app
   has quit. **Clear…** drops it along with the file.
 - The ledger counts in the timer’s own steps of 20 ms, not in seconds, so a short
-  rest counts as playing on the day it happened, also when it runs past midnight,
-  and one from before **Clear…** doesn’t come back. An update takes 0.004 ms
-  (median of 590, M4 Pro).
-- **Clear…** also leaves out what the mic has heard and the timer hasn’t counted
-  yet, including sound that still waits to have the song taken out. Mic
-  Auto-Restart hears it all the same. A session that starts while Auto-Restart is
-  on begins the same way.
-- The summary of a session is about that session, not the history. It keeps
-  counting through **Clear…**, and drops its own fraction of a second, which the
+  rest counts as playing on the day it happened, also when it runs past midnight.
+  An update takes 0.004 ms (median of 590, M4 Pro).
+- **Clear…** is off during a session. Sound passes through several buffers before
+  it counts, so some from before **Clear…** counted after it. Emptying them one by
+  one failed review twice, and made the timer skip sound.
+- A session can be off by about 0.1 seconds at both ends, which is how long sound
+  takes to reach the timer. As rests of up to three seconds count as playing, that
+  can decide whether one such rest does. The timer had this limit before there was
+  a history. The summary of a session drops its fraction of a second, which the
   day’s total keeps.
-- Four independent reviews (Codex, gpt-6.3-astra) found five, seven, three and
-  four defects in earlier versions. The first kept unsaved time per song, the second
-  counted whole seconds. Each that was fixed has a test. Claude kept four as they are: clearing while a
-  second copy of the app runs leaves that copy’s last minute, sound that waited
-  for a stalled app counts when it is read, a file edited by hand to hold the same
-  date twice loses one of them, and one with an impossible date, such as
-  2026-02-30, is not treated as damaged.
+- Five independent reviews (Codex, gpt-6.3-astra) found five, seven, three, four
+  and five defects in earlier versions. The first version kept unsaved time per
+  song, the second counted whole seconds. Each that was fixed has a test. Claude
+  kept five as they are: clearing while a second copy of the app runs leaves that
+  copy’s last minute; sound that waited for a stalled app counts when it is read;
+  a file edited by hand to hold the same date twice loses one of them; one with an
+  impossible date, such as 2026-02-30, is not treated as damaged; and with no
+  session running, a failed save is tried again only when the song closes, the
+  next session saves or the app quits.
 - A file that is damaged or from a newer version is left as it is until the
   player clears it.
 - The file is read and written on the main thread. With ten years of daily

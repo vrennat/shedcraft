@@ -10,7 +10,6 @@ protocol PracticeInput: AnyObject {
   func stopInput()
   func restartOnDropout(_ enabled: Bool)
   func inputLevels() -> [InputLevel]
-  func forgetInput()
 }
 extension Player: PracticeInput {}
 
@@ -73,10 +72,10 @@ extension Player: PracticeInput {}
     publish()
   }
 
+  /// Not during a session. What the mic heard before this could then still count after it.
   func clearHistory() {
+    guard !timing else { return }
     ledger.clear()
-    // What the input still holds is from before, too.
-    if !ledger.failed { input?.forgetInput() }
   }
 
   /// Takes in the latest levels and notices an input that went away.
@@ -150,7 +149,7 @@ extension Player: PracticeInput {}
     }
     if let input {
       // Levels from before the session are not part of it.
-      if use == .timing { input.forgetInput() } else { listen() }
+      if use == .timing { _ = input.inputLevels() } else { listen() }
       return
     }
     message = ""
@@ -388,6 +387,7 @@ struct PracticeHistory: View {
     .onAppear { load() }
     .onChange(of: mic.ledger.changes) { load() }
     .onChange(of: weeksBack) { load() }
+    .onChange(of: mic.timing) { clearing = false }
     .alert("Clear your practice history?", isPresented: $clearing) {
       Button("Cancel", role: .cancel) {}
       Button("Clear", role: .destructive) {
@@ -400,7 +400,8 @@ struct PracticeHistory: View {
   }
 
   private var clear: some View {
-    Button("Clear…") { clearing = true }.controlSize(.small)
+    Button("Clear…") { clearing = true }.controlSize(.small).disabled(mic.timing)
+      .help(mic.timing ? "Stop the practice session first." : "")
       .accessibilityLabel("Clear practice history")
   }
 

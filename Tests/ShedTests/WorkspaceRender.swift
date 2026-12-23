@@ -184,7 +184,6 @@ private final class LevelProbe: PracticeInput {
     defer { levels = [] }
     return levels
   }
-  func forgetInput() { levels = [] }
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))

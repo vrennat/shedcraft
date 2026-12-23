@@ -48,7 +48,6 @@ private final class DeviceProbe: PracticeInput {
     defer { levels = [] }
     return levels
   }
-  func forgetInput() { levels = [] }
 }
 
 private func levels(_ level: Float, _ count: Int) -> [InputLevel] {

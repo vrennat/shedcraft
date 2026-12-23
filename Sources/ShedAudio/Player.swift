@@ -249,8 +249,6 @@ public final class Player {
   /// The input's level for each 20 ms since the last call, and how loud the song
   /// is in it when it comes from speakers. Never the sound itself.
   public func inputLevels() -> [InputLevel] { listener?.take() ?? [] }
-  /// Leaves what was heard up to now out of `inputLevels`.
-  public func forgetInput() { listener?.forget() }
   private var stagedGrid: BeatGrid?
   private var loaded = [StemKind: UUID]()
   public var renderFailed: Bool { shedFailed(graph) }

@@ -18,7 +18,6 @@ private final class Mic: PracticeInput {
     defer { levels = [] }
     return levels
   }
-  func forgetInput() { levels = [] }
 }
 /// The first level is quiet, so the rest stand out from the room.
 private func playing(_ seconds: Int) -> [InputLevel] {
@@ -297,37 +296,46 @@ extension PracticeLog {
   #expect(try log.week().total.elapsed == 30)
 }
 
-/// A rest from before Clear doesn’t come back as playing.
-@Test @MainActor func clearingDuringARest() async throws {
-  let dir = try temporary()
-  defer { try? FileManager.default.removeItem(at: dir) }
-  let log = PracticeLog(folder: dir)
-  try log.add(.init(elapsed: 60, playing: 30))
-  let ledger = PracticeLedger(log)
-  let practice = Practice(ledger)
-  await practice.start()
-  practice.hear(silence(50) + sound(350) + silence(145))
-  ledger.clear()
-  practice.hear(sound(50) + silence(250))
-  practice.control.stop()
-  #expect(try log.week().total == .init(elapsed: 6, playing: 1))
-}
-
-/// What the mic heard before **Clear**, but the timer has not taken in yet, goes too.
-@Test(arguments: 0...5) @MainActor func clearingTakesWhatIsWaiting(levels: Int) async throws {
+/// Sound from before **Clear** can be on its way as long as a session listens for it.
+@Test(arguments: [false, true]) @MainActor func clearingWaitsForTheSessionToEnd(
+  restarting: Bool
+) async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let log = PracticeLog(folder: dir)
   try log.add(.init(elapsed: 60, playing: 30))
   let practice = Practice(PracticeLedger(log))
   await practice.start()
+  if restarting { practice.control.toggle(practice.device) { true } }
   practice.hear(playing(10))
-  practice.device.levels = sound(levels)
   practice.control.clearHistory()
+  #expect(try log.week().total.elapsed == 60)
+  practice.control.toggle(practice.device, for: .timing) { true }
+  #expect(try log.week().total.elapsed == 70)
+  practice.device.levels = sound(5)
+  practice.control.clearHistory()
+  #expect(try !log.week().hasAny)
+  await practice.start()
   // One level short of three seconds.
-  practice.hear(sound(149))
+  if !restarting { practice.device.levels = [] }
+  practice.hear(silence(1) + sound(148))
   practice.control.stop()
-  #expect(try log.week().total == .init(elapsed: 2, playing: 2))
+  #expect(try log.week().total.elapsed == 2)
+}
+
+@Test func clearingReportsAFolderItCannotUse() throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let log = PracticeLog(folder: dir.appending(path: "Practice"))
+  try log.clear()  // Nothing there yet.
+  try log.add(.init(elapsed: 60, playing: 30))
+  try #require(chmod(log.folder.path, 0o600) == 0)
+  #expect(throws: (any Error).self) { try log.clear() }
+  try #require(chmod(log.folder.path, 0o700) == 0)
+  #expect(try log.week().total.elapsed == 60)
+  try log.clear()
+  try log.clear()
+  #expect(try !log.week().hasAny)
 }
 
 /// The session's last totals include a short rest that ended just before it did.
@@ -356,15 +364,12 @@ extension PracticeLog {
     let practice = Practice(ledger)
     await practice.start()
     practice.hear(silence(1) + sound(80 * 50 - 1))
+    practice.control.stop()
     #expect(ledger.failed == damaged)
-    ledger.clear()
+    practice.control.clearHistory()
     #expect(!ledger.failed)
     #expect(!FileManager.default.fileExists(atPath: log.file.path))
-    if !damaged {
-      practice.control.stop()
-      #expect(!FileManager.default.fileExists(atPath: log.file.path))
-      await practice.start()
-    }
+    await practice.start()
     // Only what is practiced from here on.
     practice.hear(silence(1) + sound(3 * 50 - 1))
     practice.control.stop()
