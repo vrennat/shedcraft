@@ -292,5 +292,19 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
 - **÷2** after **×2** gives the earlier beats and bars back exactly. Doubled
   barlines carry a mark for this, because one bar of an odd length would
   otherwise leave every later barline half a bar out.
+- The grid stores how often the beats were halved, and the meter before each
+  doubling. One net number was not enough: a 2/4 song came back as 4/4, and a
+  manual 6/4 as 3/4. Setting the meter clears those earlier meters, and **÷2**
+  then pairs bars as usual.
 - Detecting beats again keeps the choice. A manual tempo doesn't pass it on,
   since its estimate says nothing about what the model will find.
+- Known limit: a section can start on a barline that only **×2** added and stay
+  there after **÷2**. Detecting beats again then moves it to the nearest
+  detected barline, as it does for any section.
+- Both refuse a result outside 20 to 400 BPM. Recents accepts no other tempo and
+  would drop the song.
+- An independent review (Codex, gpt-6.3-astra) of the first version found ten
+  defects, among them sections that moved on **÷2** and an estimate that was
+  still lost when a beat or bar was marked meanwhile. Each has a test. One more
+  test applies random edits to 400 songs and checks that nothing the player
+  placed moves.

@@ -40,7 +40,7 @@ struct ProjectFormatTests {
     #expect(grid.beats.count == 8 && grid.beats.allSatisfy(\.isSteady))
     #expect(try Data(contentsOf: json) == data)
     var edited = p
-    try edited.scaleBeats(doubling: true)
+    try edited.scaleBeats(doubling: false)
     try PackageStore.save(edited, to: root, replacing: p)
     #expect(try PackageStore.read(root) == edited)
     #expect(try Data(contentsOf: root.appending(path: "project-v3.json")) == data)
@@ -177,6 +177,11 @@ struct ProjectFormatTests {
     let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
     let second = try #require(files.first { $0.lastPathComponent.hasPrefix("project-v2-") })
     #expect(try Data(contentsOf: second) == data)
+    // Interrupted after that backup, and tried again.
+    try data.write(to: json)
+    try PackageStore.save(p, to: root, replacing: p)
+    let again = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+    #expect(again.count == files.count)
     // A retry may see the backup already published, but the old project still live.
     try data.write(to: json)
     try data.write(to: backup)

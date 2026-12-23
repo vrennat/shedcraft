@@ -150,13 +150,15 @@ public enum PackageStore {
     // Cache files have immutable stem IDs. Preserve only the exact pre-upgrade JSON.
     if let original, original.version < Project.currentSchemaVersion {
       let base = "project-v\(original.version)"
-      let backup = root.appendingPathComponent(base + ".json")
-      let exists = fm.fileExists(atPath: backup.path)
+      let backups = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).filter {
+        $0.pathExtension == "json" && ($0.lastPathComponent == base + ".json"
+          || $0.lastPathComponent.hasPrefix(base + "-"))
+      }
       // Retry an interrupted save without duplicating its backup. A user who restored
       // and edited an old project can upgrade again without losing either revision.
-      let same = exists && (try? metadata(backup)) == original.data
-      if !same {
-        let name = exists ? "\(base)-\(UUID().uuidString).json" : base + ".json"
+      if !backups.contains(where: { (try? metadata($0)) == original.data }) {
+        let taken = backups.contains { $0.lastPathComponent == base + ".json" }
+        let name = taken ? "\(base)-\(UUID().uuidString).json" : base + ".json"
         try publish(original.data, as: name, in: dir, replace: false, beforeCommit: verifyOwner)
       }
     }

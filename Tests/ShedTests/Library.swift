@@ -648,3 +648,54 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
   #expect(memory.failure == nil)
   #expect(try library.state(for: original.primarySource.sha256) == original)
 }
+
+/// Marking a beat or bar moves bar one too. The estimate then supplies only the tempo.
+@Test(arguments: [Action.beat, .bar])
+@MainActor func markedBarOneKeepsTempoEstimate(_ action: Action) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  let recovery = dir.appending(path: "Recovery")
+  let session = Session(
+    try await Track.open(file), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: recovery))
+  session.undo.groupsByEvent = false
+  let estimate = session.estimateTempo()
+  session.frame = 500
+  session.undo.beginUndoGrouping()
+  session.perform(action)
+  session.undo.endUndoGrouping()
+  #expect(session.p.bpm == 120 && session.p.grid == 500)
+  await estimate.value
+  let marked = session.p
+  #expect(abs(marked.bpm - 97) < 0.5 && marked.grid == 500 && marked.markers.count == 1)
+  // A crash now has to bring back the tempo as well.
+  let copy = try #require(
+    FileManager.default.contentsOfDirectory(at: recovery, includingPropertiesForKeys: nil).first)
+  #expect(try PackageStore.read(copy).bpm == marked.bpm)
+  session.undo.undo()
+  #expect(session.p.markers.isEmpty && session.p.bpm == marked.bpm && session.p.grid > 500)
+  session.undo.redo()
+  #expect(session.p == marked)
+}
+
+@Test @MainActor func tempoSetWhileEstimatingStays() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  let session = Session(
+    try await Track.open(file), url: file, player: QuietPlayer(),
+    recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+  session.undo.groupsByEvent = false
+  let estimate = session.estimateTempo()
+  session.undo.beginUndoGrouping()
+  session.setTempo(130, barOne: 4410)
+  session.undo.endUndoGrouping()
+  let chosen = session.p
+  await estimate.value
+  #expect(session.p == chosen)
+  session.undo.undo()
+  #expect(abs(session.p.bpm - 97) < 0.5 && session.p.grid > 0 && !session.dirty)
+}

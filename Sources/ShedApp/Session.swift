@@ -558,14 +558,14 @@ extension Player: Transport {
       if replay || !(continuingScroll || (held && dragRecorded)) {
         let name = old.changeName(to: next)
         // An estimate replaces the opening tempo without adding an undo step.
-        // Snapshots taken before it arrived still contain the provisional grid.
-        let provisional = estimatedTempo == nil && old.beatGrid == nil
-          && old.bpm == saved.bpm && old.grid == saved.grid
+        // Snapshots taken before it arrived still contain the provisional tempo.
+        let provisional = estimatedTempo == nil && old.beatGrid == nil && old.bpm == saved.bpm
+        let moved = old.grid != saved.grid
         undo.registerUndo(withTarget: self) { target in
           MainActor.assumeIsolated {
             var restored = old
             if provisional, let estimate = target.estimatedTempo {
-              try? restored.useManualTempo(estimate.bpm, barOne: estimate.barOne)
+              try? restored.useManualTempo(estimate.bpm, barOne: moved ? old.grid : estimate.barOne)
             }
             target.edit { $0 = restored.keepingPractice(of: $0) }
           }
@@ -732,21 +732,29 @@ extension Player: Transport {
     }
   }
 
+  /// A tempo or bar one that the player set in the meantime stays. Undoing it brings back the
+  /// estimate, not the provisional tempo.
   func applyEstimate(_ found: TempoEstimate.Result, startedWith start: Project) {
-    guard !suspended, p.beatGrid == nil, p.bpm == start.bpm, p.grid == start.grid,
-      p.bpm == saved.bpm, p.grid == saved.grid, location == nil
+    guard !suspended, saved.beatGrid == nil, saved.bpm == start.bpm, saved.grid == start.grid,
+      location == nil
     else { return }
     var next = p
     var clean = saved
     do {
-      try next.useManualTempo(found.bpm, barOne: found.barOne)
       try clean.useManualTempo(found.bpm, barOne: found.barOne)
+      if p.beatGrid == nil && p.bpm == start.bpm {
+        try next.useManualTempo(found.bpm, barOne: p.grid == start.grid ? found.barOne : p.grid)
+      }
     } catch { return }
     estimatedTempo = found
     p = next
     saved = clean
     timing = next.resolvedGrid
     send()
+    if dirty {
+      checkpointDue = true
+      flushCheckpoint()
+    }
   }
   func setTempo(_ bpm: Double, barOne: Int64) {
     edit { project in
@@ -889,18 +897,5 @@ extension Player: Transport {
         }
       }
     }
-  }
-}
-
-extension BeatGrid {
-  /// The mean of the beat gaps near the median. The median alone snaps to the
-  /// beat model's 20 ms steps, and the plain mean follows missed or extra beats.
-  func typicalBPM(rate: Double) -> Double? {
-    guard beats.count > 1 else { return nil }
-    let gaps = zip(beats, beats.dropFirst()).map { $1.sourceFrame - $0.sourceFrame }.sorted()
-    let median = Double(gaps[gaps.count / 2])
-    let steady = gaps.filter { abs(Double($0) - median) <= 0.15 * median }
-    let mean = Double(steady.reduce(0, +)) / Double(max(1, steady.count))
-    return mean > 0 ? 60 * rate / mean : nil
   }
 }

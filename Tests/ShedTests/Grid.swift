@@ -177,28 +177,37 @@ private func song(_ dir: URL) async throws -> Project {
   #expect(steady[4...12].allSatisfy { $0 })
 }
 
-/// Beats every `gap` frames in bars of these lengths, after `pickup` beats.
+/// 1,500 of these make a second, so a beat of 1,000 is 90 BPM and can be doubled or halved twice.
+private let unit: Int64 = 32
+
+private func longSong(_ dir: URL) async throws -> Project {
+  var p = try await song(dir)
+  p.primarySource.frameCount = 100_000 * unit
+  return p
+}
+
+/// Beats every `gap` units in bars of these lengths, after `pickup` beats.
 private func detected(
   _ bars: [Int], pickup: Int = 0, gap: Int64 = 1000, source: AudioSourceRef
 ) throws -> BeatGrid {
-  let frames = (0..<Int64(pickup + bars.reduce(0, +))).map { $0 * gap }
+  let frames = (0..<Int64(pickup + bars.reduce(0, +))).map { $0 * gap * unit }
   var starts = [Int64]()
   var next = pickup
   for bar in bars {
-    starts.append(Int64(next) * gap)
+    starts.append(Int64(next) * gap * unit)
     next += bar
   }
   return try BeatGrid.detected(frames, downbeats: starts, generator: "test", source: source)
 }
 
 private func barlines(_ grid: BeatGrid) -> [Int64] {
-  grid.beats.filter { $0.barNumber > 0 && $0.isDownbeat }.map(\.sourceFrame)
+  grid.beats.filter { $0.barNumber > 0 && $0.isDownbeat }.map { $0.sourceFrame / unit }
 }
 
 @Test func doubledBeatsKeepBarlines() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
-  var p = try await song(dir)
+  var p = try await longSong(dir)
   let source = p.primarySource
   // Half-time swing, heard as two beats to the bar: the same bars, now in four.
   p.beatGrid = try detected([2, 2, 2, 2], pickup: 1, source: source)
@@ -210,7 +219,7 @@ private func barlines(_ grid: BeatGrid) -> [Int64] {
   var back = p
   try back.scaleBeats(doubling: false)
   #expect(back == two)
-  #expect(grid.beats.map(\.sourceFrame) == (0..<18).map { $0 * 500 })
+  #expect(grid.beats.map(\.sourceFrame) == (0..<18).map { $0 * 500 * unit })
   #expect(grid.beats.prefix(6).map(\.beatInBar) == [3, 4, 1, 2, 3, 4])
   #expect(grid.beats.prefix(6).map(\.barNumber) == [0, 0, 1, 1, 1, 1])
   try p.validate()
@@ -231,7 +240,7 @@ private func barlines(_ grid: BeatGrid) -> [Int64] {
 func halvingUndoesDoubling(_ bars: [Int]) async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
-  var p = try await song(dir)
+  var p = try await longSong(dir)
   for pickup in 0...3 {
     p.beatGrid = try detected(bars, pickup: pickup, source: p.primarySource)
     for meter in [nil, Meter(2, 4), .common] {
@@ -254,26 +263,26 @@ func halvingUndoesDoubling(_ bars: [Int]) async throws {
 @Test func halvedBeats() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
-  var p = try await song(dir)
+  var p = try await longSong(dir)
   let source = p.primarySource
   p.beatGrid = try detected([8, 8, 8], pickup: 3, source: source)
   try p.scaleBeats(doubling: false)
   var grid = p.resolvedGrid
   #expect(grid.meter == .common && barlines(grid) == [3000, 11000, 19000])
-  #expect(grid.beats.prefix(3).map(\.sourceFrame) == [1000, 3000, 5000])
+  #expect(grid.beats.prefix(3).map { $0.sourceFrame / unit } == [1000, 3000, 5000])
   #expect(grid.beats.prefix(3).map(\.beatInBar) == [4, 1, 2])
   // Two bars become one, except where a section or a lock starts a bar.
   p.beatGrid = try detected(Array(repeating: 4, count: 8), source: source)
   p.sections = [
-    SongSection(startFrame: 0, endFrame: 12000, label: "A"),
-    SongSection(startFrame: 12000, endFrame: source.frameCount, label: "B"),
+    SongSection(startFrame: 0, endFrame: 12000 * unit, label: "A"),
+    SongSection(startFrame: 12000 * unit, endFrame: source.frameCount, label: "B"),
   ]
   let sections = p.sections
-  try p.lockBar(7, at: 24000)
+  try p.lockBar(7, at: 24000 * unit)
   try p.scaleBeats(doubling: false)
   grid = p.resolvedGrid
   #expect(barlines(grid) == [0, 8000, 12000, 20000, 24000])
-  #expect(grid.beats.filter(\.isUserLocked).map(\.sourceFrame) == [24000])
+  #expect(grid.beats.filter(\.isUserLocked).map(\.sourceFrame) == [24000 * unit])
   #expect(p.sections == sections)
   try p.validate()
 }
@@ -281,9 +290,9 @@ func halvingUndoesDoubling(_ bars: [Int]) async throws {
 @Test func scaledBeatsStaySteadyOnlyWhereBothSidesAre() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
-  var p = try await song(dir)
+  var p = try await longSong(dir)
   p.beatGrid = try BeatGrid.detected(
-    [0, 1000, 2000, 3000], downbeats: [0], unsteady: [2000], generator: "test",
+    [0, 32000, 64000, 96000], downbeats: [0], unsteady: [64000], generator: "test",
     source: p.primarySource)
   let start = p
   try p.scaleBeats(doubling: true)
@@ -295,12 +304,12 @@ func halvingUndoesDoubling(_ bars: [Int]) async throws {
 @Test func detectingAgainKeepsDoubledBeats() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
-  var p = try await song(dir)
+  var p = try await longSong(dir)
   let grid = try detected([2, 2, 2, 2], source: p.primarySource)
   let plain = p
   p.beatGrid = grid
   try p.scaleBeats(doubling: true)
-  try p.lockBar(3, at: 4100)
+  try p.lockBar(3, at: 4100 * unit)
   let doubled = p.resolvedGrid
   p = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(p))
   try p.replaceGrid(grid)
@@ -332,84 +341,214 @@ func halvingUndoesDoubling(_ bars: [Int]) async throws {
   #expect(p.bpm == 120 && p.resolvedGrid.beats == start.resolvedGrid.beats)
 }
 
-@Test func damagedOctaveIsRefused() async throws {
+@Test func damagedDoublingIsRefused() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
-  var p = try await song(dir)
-  p.beatGrid = try detected([2, 2], source: p.primarySource)
+  var p = try await longSong(dir)
+  p.beatGrid = try detected([2, 2, 2, 2], source: p.primarySource)
+  try p.scaleBeats(doubling: false)
   try p.scaleBeats(doubling: true)
   let text = String(decoding: try JSONEncoder().encode(p), as: UTF8.self)
-  let bad = text.replacingOccurrences(of: "\"octave\":1", with: "\"octave\":\(Int.min)")
-  #expect(bad != text)
-  let read = try JSONDecoder().decode(Project.self, from: Data(bad.utf8))
-  #expect(throws: Error.self) { try read.validate() }
+  let meter = #"{"numerator":2,"denominator":4}"#, other = #"{"denominator":4,"numerator":2}"#
+  let used = text.contains("[" + meter + "]") ? meter : other
+  for (good, bad) in [
+    ("\"halvings\":1", "\"halvings\":\(Int.min)"), ("\"halvings\":1", "\"halvings\":\(Int.max)"),
+    ("[" + used + "]", "[" + Array(repeating: used, count: 6).joined(separator: ",") + "]"),
+    ("[" + used + "]", "[" + used.replacingOccurrences(of: "2", with: "0") + "]"),
+  ] {
+    let damaged = text.replacingOccurrences(of: good, with: bad)
+    #expect(damaged != text)
+    let read = try JSONDecoder().decode(Project.self, from: Data(damaged.utf8))
+    #expect(throws: Error.self) { try read.validate() }
+  }
+  // Beats at the very end of an impossibly long recording.
+  p.primarySource.frameCount = .max
+  p.beatGrid = try BeatGrid.detected(
+    [0, .max - 1], downbeats: [0], generator: "test", source: p.primarySource)
+  #expect(throws: GridEditError.self) { try p.scaleBeats(doubling: true) }
 }
 
-@Test func inferredMeterAndPickup() async throws {
+/// Any mix of doubling, halving, meters, sections and locks keeps what the player placed, and
+/// halving goes back exactly. Detecting the same beats again changes nothing, except that a
+/// section moves if it starts on a barline that only doubling had added.
+@Test func scalingKeepsEverythingInPlace() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
-  let source = try await song(dir).primarySource
-  let frames = (0...12).map { Int64($0 * 100) }
-  let six = try BeatGrid.detected(
-    frames, downbeats: [0, 600, 1200], generator: "test", source: source)
-  #expect(Meter.choices.contains(six.meter))
-  let four = try BeatGrid.detected(
-    frames, downbeats: [100, 500], generator: "test", source: source)
-  #expect(four.beats[0].beatInBar == 4)
+  let plain = try await longSong(dir)
+  var random = SplitMix(state: 7)
+  var redetected = 0, unlocked = 0
+  for _ in 0..<400 {
+    var p = plain
+    let common = Int.random(in: 2...5, using: &random)
+    let bars = (0..<Int.random(in: 6...14, using: &random)).map { _ in
+      Int.random(in: 0..<5, using: &random) == 0 ? Int.random(in: 1...7, using: &random) : common
+    }
+    let prediction = try detected(
+      bars, pickup: Int.random(in: 0...9, using: &random), source: p.primarySource)
+    p.beatGrid = prediction
+    if Bool.random(using: &random) { try p.setMeter(Meter(Int.random(in: 2...8, using: &random), 4)) }
+    for _ in 0..<Int.random(in: 1...6, using: &random) {
+      let grid = p.resolvedGrid
+      let lines = grid.beats.filter { $0.isDownbeat && $0.sourceFrame > 0 }
+      switch Int.random(in: 0..<5, using: &random) {
+      case 0:
+        guard let cut = lines.randomElement(using: &random)?.sourceFrame,
+          p.sections.count < 2, p.primarySource.frameCount - cut > 48000, cut > 48000
+        else { continue }
+        p.sections = [
+          SongSection(startFrame: 0, endFrame: cut, label: "A"),
+          SongSection(startFrame: cut, endFrame: p.primarySource.frameCount, label: "B"),
+        ]
+      case 1:
+        guard let bar = lines.filter({ $0.barNumber > 0 }).randomElement(using: &random) else { continue }
+        try p.lockBar(bar.barNumber, at: bar.sourceFrame)
+      case 2, 3:
+        let before = p
+        guard (try? p.scaleBeats(doubling: true)) != nil else { continue }
+        var back = p
+        try back.scaleBeats(doubling: false)
+        #expect(back == before)
+      default:
+        guard (try? p.scaleBeats(doubling: false)) != nil else { continue }
+      }
+      try p.validate()
+      let next = p.resolvedGrid
+      #expect(p.sections.dropFirst().allSatisfy { section in
+        next.beats.contains { $0.isDownbeat && $0.sourceFrame == section.startFrame }
+      })
+      let locks = Set(next.beats.filter(\.isUserLocked).map(\.sourceFrame))
+      #expect(Set(grid.beats.filter(\.isUserLocked).map(\.sourceFrame)).isSubset(of: locks))
+    }
+    let before = p
+    let old = p.resolvedGrid
+    let locks = old.beats.filter(\.isUserLocked).map(\.sourceFrame)
+    do { try p.replaceGrid(prediction) } catch {
+      // Locked bars can conflict with new beats. Everything then stays.
+      #expect(!locks.isEmpty && p == before)
+      continue
+    }
+    #expect(p.resolvedGrid.beats.filter(\.isUserLocked).map(\.sourceFrame) == locks)
+    var first = prediction
+    if old.meterOverridden { first.setMeter(old.meter) }
+    let detected = Set(first.beats.filter(\.isDownbeat).map(\.sourceFrame))
+    guard before.sections.dropFirst().allSatisfy({ detected.contains($0.startFrame) }) else { continue }
+    redetected += 1
+    #expect(p.sections == before.sections)
+    guard locks.isEmpty else { continue }
+    unlocked += 1
+    #expect(p.resolvedGrid.beats.map(\.sourceFrame) == old.beats.map(\.sourceFrame))
+    #expect(barlines(p.resolvedGrid) == barlines(old))
+  }
+  // Most rounds have to get this far for the test to mean anything.
+  #expect(redetected > 250 && unlocked > 150, "\(redetected), \(unlocked)")
 }
 
-private final class GridPlayer: Transport {
-  var renderFailed = false
-  func poll(at time: Double) -> Position? { nil }
-  func send(_ p: Project, audio: StemAudio, tone: Bool, frame: Int64, playing: Int32) -> Bool {
-    true
+private struct SplitMix: RandomNumberGenerator {
+  var state: UInt64
+  mutating func next() -> UInt64 {
+    state &+= 0x9E37_79B9_7F4A_7C15
+    var z = state
+    z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+    return z ^ (z >> 31)
   }
 }
 
-@Test @MainActor func gridSession() async throws {
+@Test func halvingKeepsASectionInThePickup() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
-  let url = dir.appendingPathComponent("source.wav")
-  try fixture(6).write(url)
-  let s = Session(
-    try await Track.open(url), url: url, player: GridPlayer(), recovery: RecoverySnapshot(in: dir))
-  defer { s.close() }
-  s.seek(300)
-  s.perform(.forward)
-  #expect(s.frame == 96300)
-  s.seek(0)
-  s.setMeter(.common)
-  s.edit { $0.bpm = 60 }
-  s.perform(.forward)
-  #expect(s.frame == 96000)
-  s.setTempo(120, barOne: 0)
-  let frames = (0..<12).map { Int64($0 * 22000) }
-  let prediction = BeatPrediction(beats: frames, downbeats: [0, 88000, 176000])
-  let initial = s.p
-  try s.write(to: dir.appending(path: "First.shed"), copy: false)
-  #expect(initial.id != s.p.id)
-  s.setMeter(Meter(3, 4))
-  s.lockBar(2, at: 70000)
-  s.edit { $0.semitones = 4 }
-  s.undo.endUndoGrouping()
-  s.undo.groupsByEvent = false
-  s.undo.beginUndoGrouping()
-  try s.installBeats(prediction, startedWith: initial)
-  s.undo.endUndoGrouping()
-  #expect(s.timing.beats[3].isUserLocked && s.timing.beats[3].sourceFrame == 70000)
-  #expect(s.p.semitones == 4 && s.timing.meter == Meter(3, 4))
-  #expect(s.timing.generatorID == ModelID.beats.rawValue)
-  s.undo.undo()
-  #expect(s.timing.generatorID == "manual" && s.timing.beats[3].isUserLocked)
-  s.undo.redo()
-  #expect(s.timing.generatorID == ModelID.beats.rawValue)
-  s.undo.beginUndoGrouping()
-  s.seek(0)
-  s.perform(.forward)
-  #expect(s.frame == 70000)
-  let prior = s.p
-  s.setTempo(118, barOne: 10)
-  try s.installBeats(prediction, startedWith: prior)
-  s.undo.endUndoGrouping()
-  #expect(s.timing.generatorID == "manual" && s.p.grid == 10 && s.p.bpm == 118)
+  var p = try await longSong(dir)
+  // The first downbeat is found two bars in, and the verse starts one bar before it.
+  p.beatGrid = try detected([4, 4], pickup: 8, source: p.primarySource)
+  p.sections = [
+    SongSection(startFrame: 0, endFrame: 4000 * unit, label: "A"),
+    SongSection(startFrame: 4000 * unit, endFrame: p.primarySource.frameCount, label: "B"),
+  ]
+  let sections = p.sections
+  try p.scaleBeats(doubling: false)
+  #expect(p.sections == sections)
+  #expect(barlines(p.resolvedGrid) == [4000, 8000])
+}
+
+@Test func detectingAgainKeepsHalvedBarsInPlace() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let plain = try await longSong(dir)
+  let grid = try detected([4, 4, 4, 4], source: plain.primarySource)
+  var locked = plain
+  locked.beatGrid = grid
+  try locked.lockBar(2, at: 4000 * unit)
+  try locked.scaleBeats(doubling: false)
+  #expect(barlines(locked.resolvedGrid) == [0, 4000, 12000])
+  let before = locked
+  try locked.replaceGrid(grid)
+  #expect(locked == before)
+
+  var waltz = plain
+  waltz.beatGrid = grid
+  try waltz.setMeter(Meter(3, 4))
+  waltz.sections = [
+    SongSection(startFrame: 0, endFrame: 3000 * unit, label: "A"),
+    SongSection(startFrame: 3000 * unit, endFrame: waltz.primarySource.frameCount, label: "B"),
+  ]
+  try waltz.scaleBeats(doubling: false)
+  let halved = waltz
+  try waltz.replaceGrid(grid)
+  #expect(waltz == halved)
+}
+
+/// Every bar is half as long, so doubling adds no barline that shows it happened.
+@Test func halvingGoesBackAfterShortBars() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await longSong(dir)
+  p.beatGrid = try detected([2, 2, 2, 2, 2, 2], source: p.primarySource)
+  try p.scaleBeats(doubling: false)
+  let start = p
+  for _ in 0..<2 {
+    try p.scaleBeats(doubling: true)
+    try p.scaleBeats(doubling: false)
+    #expect(p == start)
+  }
+}
+
+@Test func freeSectionsDoNotAddBarlines() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await longSong(dir)
+  p.beatGrid = try detected([3, 3, 3, 3], source: p.primarySource)
+  // Halfway through a bar, which doubling turns into a barline.
+  p.splitAtPlayhead(4500 * unit)
+  let start = p
+  try p.scaleBeats(doubling: true)
+  try p.scaleBeats(doubling: false)
+  #expect(p == start)
+}
+
+@Test func scaledTempoStaysInRange() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await longSong(dir)
+  // 205 BPM, so twice that is more than anything else accepts.
+  p.beatGrid = try detected([4, 4, 4], gap: 439, source: p.primarySource)
+  let start = p
+  #expect(throws: GridEditError.self) { try p.scaleBeats(doubling: true) }
+  #expect(p == start)
+}
+
+@Test func scaledManualBars() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await song(dir)
+  for meter in [Meter(2, 4), Meter(3, 4), Meter(6, 4), Meter(8, 4)] {
+    // The first beat is three quarters of a beat in, so doubling adds one before it.
+    try p.useManualTempo(120, barOne: 18000)
+    try p.setMeter(meter)
+    let start = p
+    try p.scaleBeats(doubling: true)
+    #expect(p.resolvedGrid.beats.first?.sourceFrame == 6000)
+    #expect(p.resolvedGrid.meter == meter)
+    try p.scaleBeats(doubling: false)
+    #expect(p == start)
+  }
 }
