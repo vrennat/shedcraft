@@ -225,6 +225,11 @@ private final class LevelProbe: PracticeInput {
     try #require(bitmap.representation(using: .png, properties: [:]))
       .write(to: folder.appending(path: name))
   }
+  let day = 86_400.0
+  for (back, minutes) in [(1.0, (52, 38)), (2, (20, 9)), (4, (75, 61)), (5, (31, 22)), (9, (40, 30))] {
+    try s.mic.ledger.log.add(
+      .init(elapsed: minutes.0 * 60, playing: minutes.1 * 60), on: .now - back * day)
+  }
   try await panel("practice-start.png", light: false)
   for _ in 0..<12 {
     probe.levels =

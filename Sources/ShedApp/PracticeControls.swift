@@ -35,6 +35,7 @@ extension Player: PracticeInput {}
   /// The practice session under way, or the last one.
   private(set) var summary: Summary?
   @ObservationIgnored private var time = PracticeTime()
+  let ledger: PracticeLedger
   /// Keeps the timer and its alert running while another app is in front.
   @ObservationIgnored private var activity: (any NSObjectProtocol)?
   @ObservationIgnored var idleMinutes: () -> Int = {
@@ -42,7 +43,12 @@ extension Player: PracticeInput {}
   }
   @ObservationIgnored var alert: () -> Void = { NSSound(named: "Glass")?.play() }
 
+  init(ledger: PracticeLedger = .shared) { self.ledger = ledger }
+
   func stop() {
+    hear()
+    if timing { finishSummary() }
+    ledger.save()
     pending?.cancel()
     pending = nil
     input?.stopInput()
@@ -59,12 +65,24 @@ extension Player: PracticeInput {}
     activity = nil
   }
 
+  /// Takes in the levels since the last call and counts their time.
+  private func hear() {
+    guard timing, let input else { return }
+    ledger.hear(input.inputLevels().map { time.hear($0) })
+    publish()
+  }
+
+  /// Not during a session. What the mic heard before this could then still count after it.
+  func clearHistory() {
+    guard !timing else { return }
+    ledger.clear()
+  }
+
   /// Takes in the latest levels and notices an input that went away.
   func update() {
     guard let input else { return }
     if timing {
-      for level in input.inputLevels() { time.hear(level) }
-      publish()
+      hear()
       let minutes = idleMinutes()
       if minutes > 0 && time.pauseReached(Double(minutes) * 60) { alert() }
     }
@@ -73,11 +91,17 @@ extension Player: PracticeInput {}
       message = "Input changed. Check Sound settings and enable the mic again."
     }
   }
-  private func publish() {
-    let next = Summary(
+  private var latest: Summary {
+    Summary(
       elapsed: Int(time.elapsed), playing: Int(time.playing),
       percent: Int((100 * time.share).rounded()))
-    if summary?.elapsed != next.elapsed { summary = next }
+  }
+  private func publish() {
+    if summary?.elapsed != latest.elapsed { summary = latest }
+  }
+  private func finishSummary() {
+    // A rest can have turned into playing since the last whole second.
+    if summary != nil { summary = latest }
   }
 
   func toggle(
@@ -89,6 +113,10 @@ extension Player: PracticeInput {}
     if uses.contains(use) {
       update()
       guard uses.remove(use) != nil else { return }  // The input had gone away.
+      if use == .timing {
+        finishSummary()
+        ledger.save()
+      }
       if uses.isEmpty { return stop() }
       if use == .timing { rest() } else { listen() }
       return
@@ -102,10 +130,12 @@ extension Player: PracticeInput {}
   /// Keeps a practice session going in the next song.
   func continueTiming(from previous: MicControl, on device: any PracticeInput) {
     previous.update()
+    let timing = previous.timing
+    // Stopping can hear a little more, so it comes first.
+    if timing { previous.stop() }
     time = previous.time
     summary = previous.summary
-    guard previous.timing else { return }
-    previous.stop()
+    guard timing else { return }
     start(.timing, on: device) { true }
   }
 
@@ -302,7 +332,114 @@ struct PracticeSummary: View {
       .tip("Idle alert", "Plays a sound when you haven’t played for this long.")
       Text("Rests under \(Int(PracticeTime.rest)) seconds count as playing. Speakers work, but headphones are more exact.")
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      PracticeHistory(mic: mic)
     }.padding(16).frame(width: 280)
+  }
+}
+
+/// How long each day’s sessions were and how much of them was playing, a week at a time.
+struct PracticeHistory: View {
+  let mic: MicControl
+  @State private var weeksBack = 0
+  @State private var week: PracticeLog.Week?
+  @State private var unreadable = false
+  @State private var clearing = false
+  private static let height = 44.0
+
+  static func time(_ seconds: Int) -> String {
+    let units: Set<Duration.UnitsFormatStyle.Unit> =
+      (1..<60).contains(seconds) ? [.seconds] : [.hours, .minutes]
+    return Duration.seconds(seconds).formatted(
+      .units(allowed: units, width: .narrow, fractionalPart: .hide(rounded: .down)))
+  }
+  private func load() {
+    week = try? mic.ledger.log.week(weeksBack)
+    unreadable = week == nil
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if let week, week.hasAny {
+        Divider()
+        HStack(spacing: 4) {
+          Text(title(week)).font(.headline)
+          Spacer()
+          step("Earlier week", "chevron.left", by: 1).disabled(!week.hasEarlier)
+          step("Later week", "chevron.right", by: -1).disabled(weeksBack == 0)
+        }
+        bars(week)
+        HStack {
+          Text("\(Self.time(week.total.playing)) playing of \(Self.time(week.total.elapsed))")
+            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+          Spacer()
+          clear
+        }
+      }
+      if mic.ledger.failed || unreadable {
+        HStack {
+          Text(unreadable ? "Could not read your practice history." : "Could not update your practice history.")
+            .fixedSize(horizontal: false, vertical: true)
+          Spacer()
+          if week?.hasAny != true { clear }
+        }
+      }
+    }
+    .onAppear { load() }
+    .onChange(of: mic.ledger.changes) { load() }
+    .onChange(of: weeksBack) { load() }
+    .onChange(of: mic.timing) { clearing = false }
+    .alert("Clear your practice history?", isPresented: $clearing) {
+      Button("Cancel", role: .cancel) {}
+      Button("Clear", role: .destructive) {
+        weeksBack = 0
+        mic.clearHistory()
+      }
+    } message: {
+      Text("This deletes the practice time of every day from this Mac.")
+    }
+  }
+
+  private var clear: some View {
+    Button("Clear…") { clearing = true }.controlSize(.small).disabled(mic.timing)
+      .help(mic.timing ? "Stop the practice session first." : "")
+      .accessibilityLabel("Clear practice history")
+  }
+
+  private func title(_ week: PracticeLog.Week) -> String {
+    guard weeksBack > 0, let first = week.days.first, let last = week.days.last else {
+      return "Last 7 days"
+    }
+    return (first.date..<last.date).formatted(.interval.month(.abbreviated).day())
+  }
+
+  private func step(_ name: String, _ image: String, by weeks: Int) -> some View {
+    Button { weeksBack += weeks } label: { Image(systemName: image) }
+      .buttonStyle(.borderless).accessibilityLabel(name)
+  }
+
+  private func bars(_ week: PracticeLog.Week) -> some View {
+    let longest = Double(max(1, week.days.map(\.time.elapsed).max() ?? 0))
+    return HStack(alignment: .bottom, spacing: 8) {
+      ForEach(week.days, id: \.date) { day in
+        VStack(spacing: 3) {
+          ZStack(alignment: .bottom) {
+            Rectangle().fill(.quaternary)
+              .frame(height: Self.height * Double(day.time.elapsed) / longest)
+            Rectangle().fill(Color.cycle)
+              .frame(height: Self.height * Double(day.time.playing) / longest)
+          }
+          .frame(height: Self.height, alignment: .bottom)
+          Text(day.date, format: .dateTime.weekday(.narrow)).font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(day.date, format: .dateTime.weekday(.wide)))
+        .accessibilityValue(
+          "\(Self.time(day.time.playing)) playing of \(Self.time(day.time.elapsed))")
+        .help("\(Self.time(day.time.playing)) playing of \(Self.time(day.time.elapsed))")
+      }
+    }
   }
 }
 

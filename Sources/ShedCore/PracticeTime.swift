@@ -14,7 +14,8 @@ public struct InputLevel: Equatable, Sendable {
 public struct PracticeTime: Equatable, Sendable {
   /// Rests up to this many seconds count as playing.
   public static let rest = 3.0
-  private static let rate = 50.0
+  /// Levels in a second.
+  public static let rate = 50.0
   /// −42 dBFS, the level Mic Auto-Restart treats as silence.
   private static let silence: Float = 0.007943282
 
@@ -39,7 +40,9 @@ public struct PracticeTime: Equatable, Sendable {
   public var idle: Double { Double(quiet) / Self.rate }
   public var share: Double { levels == 0 ? 0 : Double(played) / Double(levels) }
 
-  public mutating func hear(_ input: InputLevel) {
+  /// Returns how many levels are now known to be playing: none, this one, or this
+  /// one and the rest before it.
+  @discardableResult public mutating func hear(_ input: InputLevel) -> Int {
     let level = input.rest
     let second = levels / Int(Self.rate) % room.count
     if levels % Int(Self.rate) == 0 { room[second] = .infinity }
@@ -50,19 +53,21 @@ public struct PracticeTime: Equatable, Sendable {
     if deaf > 0 {
       deaf -= 1
       quiet += 1
-      return
+      return 0
     }
     // A little of the song always stays in the rest, so the player has to be
     // louder than a quarter of its level.
     guard level >= max(Self.silence, 2 * room.min()!), rest >= song / 16 else {
       quiet += 1
-      return
+      return 0
     }
     // A rest is known to be one only when the playing resumes.
-    played += 1 + (started && Double(quiet) <= Self.rest * Self.rate ? quiet : 0)
+    let now = 1 + (started && Double(quiet) <= Self.rest * Self.rate ? quiet : 0)
+    played += now
     quiet = 0
     started = true
     alerted = false
+    return now
   }
 
   /// True once in each pause, when it reaches `limit` seconds. The caller then

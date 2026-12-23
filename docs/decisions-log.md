@@ -336,3 +336,44 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   than the song when a locked bar stretches a manual one. One
   more test applies random edits to 2,000 songs and checks that nothing the
   player placed moves.
+
+## Practice history · 2026-12-23
+
+- Tanner asked for practice history in this release. Claude chose everything
+  below.
+- It is a record of someone’s habits, so it holds as little as possible: the
+  seconds in sessions and the seconds playing for each local date. There are no
+  songs, times of day or audio. It is one file, `Practice.json` in the library
+  folder, not part of a project or of a feedback report. It is on without a
+  setting because only starting a session adds to it, and it can be cleared.
+- One ledger for the whole app counts each second toward the local date on which
+  it passes, and saves about once a minute and when a session ends, a song
+  changes or the app quits. A crash loses a minute at most, and a session past
+  midnight counts for both days. Time that could not be saved stays in the ledger
+  for the next save, also when that is another session or song, until the app
+  has quit. **Clear…** drops it along with the file.
+- The ledger counts in the timer’s own steps of 20 ms, not in seconds, so a short
+  rest counts as playing on the day it happened, also when it runs past midnight.
+  An update takes 0.004 ms (median of 590, M4 Pro).
+- **Clear…** is off during a session. Sound passes through several buffers before
+  it counts, so some from before **Clear…** counted after it. Emptying them one by
+  one failed review twice, and made the timer skip sound.
+- A session can be off by about 0.1 seconds at both ends, which is how long sound
+  takes to reach the timer. As rests of up to three seconds count as playing, that
+  can decide whether one such rest does. The timer had this limit before there was
+  a history. The summary of a session drops its fraction of a second, which the
+  day’s total keeps.
+- Five independent reviews (Codex, gpt-6.3-astra) found five, seven, three, four
+  and five defects in earlier versions. The first version kept unsaved time per
+  song, the second counted whole seconds. Each that was fixed has a test. Claude
+  kept five as they are: clearing while a second copy of the app runs leaves that
+  copy’s last minute; sound that waited for a stalled app counts when it is read;
+  a file edited by hand to hold the same date twice loses one of them; one with an
+  impossible date, such as 2026-02-30, is not treated as damaged; and with no
+  session running, a failed save is tried again only when the song closes, the
+  next session saves or the app quits.
+- A file that is damaged or from a newer version is left as it is until the
+  player clears it.
+- The file is read and written on the main thread. With ten years of daily
+  practice that takes 11 ms (median of 20, slowest 21 ms, M4 Pro), one missed
+  frame a minute at 120 Hz. A year is a tenth of that.
