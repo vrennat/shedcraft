@@ -47,7 +47,7 @@ extension PracticeLog {
   }
   func hear(_ levels: [InputLevel], then each: () -> Void = {}) {
     for i in stride(from: 0, to: levels.count, by: 5) {
-      device.levels = Array(levels[i..<min(levels.count, i + 5)])
+      device.levels += levels[i..<min(levels.count, i + 5)]
       control.update()
       each()
     }
@@ -292,6 +292,39 @@ extension PracticeLog {
   practice.hear(sound(50) + silence(250))
   practice.control.stop()
   #expect(try log.week().total == .init(elapsed: 6, playing: 1))
+}
+
+/// What the mic heard before **Clear**, but the timer has not taken in yet, goes too.
+@Test(arguments: 0...5) @MainActor func clearingTakesWhatIsWaiting(levels: Int) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let log = PracticeLog(folder: dir)
+  try log.add(.init(elapsed: 60, playing: 30))
+  let practice = Practice(PracticeLedger(log))
+  await practice.start()
+  practice.hear(playing(10))
+  practice.device.levels = sound(levels)
+  practice.control.clearHistory()
+  // One level short of three seconds.
+  practice.hear(sound(149))
+  practice.control.stop()
+  #expect(try log.week().total == .init(elapsed: 2, playing: 2))
+}
+
+/// The session's last totals include a short rest that ended just before it did.
+@Test(arguments: [false, true]) @MainActor func summaryMatchesTheDay(restarting: Bool) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let log = PracticeLog(folder: dir)
+  let practice = Practice(PracticeLedger(log))
+  await practice.start()
+  // The mic stays on for Auto-Restart after the session.
+  if restarting { practice.control.toggle(practice.device) { true } }
+  practice.hear(silence(50) + sound(100) + silence(100) + sound(5))
+  practice.control.toggle(practice.device, for: .timing) { true }
+  #expect(practice.control.enabled == restarting && !practice.control.timing)
+  #expect(try log.week().total == .init(elapsed: 5, playing: 4))
+  #expect(practice.control.summary?.elapsed == 5 && practice.control.summary?.playing == 4)
 }
 
 @Test @MainActor func clearingLeavesNothingBehind() async throws {

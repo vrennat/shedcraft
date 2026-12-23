@@ -294,12 +294,15 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   rest counts as playing on the day it happened, also when it runs past midnight,
   and one from before **Clear…** doesn’t come back. An update takes 0.004 ms
   (median of 590, M4 Pro).
-- Two independent reviews (Codex, gpt-6.3-astra) found five and seven defects in
-  earlier versions, which kept unsaved time per song and then in whole seconds.
-  Each that was fixed has a test. Claude kept three as they are: clearing while a
+- **Clear…** first takes in what the mic has heard so far, so none of it counts
+  afterwards.
+- Three independent reviews (Codex, gpt-6.3-astra) found five, seven and three
+  defects in earlier versions. The first kept unsaved time per song, the second
+  counted whole seconds. Each that was fixed has a test. Claude kept four as they are: clearing while a
   second copy of the app runs leaves that copy’s last minute, sound that waited
-  for a stalled app counts when it is read, and a file edited by hand to hold the
-  same date twice loses one of them.
+  for a stalled app counts when it is read, a file edited by hand to hold the same
+  date twice loses one of them, and one with an impossible date, such as
+  2026-02-30, is not treated as damaged.
 - A file that is damaged or from a newer version is left as it is until the
   player clears it.
 - The file is read and written on the main thread. With ten years of daily

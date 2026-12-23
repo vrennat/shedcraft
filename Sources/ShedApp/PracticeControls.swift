@@ -47,7 +47,7 @@ extension Player: PracticeInput {}
 
   func stop() {
     hear()
-    ledger.save()
+    if timing { endSession() }
     pending?.cancel()
     pending = nil
     input?.stopInput()
@@ -71,6 +71,12 @@ extension Player: PracticeInput {}
     publish()
   }
 
+  func clearHistory() {
+    // What the input still holds is from before, too.
+    hear()
+    ledger.clear()
+  }
+
   /// Takes in the latest levels and notices an input that went away.
   func update() {
     guard let input else { return }
@@ -84,11 +90,18 @@ extension Player: PracticeInput {}
       message = "Input changed. Check Sound settings and enable the mic again."
     }
   }
-  private func publish() {
-    let next = Summary(
+  private var latest: Summary {
+    Summary(
       elapsed: Int(time.elapsed), playing: Int(time.playing),
       percent: Int((100 * time.share).rounded()))
-    if summary?.elapsed != next.elapsed { summary = next }
+  }
+  private func publish() {
+    if summary?.elapsed != latest.elapsed { summary = latest }
+  }
+  private func endSession() {
+    // A rest can have turned into playing since the last whole second.
+    if summary != nil { summary = latest }
+    ledger.save()
   }
 
   func toggle(
@@ -100,7 +113,7 @@ extension Player: PracticeInput {}
     if uses.contains(use) {
       update()
       guard uses.remove(use) != nil else { return }  // The input had gone away.
-      if use == .timing { ledger.save() }
+      if use == .timing { endSession() }
       if uses.isEmpty { return stop() }
       if use == .timing { rest() } else { listen() }
       return
@@ -375,7 +388,7 @@ struct PracticeHistory: View {
       Button("Cancel", role: .cancel) {}
       Button("Clear", role: .destructive) {
         weeksBack = 0
-        mic.ledger.clear()
+        mic.clearHistory()
       }
     } message: {
       Text("This deletes the practice time of every day from this Mac.")
