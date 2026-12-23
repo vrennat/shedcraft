@@ -56,7 +56,7 @@ int main() {
   s.targetStem = ShedStemCount;
   s.click = true;
   int64_t beats[] = {0, 10000, 28000, 41000};
-  assert(shedStageBeats(graph, beats, 4));
+  assert(shedStageBeats(graph, beats, nullptr, 4));
   s.pitch = -3;
   {
     double total = 0, sumSquares = 0;
@@ -89,7 +89,7 @@ int main() {
   for (int i = 0; i < 50; i++) {
     s.speed = .25 + .25 * (i % 8);
     beats[1] = 10000 + i;
-    assert(shedStageBeats(graph, beats, 4));
+    assert(shedStageBeats(graph, beats, nullptr, 4));
     s.pitch = (i % 25) - 12;
     s.voices[1].pitch = s.pitch + 12.5;
     s.stemBands[i % ShedStemCount][5] = i % 3 ? ShedBand{ShedBandLowCut, 100, 0, .7f, 4} : ShedBand{};

@@ -75,12 +75,37 @@ bool shedStage(AudioTransportGraph *, int slot, const float *l, const float *r, 
 // Drop a producer-side slot. Banks already playing retain their own references.
 void shedUnstage(AudioTransportGraph *, int slot);
 // On the producer, stage strictly increasing source positions for the next
-// successful send. An empty table restores the constant tempo fallback.
-bool shedStageBeats(AudioTransportGraph *, const int64_t *frames, int64_t count);
+// successful send. An empty table restores the constant tempo fallback. The
+// metronome is silent on beats marked false. Null sounds them all.
+bool shedStageBeats(AudioTransportGraph *, const int64_t *frames, const bool *sounds,
+                    int64_t count);
 // Stop the input producer before disabling or destroying the graph.
 void shedListen(AudioTransportGraph *, bool enabled);
+// The input's RMS level over 20 ms, and the slice it ended in, or -1 when the
+// host time is unknown.
+typedef struct {
+  float level;
+  int64_t slice;
+} ShedLevel;
+// Take the levels since the last call, oldest first. One consumer thread.
+// About 20 seconds are kept.
+int shedInputLevels(AudioTransportGraph *, ShedLevel *levels, int capacity);
+// `time` is the host time of the first sample in seconds, 0 when unknown.
 void shedInput(AudioTransportGraph *, const float *left, const float *right,
-               int frames, double inputRate);
+               int frames, double inputRate, double time);
+// 20 ms of sound at 12 kHz. Slice n starts n * 20 ms into host time, so the
+// input and the output line up even when their clocks or rates differ. A
+// skipped index is a gap. The input is mono, in the first channel.
+enum { ShedSliceRate = 12000, ShedSliceSize = 240 };
+typedef struct {
+  int64_t index;
+  float samples[2][ShedSliceSize];
+} ShedSlice;
+// Start or stop taking slices. In memory only, about 5 seconds of each.
+void shedTap(AudioTransportGraph *, bool enabled);
+// One consumer thread, oldest first.
+bool shedInputSlice(AudioTransportGraph *, ShedSlice *);
+bool shedOutputSlice(AudioTransportGraph *, ShedSlice *);
 bool shedFailed(AudioTransportGraph *);
 void shedDestroy(AudioTransportGraph *);
 // -1 leaves frame or playing unchanged. Settings are copied.

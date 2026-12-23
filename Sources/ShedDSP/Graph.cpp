@@ -102,6 +102,53 @@ struct Biquad {
     return float(o);
   }
 };
+// Copies a stream into 12 kHz slices that sit on host time. A block's own time
+// places its samples, so clocks that drift apart stay together here.
+struct Tap {
+  static constexpr double grid = ShedSliceRate;
+  Queue<ShedSlice, 256> slices;
+  double rate = 0, end = 0;
+  Coefficients low[2];
+  Biquad filters[2][2]{};
+  float last[2]{};
+  int64_t next = 0;
+  ShedSlice slice{-1, {}};
+
+  void write(const float *l, const float *r, int n, double blockRate, double time) {
+    if (!(time > 0))
+      return;
+    if (blockRate != rate) {
+      rate = blockRate;
+      ShedBand cut{ShedBandHighCut, float(std::min(4800., rate * .4)), 0, .707f, 2};
+      for (int i = 0; i < 2; ++i)
+        low[i] = Coefficients::of(cut, rate, i);
+    }
+    // A block that does not follow the last one starts again at its own time.
+    if (std::abs(time - end) > .001)
+      next = int64_t(std::ceil(time * grid));
+    end = time + n / rate;
+    const double step = grid / rate;
+    double at = time * grid;
+    for (int i = 0; i < n; ++i, at += step) {
+      float value[2] = {l[i], r[i]};
+      for (int c = 0; c < 2; ++c)
+        for (int k = 0; k < 2; ++k)
+          value[c] = filters[c][k].filter(value[c], low[k]);
+      for (; next <= at; ++next) {
+        float x = float(std::clamp(1 - (at - next) / step, 0., 1.));
+        int64_t index = next / ShedSliceSize;
+        if (index != slice.index) {
+          if (slice.index >= 0)
+            slices.push(slice);
+          slice = {index, {}};
+        }
+        for (int c = 0; c < 2; ++c)
+          slice.samples[c][next % ShedSliceSize] = std::lerp(last[c], value[c], x);
+      }
+      std::copy_n(value, 2, last);
+    }
+  }
+};
 constexpr int ShedSections = ShedBandCount * ShedStageCount;
 static_assert(ShedSections <= 64);
 // One stem's filters, indexed by band slot and stage. Bit n of `live` marks a
@@ -235,6 +282,7 @@ struct Bank {
 };
 struct BeatTable {
   std::vector<int64_t> frames;
+  std::vector<uint8_t> sounds;
   std::atomic<bool> retired{false};
 
   double interval(int64_t frame, double fallback) const {
@@ -268,6 +316,14 @@ struct AudioTransportGraph {
   static_assert(std::atomic<uint64_t>::is_always_lock_free);
   struct Window { uint64_t epoch; float rms; };
   Queue<Window, 16> windows;
+  // The same 20 ms levels for practice time, whatever the transport is doing.
+  Queue<ShedLevel, 1024> levels;
+  // What the input hears and what the output plays, to tell the player from the
+  // song when it comes from speakers.
+  std::atomic<bool> tapping{false};
+  Tap heard, played;
+  double levelEnergy = 0;
+  int levelSamples = 0;
   std::atomic<uint64_t> epoch{0}, request{0};
   uint64_t inputEpoch = 0, applied = 0, restarts = 0;
   double energy = 0;
@@ -540,6 +596,8 @@ struct AudioTransportGraph {
       apply(cmd);
     const auto &s = config.settings;
     listen();
+    const float *blockL = l, *blockR = r;
+    const int blockSize = remaining;
     ShedStatus status{};
     status.time = time;
     status.duration = remaining / rate;
@@ -631,7 +689,7 @@ struct AudioTransportGraph {
           const double pos = frame + fraction + i * speed;
           while (next < grid->size() && (*grid)[next] <= pos)
             ++next;
-          if (next)
+          if (next && beats->sounds[next - 1])
             cue = click((pos - (*grid)[next - 1]) / speed);
         } else if (active && s.click) {
           double pos = fmod(frame - s.grid + fraction + i * speed, beat);
@@ -701,6 +759,8 @@ struct AudioTransportGraph {
       r += n;
       remaining -= n;
     }
+    if (tapping.load(std::memory_order_relaxed))
+      played.write(blockL, blockR, blockSize, rate, time);
     status.frame = frame;
     status.speed = speed;
     status.count = countdown > 0 ? int(ceil(countdown / beatLength)) : 0;
@@ -745,7 +805,8 @@ void shedUnstage(AudioTransportGraph *g, int slot) {
   g->activity[slot].reset();
   g->modified = true;
 }
-bool shedStageBeats(AudioTransportGraph *g, const int64_t *frames, int64_t count) {
+bool shedStageBeats(AudioTransportGraph *g, const int64_t *frames, const bool *sounds,
+                    int64_t count) {
   if (count < 0 || count > g->length || (count && !frames))
     return false;
   for (int64_t i = 0; i < count; ++i)
@@ -754,6 +815,9 @@ bool shedStageBeats(AudioTransportGraph *g, const int64_t *frames, int64_t count
   auto table = std::make_unique<BeatTable>();
   if (count)
     table->frames.assign(frames, frames + count);
+  table->sounds.assign(size_t(count), 1);
+  if (sounds)
+    std::copy_n(sounds, count, table->sounds.begin());
   g->staged = std::move(table);
   return true;
 }
@@ -764,16 +828,36 @@ void shedListen(AudioTransportGraph *g, bool enabled) {
 __attribute__((nonblocking))
 #endif
 void shedInput(AudioTransportGraph *g, const float *l, const float *r,
-               int n, double rate) {
+               int n, double rate, double time) {
+  if (!l || !r || !(rate >= 8000 && rate <= 384000))
+    return;
+  if (g->tapping.load(std::memory_order_relaxed)) {
+    float mono[512];
+    for (int from = 0; from < n; from += 512) {
+      int count = std::min(n - from, 512);
+      for (int i = 0; i < count; ++i)
+        mono[i] = (l[from + i] + r[from + i]) / 2;
+      g->heard.write(mono, mono, count, rate, time > 0 ? time + from / rate : 0);
+    }
+  }
+  const int width = int(std::round(rate / 50));
+  for (int i = 0; i < n; ++i) {
+    g->levelEnergy += double(l[i]) * l[i] + double(r[i]) * r[i];
+    if (++g->levelSamples >= width) {
+      g->levels.push({float(std::sqrt(g->levelEnergy / (2 * width))),
+                      time > 0 ? int64_t((time + i / rate) * 50) : -1});
+      g->levelSamples = 0;
+      g->levelEnergy = 0;
+    }
+  }
   auto pass = g->epoch.load();
-  if (!(pass & 1) || !l || !r || !(rate >= 8000 && rate <= 384000))
+  if (!(pass & 1))
     return;
   if (pass != g->inputEpoch) {
     g->inputEpoch = pass;
     g->samples = 0;
     g->energy = 0;
   }
-  int width = int(std::round(rate / 50));
   for (int i = 0; i < n; ++i) {
     g->energy += double(l[i]) * l[i] + double(r[i]) * r[i];
     if (++g->samples == width) {
@@ -783,6 +867,19 @@ void shedInput(AudioTransportGraph *g, const float *l, const float *r,
       g->energy = 0;
     }
   }
+}
+void shedTap(AudioTransportGraph *g, bool enabled) { g->tapping.store(enabled); }
+bool shedInputSlice(AudioTransportGraph *g, ShedSlice *slice) {
+  return g->heard.slices.pop(*slice);
+}
+bool shedOutputSlice(AudioTransportGraph *g, ShedSlice *slice) {
+  return g->played.slices.pop(*slice);
+}
+int shedInputLevels(AudioTransportGraph *g, ShedLevel *levels, int capacity) {
+  int count = 0;
+  while (count < capacity && g->levels.pop(levels[count]))
+    ++count;
+  return count;
 }
 bool shedFailed(AudioTransportGraph *g) { return g->failed.exchange(false); }
 void shedDestroy(AudioTransportGraph *g) { delete g; }

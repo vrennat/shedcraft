@@ -41,6 +41,17 @@ private final class DeviceProbe: PracticeInput {
     return true
   }
   func stopInput() { inputRunning = false }
+  var restarts = false
+  var levels = [InputLevel]()
+  func restartOnDropout(_ enabled: Bool) { restarts = enabled }
+  func inputLevels() -> [InputLevel] {
+    defer { levels = [] }
+    return levels
+  }
+}
+
+private func levels(_ level: Float, _ count: Int) -> [InputLevel] {
+  [InputLevel](repeating: InputLevel(rest: level), count: count)
 }
 
 @Test @MainActor func microphoneLifecycle() async {
@@ -64,13 +75,58 @@ private final class DeviceProbe: PracticeInput {
   await control.pending?.value
   #expect(control.enabled && device.inputRunning && control.bluetooth)
   device.inputRunning = false
-  control.checkInput()
+  control.update()
   #expect(!control.enabled && !control.bluetooth && !control.message.isEmpty)
   control.toggle(device) { true }
   await control.pending?.value
   control.toggle(device) { true }
   #expect(!control.enabled && !device.inputRunning && device.starts == 2)
   #expect(Action.allCases.contains(.microphone))
+}
+
+@Test @MainActor func microphoneIsShared() async {
+  let device = DeviceProbe()
+  let control = MicControl()
+  control.idleMinutes = { 1 }
+  var alerts = 0
+  control.alert = { alerts += 1 }
+  control.toggle(device, for: .timing) { true }
+  await control.pending?.value
+  #expect(control.timing && !control.enabled && device.inputRunning && !device.restarts)
+  device.levels = levels(0, 1) + levels(0.1, 499)
+  control.update()
+  #expect(control.summary == .init(elapsed: 10, playing: 9, percent: 100))
+  // The second feature joins the running input.
+  control.toggle(device) { true }
+  #expect(control.enabled && device.restarts && device.starts == 1)
+  device.levels = levels(0, 50 * 61)
+  control.update()
+  control.update()
+  #expect(alerts == 1)
+  control.toggle(device) { true }
+  #expect(control.timing && !control.enabled && device.inputRunning && !device.restarts)
+
+  // Another song has its own input, and the session goes on.
+  let other = DeviceProbe()
+  let next = MicControl()
+  next.idleMinutes = { 0 }
+  next.continueTiming(from: control, on: other)
+  await next.pending?.value
+  #expect(!control.timing && !device.inputRunning && next.timing && other.inputRunning)
+  // The first two seconds are left out as the alert’s own sound.
+  other.levels = levels(0.1, 50 * 29)
+  next.update()
+  #expect(next.summary?.elapsed == 100 && next.summary?.playing == 36)
+  next.toggle(other, for: .timing) { true }
+  #expect(!next.timing && !other.inputRunning && next.summary?.playing == 36)
+  // A finished session is still there to read, and a new one starts over.
+  let last = MicControl()
+  last.continueTiming(from: next, on: device)
+  #expect(!last.timing && last.summary?.playing == 36)
+  last.toggle(device, for: .timing) { false }
+  #expect(last.summary == nil)
+  await last.pending?.value
+  #expect(!last.timing && !last.message.isEmpty)
 }
 
 @Test func practiceProject() async throws {

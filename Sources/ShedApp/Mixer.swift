@@ -344,7 +344,7 @@ extension Session {
       return
     }
     let detected = try BeatGrid.detected(
-      prediction.beats, downbeats: prediction.downbeats,
+      prediction.beats, downbeats: prediction.downbeats, unsteady: prediction.unsteady,
       generator: ModelID.beats.rawValue, source: p.primarySource)
     edit(arriving: true) { project in
       do {

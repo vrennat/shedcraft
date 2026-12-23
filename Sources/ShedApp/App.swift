@@ -261,6 +261,10 @@ final class PracticeWindow: NSWindow {
         if !event.isARepeat { session.perform(.microphone) }
         return
       }
+      if mods == [.command, .shift], event.keyCode == 35 {
+        if !event.isARepeat { session.perform(.practice) }
+        return
+      }
       if mods == [.command, .shift], event.keyCode == 2 {
         session.perform(.drumLock)
         return
@@ -470,6 +474,7 @@ final class PracticeWindow: NSWindow {
       let player = try await Player.open(track)
       let editor = Session(
         live: track, url: openedURL, player: player, recovery: recovery, shelf: shelf)
+      if let session { editor.mic.continueTiming(from: session.mic, on: player) }
       session?.close()
       session = editor
       window.contentViewController = practiceWorkspace(editor)

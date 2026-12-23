@@ -240,7 +240,8 @@ private struct NoteBlocks: View {
         context.fill(Path(rect), with: .color(.cycle.opacity(0.06)))
       }
       let beats = page.beats(in: grid)
-      for beat in beats where beat.isDownbeat || beats.count < Int(size.width / 8) {
+      for beat in beats
+      where beat.isSteady && (beat.isDownbeat || beats.count < Int(size.width / 8)) {
         line(beat.sourceFrame, .ink.opacity(beat.isDownbeat ? 0.5 : 0.19), 1)
       }
       for marker in markers { line(marker.sourceFrame, .pink.opacity(0.8), 1.5) }

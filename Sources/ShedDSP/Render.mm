@@ -28,8 +28,11 @@ AVAudioSourceNode *shedSourceNode(AudioTransportGraph *graph, AVAudioFormat *for
 // The capture engine stops and detaches before graph teardown. The first
 // stereo pair (or mono input) is borrowed only for this callback.
 AVAudioSinkNode *shedSinkNode(AudioTransportGraph *graph, double inputRate) {
+  mach_timebase_info_data_t base;
+  mach_timebase_info(&base);
+  const double seconds = 1e-9 * base.numer / base.denom;
   return [[AVAudioSinkNode alloc] initWithReceiverBlock:
-      ^OSStatus(const AudioTimeStamp *, AVAudioFrameCount n, const AudioBufferList *list) {
+      ^OSStatus(const AudioTimeStamp *stamp, AVAudioFrameCount n, const AudioBufferList *list) {
         if (!list || !list->mNumberBuffers || n > INT32_MAX)
           return kAudio_ParamError;
         const auto &left = list->mBuffers[0];
@@ -38,8 +41,10 @@ AVAudioSinkNode *shedSinkNode(AudioTransportGraph *graph, double inputRate) {
             right.mNumberChannels != 1 || left.mDataByteSize < n * sizeof(float) ||
             right.mDataByteSize < n * sizeof(float))
           return kAudio_ParamError;
+        const double time = stamp && (stamp->mFlags & kAudioTimeStampHostTimeValid)
+                                ? stamp->mHostTime * seconds : 0;
         shedInput(graph, static_cast<const float *>(left.mData),
-                  static_cast<const float *>(right.mData), int(n), inputRate);
+                  static_cast<const float *>(right.mData), int(n), inputRate, time);
         return noErr;
       }];
 }

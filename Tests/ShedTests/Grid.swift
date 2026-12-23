@@ -112,9 +112,9 @@ private func song(_ dir: URL) async throws -> Project {
   s.click = true
   var l = silence
   var r = silence
-  #expect(!shedStageBeats(g, [1, 1], 2))
-  #expect(!shedStageBeats(g, [0, 48000], 2))
-  #expect(shedStageBeats(g, [3000, 11000, 23000, 40000], 4))
+  #expect(!shedStageBeats(g, [1, 1], nil, 2))
+  #expect(!shedStageBeats(g, [0, 48000], nil, 2))
+  #expect(shedStageBeats(g, [3000, 11000, 23000, 40000], nil, 4))
   #expect(shedSend(g, s, 0, 1))
   shedRender(g, &l, &r, 48000)
   for i in [3000, 11000, 23000, 40000] { #expect(abs(l[i + 12]) > 0.1) }
@@ -128,10 +128,53 @@ private func song(_ dir: URL) async throws -> Project {
   #expect(shedPoll(g, &state))
   #expect(state.count == 0 && state.frame == 11000)
   #expect(abs(l[12]) > 0.1 && abs(l[24012]) > 0.1)
-  #expect(shedStageBeats(g, [12000, 17000], 2))
+  #expect(shedStageBeats(g, [12000, 17000], nil, 2))
   #expect(shedSend(g, s, -1, -1))
   shedRender(g, &l, &r, 16000)
   #expect(l[12] == 0 && abs(l[2012]) > 0.1 && abs(l[12012]) > 0.1)
+}
+
+@Test func clickSkipsUnsteadyBeats() throws {
+  let silence = [Float](repeating: 0, count: 48000)
+  let g = try #require(shedCreate(48000, silence, silence, 48000))
+  defer { shedDestroy(g) }
+  var s = ShedSettings()
+  s.speed = 1
+  s.bpm = 120
+  s.click = true
+  s.countIn = 1
+  var l = silence
+  var r = silence
+  #expect(shedStageBeats(g, [0, 10000, 20000, 30000], [true, false, false, true], 4))
+  #expect(shedSend(g, s, 0, 1))
+  shedRender(g, &l, &r, 48000)
+  // One counted beat, as long as the first in the grid, then the song.
+  #expect(abs(l[12]) > 0.1 && abs(l[10012]) > 0.1 && abs(l[40012]) > 0.1)
+  #expect(l[12000..<40000].allSatisfy { $0 == 0 })
+}
+
+@Test func unsteadyBeatsKeepTheirBars() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  var p = try await song(dir)
+  let frames = (0..<16).map { Int64($0 * 1000) }
+  let bars = stride(from: 0, to: 16, by: 4).map { frames[$0] }
+  let plain = try BeatGrid.detected(
+    frames, downbeats: bars, generator: "test", source: p.primarySource)
+  let loose = try BeatGrid.detected(
+    frames, downbeats: bars, unsteady: Set(frames[4..<12]), generator: "test",
+    source: p.primarySource)
+  #expect(loose.beats.map(\.barNumber) == plain.beats.map(\.barNumber))
+  #expect(loose.beats.filter { !$0.isSteady }.map(\.sourceFrame) == Array(frames[4..<12]))
+  // Projects saved before this, and steady ones since, have no such field.
+  let old = try JSONEncoder().encode(plain)
+  #expect(!String(decoding: old, as: UTF8.self).contains("steady"))
+  #expect(try JSONDecoder().decode(BeatGrid.self, from: old) == plain)
+  #expect(try JSONDecoder().decode(BeatGrid.self, from: JSONEncoder().encode(loose)) == loose)
+  p.beatGrid = loose
+  try p.lockBar(3, at: 8100)
+  let steady = p.resolvedGrid.beats.map(\.isSteady)
+  #expect(steady[4...12].allSatisfy { $0 })
 }
 
 @Test func inferredMeterAndPickup() async throws {

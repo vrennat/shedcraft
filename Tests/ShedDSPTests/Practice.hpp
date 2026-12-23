@@ -9,10 +9,12 @@ struct Trial {
   AudioTransportGraph *graph;
   ShedSettings s{};
   ShedStatus status{};
+  double clock = 1;
   Trial() {
     std::fill_n(mix, length, .25f);
     graph = shedCreate(hz, mix, mix, length);
     assert(graph);
+    shedTap(graph, true);
     s.speed = 1;
     s.loop = true;
     s.a = 4800;
@@ -30,10 +32,11 @@ struct Trial {
 #ifndef RTSAN
     watching = true;
 #endif
-    shedRender(graph, out, other, n);
+    shedRenderAt(graph, out, other, n, clock);
 #ifndef RTSAN
     watching = false;
 #endif
+    clock += double(n) / hz;
     assert(shedPoll(graph, &status));
   }
   void start(bool enabled = true) {
@@ -46,8 +49,8 @@ struct Trial {
 #ifndef RTSAN
     watching = true;
 #endif
-    shedInput(graph, mic, mic, 127, 44100);
-    shedInput(graph, mic + 127, mic + 127, 755, 44100);
+    shedInput(graph, mic, mic, 127, 44100, clock);
+    shedInput(graph, mic + 127, mic + 127, 755, 44100, clock + 127 / 44100.);
 #ifndef RTSAN
     watching = false;
 #endif
@@ -162,7 +165,7 @@ void practice() {
     t.s.speed = fast ? 2 : .5;
     t.s.restartBeats = 3;
     int64_t grid[] = {4800, 19200, 48000, 76800};
-    assert(shedStageBeats(t.graph, grid, 4));
+    assert(shedStageBeats(t.graph, grid, nullptr, 4));
     t.start();
     t.phrase();
     t.play(0, (fast ? 23 : 60) - 1);

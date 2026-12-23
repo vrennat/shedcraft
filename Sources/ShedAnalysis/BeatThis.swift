@@ -5,6 +5,14 @@ import ShedCore
 
 public struct BeatPrediction: Sendable {
   public let beats, downbeats: [SourceFrame]
+  /// Beats in passages with no pulse steady enough to click along to.
+  public let unsteady: Set<SourceFrame>
+
+  init(beats: [SourceFrame], downbeats: [SourceFrame], unsteady: Set<SourceFrame> = []) {
+    self.beats = beats
+    self.downbeats = downbeats
+    self.unsteady = unsteady
+  }
 }
 
 // CPJKU/beat_this preprocessing.py. Slaney frequency scale, without area
@@ -111,6 +119,13 @@ public struct BeatThis: Sendable {
   }
 
   public func track(_ pcm: PCM, progress: ProgressHandler) async throws -> BeatPrediction {
+    let logits = try logits(pcm, progress: progress)
+    return try Self.pick(logits, rate: pcm.rate, length: Int64(pcm.left.count))
+  }
+
+  /// The network's beat and downbeat evidence, 50 values a second. Upstream
+  /// makes one pass. A second, shifted pass is averaged in unless `once`.
+  func logits(_ pcm: PCM, once: Bool = false, progress: ProgressHandler) throws -> Logits {
     try Task.checkCancellation()
     let staging = try StagingDirectory()
     defer { withExtendedLifetime(staging) {} }
@@ -127,7 +142,8 @@ public struct BeatThis: Sendable {
     let provider = try MLDictionaryFeatureProvider(dictionary: [
       "spect": MLFeatureValue(multiArray: input)
     ])
-    let logits = try Self.ensemble(mel, progress: progress) { chunk in
+    let passes = once ? Self.aggregate : Self.ensemble
+    let logits = try passes(mel, progress) { chunk in
       try autoreleasepool {
         try input.withUnsafeMutableBufferPointer(ofType: Float.self) { buffer, strides in
           guard strides[1] == 128, strides[2] == 1 else { throw CocoaError(.featureUnsupported) }
@@ -147,7 +163,7 @@ public struct BeatThis: Sendable {
       }
     }
     try Task.checkCancellation()
-    return Self.pick(logits, rate: pcm.rate, length: Int64(pcm.left.count))
+    return logits
   }
 
   typealias Logits = ([Float], [Float])
@@ -245,46 +261,27 @@ public struct BeatThis: Sendable {
     return (beats, downbeats)
   }
 
-  static func pick(_ logits: Logits, rate: Double, length: Int64) -> BeatPrediction {
-    func peaks(_ values: [Float]) -> [Double] {
-      var result = [Double]()
-      var n = 0
-      for i in values.indices where values[i] > 0 {
-        guard values[i] == values[max(i - 3, 0)...min(i + 3, values.count - 1)].max() else {
-          continue
-        }
-        // Upstream compares against the running mean, not the last index.
-        if let last = result.last, Double(i) - last <= 1 {
-          n += 1
-          result[result.count - 1] += (Double(i) - last) / Double(n)
-        } else {
-          n = 1
-          result.append(Double(i))
-        }
-      }
-      return result.map { $0 / 50 }
-    }
-    let beats = peaks(logits.0)
+  static func pick(_ logits: Logits, rate: Double, length: Int64) throws -> BeatPrediction {
+    let beats = try BeatPath().decode(logits.0)
+    // The downbeats the network marks, each on its nearest beat.
+    var marked = [Int]()
     var nearest = 0
-    var downbeats = [Double]()
-    for time in peaks(logits.1) {
-      while nearest + 1 < beats.count && abs(beats[nearest + 1] - time) < abs(beats[nearest] - time)
-      {
+    for i in logits.1.indices where logits.1[i] > 0 && !beats.isEmpty {
+      guard logits.1[i] == logits.1[max(i - 3, 0)...min(i + 3, logits.1.count - 1)].max() else {
+        continue
+      }
+      while nearest + 1 < beats.count && abs(beats[nearest + 1] - i) < abs(beats[nearest] - i) {
         nearest += 1
       }
-      let t = beats.isEmpty ? time : beats[nearest]
-      if downbeats.last != t { downbeats.append(t) }
+      if marked.last != nearest { marked.append(nearest) }
     }
-    let positions = downbeats.compactMap { beats.firstIndex(of: $0) }
-    if positions.count > 4 {  // too few to establish a meter
-      let strength = beats.map { time in
-        let i = Int((time * 50).rounded())  // times are seconds, logits are 50 fps
-        return logits.1[max(0, i - 2)...min(logits.1.count - 1, i + 2)].max()!
-      }
-      downbeats = barlines(strength, meter: meter(positions)).map { beats[$0] }
+    if marked.count > 4 {  // too few to establish a meter
+      marked = barlines(beats.map { BeatPath.peak(logits.1, $0) }, meter: meter(marked))
     }
-    func frame(_ t: Double) -> Int64 { min(length - 1, Int64((t * rate).rounded())) }
-    return BeatPrediction(beats: beats.map(frame), downbeats: downbeats.map(frame))
+    let frames = beats.map { min(length - 1, Int64((Double($0) * rate / 50).rounded())) }
+    return BeatPrediction(
+      beats: frames, downbeats: marked.map { frames[$0] },
+      unsteady: Set(BeatPath.unsteady(beats, in: logits.0).map { frames[$0] }))
   }
 }
 
