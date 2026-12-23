@@ -40,6 +40,11 @@ extension Session {
 
   var canSeparateStems: Bool { p.stems.allSatisfy { $0.external == nil } }
 
+  /// Auto found no sound outside the parts, so a new part has to come from the recording itself.
+  static func splitsAgain(_ project: Project) -> Bool {
+    project.automaticParts?.contains(.other) == false
+  }
+
   static var instrumentPackage: URL? {
     Bundle.main.url(forResource: "Mega", withExtension: "mlmodelc")
   }
@@ -49,7 +54,7 @@ extension Session {
       ?? SeparationModel.six.slots.filter { $0 != .other }
     let canSplit = p.stems.isEmpty || (!missingStems && p.stems.contains {
       $0.kind == .other && $0.external == nil && $0.alignmentOffsetFrames == 0
-    })
+    }) || (hasStems && canSeparateStems && Self.splitsAgain(p))
     return StemKind.allCases.filter { kind in
       (canSplit && available.contains(kind)) || (hasStems && kind != .other
         && p.stems.contains { $0.kind == kind })
@@ -71,7 +76,7 @@ extension Session {
     guard target != nil || canSeparateStems else { return }
     let start = p
     run("Preparing stems") { session in
-      let model = try await session.automaticModel(isolating: target)
+      let model = try await session.automaticModel(isolating: Self.splitsAgain(start) ? nil : target)
       try await session.splitAutomatically(model, startedWith: start, isolating: target)
     }
   }
@@ -110,7 +115,8 @@ extension Session {
   ) async throws {
     try Task.checkCancellation()
     let input: PCM
-    if target != nil && !start.stems.isEmpty {
+    let again = Self.splitsAgain(start)
+    if target != nil && !start.stems.isEmpty && !again {
       guard let other = start.stems.first(where: { $0.kind == .other }),
         other.external == nil, other.alignmentOffsetFrames == 0,
         let previous = assets[other.id]?.pcm else { throw InstrumentError.changed }
@@ -123,8 +129,9 @@ extension Session {
     let title = target.map { "Isolating \($0.rawValue)" } ?? "Separating instruments"
     phase = title
     let additions = try await model.split(
-      input, source: start.primarySource, isolating: target,
-      originalMix: start.stems.isEmpty ? nil : track.pcm, progress: report(title))
+      input, source: start.primarySource, isolating: again ? nil : target,
+      including: again ? target : nil, originalMix: start.stems.isEmpty ? nil : track.pcm,
+      progress: report(title))
     try installAutomatic(additions, startedWith: start, isolating: target)
   }
 
@@ -384,13 +391,16 @@ extension Session {
     try Task.checkCancellation()
     guard sameParts(as: start),
       additions.count >= 2, additions.allSatisfy({ $0.track.external == nil }),
-      additions.last?.track.generatorID == StemTrack.residualID
+      // Isolating changes the solos, so it must not override newer ones.
+      target.map({ kind in
+        start.originalMix == p.originalMix
+          && start.stems.map(\.isSoloed) == p.stems.map(\.isSoloed)
+          && additions.contains { $0.track.kind == kind }
+      }) != false
     else { throw InstrumentError.changed }
     var next = p
-    if let target {
-      guard start.originalMix == p.originalMix,
-        start.stems.map(\.isSoloed) == p.stems.map(\.isSoloed),
-        additions.map(\.track.kind) == [target, .other],
+    if let target, !Self.splitsAgain(start) {
+      guard additions.map(\.track.kind) == [target, .other],
         !p.stems.contains(where: { $0.kind == target }),
         p.stems.isEmpty || (!missingStems && p.stems.contains {
           $0.kind == .other && $0.external == nil && $0.alignmentOffsetFrames == 0

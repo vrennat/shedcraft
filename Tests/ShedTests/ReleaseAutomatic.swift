@@ -45,7 +45,7 @@ import Testing
     try await s.splitAutomatically(model, startedWith: s.p)
   }
   let layout = try #require(s.p.automaticParts)
-  try #require(s.hasStems && !s.p.originalMix && layout.contains(.other))
+  try #require(s.hasStems && !s.p.originalMix && layout.count >= 2)
   let end = s.length
   s.undo.beginUndoGrouping()
   s.edit { $0.splitAtPlayhead(end / 2) }

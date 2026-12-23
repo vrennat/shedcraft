@@ -137,32 +137,38 @@ public enum InstrumentModel: Sendable {
 
   /// An additional part can only split Other. For strings, the original
   /// recording gives the model the bass context that the residual lacks.
+  /// Without Other, split the recording again and ask for the part with `including`.
   public func split(
     _ pcm: PCM, source: AudioSourceRef, isolating target: StemKind? = nil,
-    originalMix: PCM? = nil, progress: ProgressHandler
+    including wanted: StemKind? = nil, originalMix: PCM? = nil, progress: ProgressHandler
   ) async throws -> [StemAsset] {
     guard pcm.rate == source.sampleRate, pcm.left.count == source.frameCount,
-      target.map(instruments.contains) != false else { throw CocoaError(.fileReadCorruptFile) }
+      (target ?? wanted).map(instruments.contains) != false
+    else { throw CocoaError(.fileReadCorruptFile) }
     let input = target == .strings ? originalMix ?? pcm : pcm
     guard input.rate == pcm.rate, input.left.count == pcm.left.count
     else { throw CocoaError(.fileReadCorruptFile) }
     let raw = try await estimates(input, source: source, isolating: target) { progress($0 * 0.9) }
     return try Self.assemble(
       raw.parts, mix: pcm, source: source, providers: raw.providers, isolating: target,
-      context: target == .strings ? originalMix : nil, progress: progress)
+      including: wanted, context: target == .strings ? originalMix : nil, progress: progress)
   }
 
   static func assemble(
     _ raw: [StemKind: PCM], mix: PCM, source: AudioSourceRef,
-    providers: [StemKind: String] = [:], isolating target: StemKind? = nil, context: PCM? = nil,
-    progress: ProgressHandler
+    providers: [StemKind: String] = [:], isolating target: StemKind? = nil,
+    including wanted: StemKind? = nil, context: PCM? = nil, progress: ProgressHandler
   ) throws -> [StemAsset] {
     let reference = context ?? mix
     guard reference.rate == mix.rate, reference.left.count == mix.left.count
     else { throw CocoaError(.fileReadCorruptFile) }
-    let active = try InstrumentSelection.choose(raw, in: reference, isolating: target)
+    var active = try InstrumentSelection.choose(raw, in: reference, isolating: target)
+    if let wanted, !active.contains(wanted) {
+      guard try isUnclaimed(wanted, in: raw, by: active, mix: mix) else { throw InstrumentError.noSignal }
+      active = (active + [wanted]).sorted { $0.slot < $1.slot }
+    }
     guard !active.isEmpty else { throw InstrumentError.noSignal }
-    let order = active + [.other]
+    var order = active + [.other]
     let stems = try active.map { kind -> PCM in
       guard let pcm = raw[kind] else { throw CocoaError(.fileReadCorruptFile) }
       if target == .strings, context != nil {
@@ -170,7 +176,14 @@ public enum InstrumentModel: Sendable {
       }
       return pcm
     }
-    let output = SegmentPipeline.balanced(stems + [mix], against: mix, order: order)
+    var output = SegmentPipeline.balanced(stems + [mix], against: mix, order: order)
+    // Keep Other for an instrument without a fader. One part alone always keeps it.
+    if target == nil, active.count > 1,
+      let parts = try Leftovers.returned(output[active.count], to: Array(output.dropLast()), mix: mix)
+    {
+      output = parts
+      order = active
+    }
     var result = [StemAsset]()
     for (index, kind) in order.enumerated() {
       try Task.checkCancellation()
@@ -181,6 +194,16 @@ public enum InstrumentModel: Sendable {
     }
     try Task.checkCancellation()
     return result
+  }
+
+  /// A part Auto passed over is worth a fader only if most of it isn't in the others already.
+  private static func isUnclaimed(
+    _ kind: StemKind, in raw: [StemKind: PCM], by active: [StemKind], mix: PCM
+  ) throws -> Bool {
+    guard let part = raw[kind],
+      try !InstrumentSelection.choose(raw, in: mix, isolating: kind).isEmpty else { return false }
+    let claimed = active.compactMap { raw[$0] }.reduce(0) { $0 + dot($1, part) }
+    return dot(mix, part) - claimed > 0.5 * dot(part, part)
   }
 
   // An estimate from the original recording may already be audible in
@@ -235,6 +258,8 @@ public enum InstrumentError: LocalizedError {
     switch self {
     case .noSignal: "No clear part found. Try isolating another instrument."
     case .changed: "The mix changed during separation. Try again."
+    case .missingEditedPart(.other):
+      "Nothing is left for Other this time. Reset its settings, then separate again."
     case .missingEditedPart(let kind):
       "Auto missed \(kind.rawValue.capitalized). Kept your mix to preserve that part."
     case .imported: "This mix contains imported parts. Isolate another instrument from Other."

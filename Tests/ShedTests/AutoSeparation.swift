@@ -281,7 +281,9 @@ private final class AutoTransport: Transport {
   let file = dir.appending(path: "input.wav")
   let bass = note(82, level: 0.36), piano = note(440, level: 0.25)
   let horns = note(360, level: 0.2), quiet = note(720, level: 0.008)
-  let mix = sum([bass, piano, horns, quiet])
+  // No fader fits the harp, so it stays in Other.
+  let harp = note(1240, level: 0.15)
+  let mix = sum([bass, piano, horns, quiet, harp])
   try mix.write(file)
   let track = try await Track.open(file)
   let transport = AutoTransport()
@@ -301,7 +303,7 @@ private final class AutoTransport: Transport {
   #expect(parts.map(\.track.kind) == [.bass, .piano, .horns, .other])
   #expect(closeTo(sum(parts.map(\.pcm)), track.pcm))
   let upper = try #require(AnalysisActor.upperHarmony(parts, source: source))
-  #expect(closeTo(upper, sum([piano, horns, quiet])))
+  #expect(closeTo(upper, sum([piano, horns, quiet, harp])))
   transport.accepting = false
   #expect(throws: Error.self) { try s.installAutomatic(parts, startedWith: start) }
   #expect(s.p == start && s.assets.isEmpty)
@@ -429,15 +431,84 @@ private final class AutoTransport: Transport {
     session.undo.beginUndoGrouping()
     try session.installAutomatic(result, startedWith: legacy)
     session.undo.endUndoGrouping()
-    #expect(session.p.automaticParts == [.bass, .other, .horns])
+    #expect(session.p.automaticParts == [.bass, .horns])
     #expect(session.p.stems.first?.gainDB == -3)
     let copy = dir.appending(path: model.rawValue + "-auto.shed")
     try track.save(session.p, to: copy, assets: session.assets)
     let reopened = try await Track.open(copy)
-    #expect(reopened.project == session.p && reopened.assets.count == 3)
+    #expect(reopened.project == session.p && reopened.assets.count == 2)
     session.undo.undo()
     #expect(session.p == legacy && session.hasStems)
   }
+}
+
+@Test @MainActor func isolatingWithoutOther() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "input.wav")
+  let bass = note(82, level: 0.36), piano = note(440, level: 0.25), organ = note(720, level: 0.008)
+  try sum([bass, piano, organ]).write(file)
+  let track = try await Track.open(file)
+  let s = Session(track, url: file, player: AutoTransport(), recovery: RecoverySnapshot(in: dir))
+  defer { s.close() }
+  s.undo.groupsByEvent = false
+  func step(_ body: () throws -> Void) rethrows {
+    s.undo.beginUndoGrouping()
+    defer { s.undo.endUndoGrouping() }
+    try body()
+  }
+  let raw: [StemKind: PCM] = [
+    .bass: bass, .piano: piano, .organ: organ, .guitar: note(440, level: 0.2),
+  ]
+  func split(including kind: StemKind? = nil) throws -> [StemAsset] {
+    try InstrumentModel.assemble(
+      raw, mix: track.pcm, source: track.project.primarySource, including: kind, progress: { _ in })
+  }
+  let parts = try split()
+  #expect(parts.map(\.track.kind) == [.bass, .piano])
+  #expect(closeTo(sum(parts.map(\.pcm)), track.pcm))
+  let upper = try #require(AnalysisActor.upperHarmony(parts, source: track.project.primarySource))
+  #expect(closeTo(upper, parts[1].pcm))
+  #expect(AnalysisActor.upperHarmony([parts[0]], source: track.project.primarySource) == nil)
+  let start = s.p
+  try step { try s.installAutomatic(parts, startedWith: start) }
+  #expect(s.p.automaticParts == [.bass, .piano] && s.hasStems)
+  let package = dir.appending(path: "song.shed")
+  try track.save(s.p, to: package, assets: s.assets)
+  #expect(try await Track.open(package).project == s.p)
+  var broken = s.p
+  broken.stems.removeLast()
+  #expect(throws: Error.self) { try broken.validate() }
+
+  // A quiet part can still be found. Piano's notes don't become a second guitar fader.
+  #expect(s.isolationChoices.contains(.guitar))
+  #expect(throws: InstrumentError.self) { try split(including: .guitar) }
+  #expect(throws: InstrumentError.self) { try split(including: .strings) }
+  let found = try split(including: .organ)
+  #expect(found.map(\.track.kind) == [.bass, .piano, .organ])
+  #expect(closeTo(sum(found.map(\.pcm)), track.pcm))
+  step { s.change(.bass) { $0.gainDB = -7 } }
+  let edited = s.p
+  step { s.change(.piano) { $0.isSoloed = true } }
+  #expect(throws: InstrumentError.self) {
+    try s.installAutomatic(found, startedWith: edited, isolating: .organ)
+  }
+  s.undo.undo()
+  #expect(throws: InstrumentError.self) {
+    try s.installAutomatic(parts, startedWith: edited, isolating: .organ)
+  }
+  try step { try s.installAutomatic(found, startedWith: edited, isolating: .organ) }
+  #expect(s.p.automaticParts == [.bass, .piano, .organ])
+  #expect(s.p.stems.filter(\.isSoloed).map(\.kind) == [.organ])
+  #expect(s.p.stems.first?.gainDB == -7)
+  s.undo.undo()
+  #expect(s.p == edited && s.hasStems)
+
+  // An imported part can't be split again.
+  let custom = try StemAsset(
+    bass, kind: .bass, generator: "external", source: start.primarySource, external: start.primarySource)
+  try step { try s.installExternal(custom) }
+  #expect(s.isolationChoices == [.bass, .piano])
 }
 
 #if SHED_PREVIEW
