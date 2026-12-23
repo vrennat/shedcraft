@@ -366,9 +366,12 @@ The [release guide](docs/RELEASING.md) covers `scripts/release.sh`.
 
 Set `SHED_MEGA_PACKAGE` to the converted Mega.mlpackage as described in the
 [release guide](docs/RELEASING.md). Run `scripts/package-dmg.sh` without
-signing variables for an ad-hoc signed local image in .build/distribution. Move an existing image before rerunning. For an
-authorized release, SHED_DEVELOPER_ID selects a Developer ID Application
-identity and SHED_NOTARY_PROFILE selects a stored notarytool keychain profile.
+signing variables for a local image in .build/distribution. It is signed with
+your Developer ID if this Mac has one, so macOS asks for the microphone once and
+not after every build. Otherwise the signature is ad hoc. Move an existing image
+before rerunning. For an authorized release, SHED_DEVELOPER_ID selects a
+Developer ID Application identity and SHED_NOTARY_PROFILE selects a stored
+notarytool keychain profile.
 Supplying both submits the app and disk image to Apple, staples each ticket
 and checks Gatekeeper. Regenerate the notices after registry changes with
 `scripts/generate-notices.sh > ThirdPartyNotices.md` after editing the static

@@ -32,8 +32,12 @@ sign=(--force --options runtime --entitlements scripts/audio.entitlements)
 if [[ -n "$identity" ]]; then
     codesign "${sign[@]}" --timestamp --sign "$identity" "$app"
 else
-    echo "Local ad-hoc build only"
-    codesign "${sign[@]}" --timestamp=none --sign - "$app"
+    # macOS remembers a microphone permission by signature. An ad-hoc one is new
+    # for every build and asks again, so use a Developer ID if this Mac has one.
+    found=$(security find-identity -v -p codesigning |
+        awk '/"Developer ID Application: / && !id { id = $2 } END { print id }')
+    echo "Local build only, signed with ${found:-an ad-hoc signature}"
+    codesign "${sign[@]}" --timestamp=none --sign "${found:--}" "$app"
 fi
 codesign --verify --strict "$app"
 if [[ -n "$profile" ]]; then
