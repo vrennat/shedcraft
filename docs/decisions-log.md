@@ -227,3 +227,32 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
 - Local builds are signed with the Developer ID when the Mac has one (Tanner,
   2026-12-23: no new microphone prompt for every build). macOS ties the
   permission to the signature, and an ad-hoc signature changes with each build.
+
+## 2026-12-23: Auto-Restart through speakers
+
+- Tanner asked for Mic Auto-Restart to work through speakers. Claude chose the
+  rule. Not being able to tell never counts as having stopped, because a missed
+  stop costs less than a restart in the middle of a phrase.
+- The levels now go through `SpeakerEcho` before the restart rule sees them, on
+  a 20 ms timer away from the main thread. The rule itself stays in C++ on the
+  audio thread. The numbers are in [the spec](SPEC.md), section 3.4.
+- On headphones the rule must not change, but the filter needs about 6 seconds
+  before it knows whether the song is in the mic. An input that falls silent
+  while the song is loud settles it at once, so headphones never wait.
+- Simulated with separated parts of real songs as the player, who stops at one
+  of four times or never. Settings were chosen on 30 sections of ten parts, then
+  checked once on 22 others, each 32 seconds long. A stop counts as found within
+  two seconds of when headphones would find it.
+
+  | 22 unseen sections | Stops found | Sections with a false restart | Restarts with nobody playing |
+  | --- | --- | --- | --- |
+  | Headphones, before and after | 62 of 62 | 0 | 0 |
+  | Speakers, before | 10 of 62 | 0 | 1 |
+  | Speakers | 58 of 62 | 0 | 0 |
+  | Speakers, 0.5 s echo | 57 of 62 | 0 | 0 |
+  | Very quiet speakers | 49 of 62 | 0 | 0 |
+  | Speakers driven into distortion | 28 of 59 | 1 | 2 |
+
+  A player at 30% of the recorded level is found 20 times in 57 through speakers
+  and 58 in 60 on headphones, with a false restart in one section through
+  speakers. No real room has been measured yet.

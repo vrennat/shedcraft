@@ -204,7 +204,7 @@ struct PracticeControls: View {
         Text(mic.armed ? "Armed" : "Listening for two notes…")
       }
     }
-    Text("Use headphones or direct input.").font(.callout).foregroundStyle(.secondary)
+    Text("Speakers work, but headphones are more exact.").font(.callout).foregroundStyle(.secondary)
     if s.hasStems {
       Picker("Target", selection: setting(\.target)) {
         Text("Whole loop").tag(StemKind?.none)
@@ -318,7 +318,7 @@ struct MicToggle: View {
     }.toggleStyle(DeckToggle(color: .cycle)).controlSize(.small)
       .tip(
         "Mic Auto-Restart",
-        "Listens while you play and restarts the loop when you stop. Use headphones or direct input.",
+        "Listens while you play and restarts the loop when you stop. Speakers work, but headphones are more exact.",
         keys: ["⇧⌘L"]
       )
       .accessibilityLabel("Mic Auto-Restart")

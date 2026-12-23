@@ -311,23 +311,21 @@ struct AudioTransportGraph {
   int historyIndex = 0;
   int64_t length;
   std::atomic<bool> failed{false};
-  // Input is the sole producer of windows. Odd epochs accept input, even
-  // epochs discard it. Never carry partial windows across transport changes.
+  // The input's 20 ms levels, whatever the transport is doing. Each carries the
+  // epoch it was heard in, so none outlives a transport change. Odd epochs
+  // listen, even ones do not.
   static_assert(std::atomic<uint64_t>::is_always_lock_free);
-  struct Window { uint64_t epoch; float rms; };
-  Queue<Window, 16> windows;
-  // The same 20 ms levels for practice time, whatever the transport is doing.
   Queue<ShedLevel, 1024> levels;
+  // Those levels again, once it is known what of them is the song.
+  Queue<ShedHeard, 64> windows;
   // What the input hears and what the output plays, to tell the player from the
   // song when it comes from speakers.
   std::atomic<bool> tapping{false};
   Tap heard, played;
-  double levelEnergy = 0;
-  int levelSamples = 0;
-  std::atomic<uint64_t> epoch{0}, request{0};
-  uint64_t inputEpoch = 0, applied = 0, restarts = 0;
   double energy = 0;
   int samples = 0;
+  std::atomic<uint64_t> epoch{0}, request{0};
+  uint64_t inputEpoch = 0, applied = 0, restarts = 0;
   shed::Listener listener;
   int fading = 0, restartFadeSize;
   void resetListener() {
@@ -578,11 +576,11 @@ struct AudioTransportGraph {
       return;
     auto pass = epoch.load() | 1;
     epoch.store(pass);
-    Window w{};
-    for (int i = 0; i < 16 && windows.pop(w); ++i) {
-      if (w.epoch != pass)
+    ShedHeard w{};
+    for (int i = 0; i < 64 && windows.pop(w); ++i) {
+      if (w.level.pass != pass)
         continue;
-      if (listener.observe(w.rms, expectedAt(frame), s.holdBeats * pulse(frame) / rate)) {
+      if (listener.observe(w, expectedAt(frame), s.holdBeats * pulse(frame) / rate)) {
         fading = restartFadeSize;
         resetListener();
         ++restarts;
@@ -622,11 +620,11 @@ struct AudioTransportGraph {
             n, std::max(1., ceil((end - frame - fraction) / speed - 1e-9)));
         // At double speed even a single rest bin can fall between mic
         // observations. Sample the intervening source span at <= 20 ms.
-        if (s.targetStem && listener.quiet) {
+        if (s.targetStem && listener.resting()) {
           int stride = std::max(1, int(rate / (50 * speed)));
           for (int i = 0; i < n; i += stride)
             if (!expectedAt(frame + int64_t(fraction + i * speed)))
-              listener.quiet = 0;
+              listener.startOver();
         }
         voice(l, r, n, tapSlot, tap);
       } else {
@@ -768,7 +766,7 @@ struct AudioTransportGraph {
     status.wraps = wraps;
     status.backingPass = backingPass;
     status.restarts = restarts;
-    status.armed = listener.attacks >= 2;
+    status.armed = listener.armed();
     status.signalPresent = listener.signalPresent();
     status.serial = serial;
     statuses.push(status);
@@ -840,33 +838,25 @@ void shedInput(AudioTransportGraph *g, const float *l, const float *r,
       g->heard.write(mono, mono, count, rate, time > 0 ? time + from / rate : 0);
     }
   }
+  auto pass = g->epoch.load();
+  if (g->samples && pass != g->inputEpoch)
+    pass = 0;
+  g->inputEpoch = pass;
   const int width = int(std::round(rate / 50));
   for (int i = 0; i < n; ++i) {
-    g->levelEnergy += double(l[i]) * l[i] + double(r[i]) * r[i];
-    if (++g->levelSamples >= width) {
-      g->levels.push({float(std::sqrt(g->levelEnergy / (2 * width))),
-                      time > 0 ? int64_t((time + i / rate) * 50) : -1});
-      g->levelSamples = 0;
-      g->levelEnergy = 0;
-    }
-  }
-  auto pass = g->epoch.load();
-  if (!(pass & 1))
-    return;
-  if (pass != g->inputEpoch) {
-    g->inputEpoch = pass;
-    g->samples = 0;
-    g->energy = 0;
-  }
-  for (int i = 0; i < n; ++i) {
     g->energy += double(l[i]) * l[i] + double(r[i]) * r[i];
-    if (++g->samples == width) {
-      float rms = float(std::sqrt(g->energy / (2 * width)));
-      g->windows.push({pass, rms});
+    if (++g->samples >= width) {
+      g->levels.push({float(std::sqrt(g->energy / (2 * width))),
+                      time > 0 ? int64_t((time + i / rate) * 50) : -1, g->inputEpoch});
       g->samples = 0;
       g->energy = 0;
+      g->inputEpoch = g->epoch.load();
     }
   }
+}
+void shedHear(AudioTransportGraph *g, ShedHeard heard) {
+  if (heard.level.pass & 1)
+    g->windows.push(heard);
 }
 void shedTap(AudioTransportGraph *g, bool enabled) { g->tapping.store(enabled); }
 bool shedInputSlice(AudioTransportGraph *g, ShedSlice *slice) {
