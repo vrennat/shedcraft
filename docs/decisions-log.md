@@ -227,3 +227,21 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
 - Local builds are signed with the Developer ID when the Mac has one (Tanner,
   2026-12-23: no new microphone prompt for every build). macOS ties the
   permission to the signature, and an ad-hoc signature changes with each build.
+
+## Other only when it holds something · 2026-12-23
+
+- On a real song, Tanner found that Other was “basically all just reverb” and
+  asked for it to be more than leftovers, or for the reverb to be pulled out
+  more cleanly. Claude chose everything below.
+- Auto now drops Other unless it holds an instrument that has no fader, and
+  gives the leftovers back to the parts. The rule and measurements are in
+  [Auto stem separation](auto-stems.md#other).
+- The main objection is that a part can lose a little purity to sound that used
+  to sit in Other. On unseen songs the parts scored slightly better on average.
+  A quiet instrument that Auto missed is also spread over the parts now, so
+  **Isolate Instrument** can split the recording again to look for it.
+- Separate dry parts with a Room fader were considered and left out. The
+  reverb mostly stays with each part already, so every part would need its own
+  dereverberation, and Claude found no model for that with a usable license.
+- Existing mixes keep their Other until **Separate Again**. If Other has edits,
+  Shedcraft keeps the mix and says so.

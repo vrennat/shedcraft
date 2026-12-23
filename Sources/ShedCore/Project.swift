@@ -165,7 +165,7 @@ public struct Project: Codable, Equatable, Sendable {
     if let layout = automaticParts {
       // An incomplete adaptive set cannot reconstruct the mix. Imported replacements
       // keep their place in the layout, but must have a real source.
-      guard layout == stems.map(\.kind), layout.count >= 2, kinds.contains(.other),
+      guard layout == stems.map(\.kind), layout.count >= 2,
         layout == layout.sorted(by: { $0.slot < $1.slot }),
         stems.allSatisfy({ part in
           if part.external != nil { return part.generatorID == "external" }
