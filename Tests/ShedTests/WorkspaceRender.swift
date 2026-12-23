@@ -94,7 +94,12 @@ struct SilentTransport: Transport {
   try p.validate()
   let track = Track(
     pcm: pcm, project: p, diskState: p, peaks: peaks, assets: assets, reusedPeaks: false)
-  let session = Session(track, url: url, player: SilentTransport())
+  // Edits write a recovery copy. Keep it out of the app's own folder, or the
+  // next launch offers to recover this made-up song.
+  let recovery = FileManager.default.temporaryDirectory.appending(
+    path: "Shedcraft tests \(ProcessInfo.processInfo.processIdentifier)/Recovery")
+  let session = Session(
+    track, url: url, player: SilentTransport(), recovery: RecoverySnapshot(in: recovery))
   session.playing = true
   session.frame = 17 * bar + 21100
   session.refreshRollSources()
