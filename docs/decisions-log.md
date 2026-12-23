@@ -284,10 +284,17 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   songs, times of day or audio. It is one file, `Practice.json` in the library
   folder, not part of a project or of a feedback report. It is on without a
   setting because only starting a session adds to it, and it can be cleared.
-- Time is added once a minute and when a session ends, a song changes or the app
-  quits, so a crash loses a minute at most and a session past midnight counts
-  for both days. Time that could not be saved is tried again with the next
-  second, for as long as the session lasts.
+- One ledger for the whole app counts each second toward the local date on which
+  it passes, and saves about once a minute and when a session ends, a song
+  changes or the app quits. A crash loses a minute at most, and a session past
+  midnight counts for both days. Time that could not be saved stays in the ledger
+  for the next save, also when that is another session or song, until the app
+  quits. **Clear…** drops it along with the file.
+- A short rest counts as playing once the playing resumes, so it can end on the
+  day after it began. A day never gets more playing than time.
+- An independent review (Codex, gpt-6.3-astra) of the first version, in which each
+  song kept its own unsaved time, found five ways to lose, misdate, double or
+  bring back time. The ledger replaced it, and each has a test.
 - A file that is damaged or from a newer version is left as it is until the
   player clears it.
 - The file is read and written on the main thread. With ten years of daily

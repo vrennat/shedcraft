@@ -35,13 +35,9 @@ extension Player: PracticeInput {}
   /// The practice session under way, or the last one.
   private(set) var summary: Summary?
   @ObservationIgnored private var time = PracticeTime()
-  /// How much of the session its day’s total already holds.
-  @ObservationIgnored private var logged = PracticeLog.Day()
-  /// Changes when the totals do.
-  private(set) var logChanges = 0
-  /// The last attempt to save the totals failed. The next one includes its time.
-  private(set) var logFailed = false
-  let log: PracticeLog
+  /// How much of the session the ledger has.
+  @ObservationIgnored private var counted = PracticeLog.Day()
+  let ledger: PracticeLedger
   /// Keeps the timer and its alert running while another app is in front.
   @ObservationIgnored private var activity: (any NSObjectProtocol)?
   @ObservationIgnored var idleMinutes: () -> Int = {
@@ -49,10 +45,11 @@ extension Player: PracticeInput {}
   }
   @ObservationIgnored var alert: () -> Void = { NSSound(named: "Glass")?.play() }
 
-  init(log: PracticeLog = .standard()) { self.log = log }
+  init(ledger: PracticeLedger = .shared) { self.ledger = ledger }
 
   func stop() {
-    if timing { record() }
+    hear()
+    ledger.save()
     pending?.cancel()
     pending = nil
     input?.stopInput()
@@ -69,31 +66,21 @@ extension Player: PracticeInput {}
     activity = nil
   }
 
-  /// Moves the time since the last call into today’s total.
-  private func record() {
+  /// Takes in the levels since the last call and counts their time.
+  private func hear() {
+    guard timing, let input else { return }
+    for level in input.inputLevels() { time.hear(level) }
     let now = PracticeLog.Day(elapsed: Int(time.elapsed), playing: Int(time.playing))
-    guard now != logged else { return }
-    do {
-      try log.add(.init(elapsed: now.elapsed - logged.elapsed, playing: now.playing - logged.playing))
-      logged = now
-      logFailed = false
-      logChanges += 1
-    } catch { logFailed = true }
-  }
-  func clearLog() {
-    do {
-      try log.clear()
-      logFailed = false
-    } catch { logFailed = true }
-    logChanges += 1
+    ledger.add(.init(elapsed: now.elapsed - counted.elapsed, playing: now.playing - counted.playing))
+    counted = now
+    publish()
   }
 
   /// Takes in the latest levels and notices an input that went away.
   func update() {
     guard let input else { return }
     if timing {
-      for level in input.inputLevels() { time.hear(level) }
-      publish()
+      hear()
       let minutes = idleMinutes()
       if minutes > 0 && time.pauseReached(Double(minutes) * 60) { alert() }
     }
@@ -106,10 +93,7 @@ extension Player: PracticeInput {}
     let next = Summary(
       elapsed: Int(time.elapsed), playing: Int(time.playing),
       percent: Int((100 * time.share).rounded()))
-    guard summary?.elapsed != next.elapsed else { return }
-    summary = next
-    // A crash loses a minute at most.
-    if next.elapsed - logged.elapsed >= 60 { record() }
+    if summary?.elapsed != next.elapsed { summary = next }
   }
 
   func toggle(
@@ -120,16 +104,15 @@ extension Player: PracticeInput {}
   ) {
     if uses.contains(use) {
       update()
-      guard uses.contains(use) else { return }  // The input had gone away.
-      if use == .timing { record() }
-      uses.remove(use)
+      guard uses.remove(use) != nil else { return }  // The input had gone away.
+      if use == .timing { ledger.save() }
       if uses.isEmpty { return stop() }
       if use == .timing { rest() } else { listen() }
       return
     }
     if use == .timing {
       time = PracticeTime()
-      logged = .init()
+      counted = .init()
       summary = nil
     }
     start(use, on: device, permission: permission)
@@ -137,12 +120,13 @@ extension Player: PracticeInput {}
   /// Keeps a practice session going in the next song.
   func continueTiming(from previous: MicControl, on device: any PracticeInput) {
     previous.update()
-    if previous.timing { previous.record() }
+    let timing = previous.timing
+    // Stopping can hear a little more, so it comes first.
+    if timing { previous.stop() }
     time = previous.time
-    logged = previous.logged
+    counted = previous.counted
     summary = previous.summary
-    guard previous.timing else { return }
-    previous.stop()
+    guard timing else { return }
     start(.timing, on: device) { true }
   }
 
@@ -353,18 +337,20 @@ struct PracticeHistory: View {
   @State private var clearing = false
   private static let height = 44.0
 
-  private static func time(_ seconds: Int) -> String {
-    Duration.seconds(seconds).formatted(
-      .units(allowed: [.hours, .minutes], width: .narrow, fractionalPart: .hide(rounded: .down)))
+  static func time(_ seconds: Int) -> String {
+    let units: Set<Duration.UnitsFormatStyle.Unit> =
+      (1..<60).contains(seconds) ? [.seconds] : [.hours, .minutes]
+    return Duration.seconds(seconds).formatted(
+      .units(allowed: units, width: .narrow, fractionalPart: .hide(rounded: .down)))
   }
   private func load() {
-    week = try? mic.log.week(weeksBack)
+    week = try? mic.ledger.log.week(weeksBack)
     unreadable = week == nil
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      if let week, week.hasEarlier || weeksBack > 0 || week.total.elapsed > 0 {
+      if let week, week.hasAny {
         Divider()
         HStack(spacing: 4) {
           Text(title(week)).font(.headline)
@@ -380,9 +366,9 @@ struct PracticeHistory: View {
           clear
         }
       }
-      if mic.logFailed || unreadable {
+      if mic.ledger.failed || unreadable {
         HStack {
-          Text(unreadable ? "Could not read your practice history." : "Could not save your practice history.")
+          Text(unreadable ? "Could not read your practice history." : "Could not update your practice history.")
             .fixedSize(horizontal: false, vertical: true)
           Spacer()
           if unreadable { clear }
@@ -390,13 +376,13 @@ struct PracticeHistory: View {
       }
     }
     .onAppear { load() }
-    .onChange(of: mic.logChanges) { load() }
+    .onChange(of: mic.ledger.changes) { load() }
     .onChange(of: weeksBack) { load() }
     .alert("Clear your practice history?", isPresented: $clearing) {
       Button("Cancel", role: .cancel) {}
       Button("Clear", role: .destructive) {
         weeksBack = 0
-        mic.clearLog()
+        mic.ledger.clear()
       }
     } message: {
       Text("This deletes the practice time of every day from this Mac.")

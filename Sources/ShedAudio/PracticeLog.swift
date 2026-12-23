@@ -12,15 +12,15 @@ public struct PracticeLog: Sendable {
       self.elapsed = elapsed
       self.playing = playing
     }
-    static func + (a: Self, b: Self) -> Self {
-      Day(elapsed: a.elapsed + b.elapsed, playing: a.playing + b.playing)
+    public static func += (a: inout Self, b: Self) {
+      a.elapsed += b.elapsed
+      a.playing += b.playing
     }
     /// A week of seconds is more than any day holds, and safe to add up.
     fileprivate var isValid: Bool { (0...604_800).contains(elapsed) && (0...elapsed).contains(playing) }
   }
   private struct Contents: Codable {
     var format = 1
-    /// Keyed by the local date, such as 2026-12-23.
     var days = [String: Day]()
   }
 
@@ -33,36 +33,42 @@ public struct PracticeLog: Sendable {
     /// Seven days, oldest first.
     public let days: [(date: Date, time: Day)]
     public let hasEarlier: Bool
-    public var total: Day { days.reduce(Day()) { $0 + $1.time } }
+    /// False when no day at all is saved. One can be ahead of today after a flight west.
+    public let hasAny: Bool
+    public var total: Day { days.reduce(into: Day()) { $0 += $1.time } }
   }
   /// The seven days ending with `date`, or that many weeks before it.
-  public func week(_ back: Int = 0, to date: Date = .now, in zone: TimeZone = .current) throws
-    -> Week
+  public func week(_ back: Int = 0, to date: Date = .now, in zone: TimeZone = .autoupdatingCurrent)
+    throws -> Week
   {
     let saved = try read().days
     let calendar = Self.calendar(zone)
     let days = (0..<7).reversed().compactMap { day in
       calendar.date(byAdding: .day, value: -day - 7 * back, to: date)
     }
-    let first = days.first.map { Self.key($0, calendar) } ?? ""
+    let first = days.first.map { Self.key($0, in: zone) } ?? ""
     return Week(
-      days: days.map { ($0, saved[Self.key($0, calendar)] ?? Day()) },
-      hasEarlier: saved.keys.contains { $0 < first })
+      days: days.map { ($0, saved[Self.key($0, in: zone)] ?? Day()) },
+      hasEarlier: saved.keys.contains { $0 < first }, hasAny: !saved.isEmpty)
   }
 
-  /// Adds to the day’s total. It throws, and changes nothing, when what is there
-  /// can’t be read or another copy of Shedcraft is writing.
-  public func add(_ time: Day, on date: Date = .now, in zone: TimeZone = .current) throws {
+  /// Adds to the totals of these days, by `key`. It throws, and changes nothing,
+  /// when what is there can’t be read or another copy of Shedcraft is writing.
+  public func add(_ days: [String: Day]) throws {
     if !FileManager.default.fileExists(atPath: folder.path) {
       try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
-    let key = Self.key(date, Self.calendar(zone))
     try locked {
       var contents = try read()
-      let total = (contents.days[key] ?? Day()) + time
-      guard time.isValid, total.isValid else { throw CocoaError(.fileWriteUnknown) }
-      contents.days[key] = total
+      for (key, time) in days {
+        var total = contents.days[key] ?? Day()
+        total += time
+        // A rest counts as playing once the playing resumes, which can be the next day.
+        total.playing = min(total.playing, total.elapsed)
+        guard total.isValid else { throw CocoaError(.fileWriteUnknown) }
+        contents.days[key] = total
+      }
       let encoder = JSONEncoder()
       encoder.outputFormatting = .sortedKeys
       try encoder.encode(contents).write(to: file, options: .atomic)
@@ -71,7 +77,8 @@ public struct PracticeLog: Sendable {
 
   public func clear() throws {
     guard FileManager.default.fileExists(atPath: file.path) else { return }
-    try locked { try FileManager.default.removeItem(at: file) }
+    // Unlike FileManager, this never deletes a folder and what is in it.
+    try locked { guard unlink(file.path) == 0 else { throw CocoaError(.fileWriteUnknown) } }
   }
 
   private func read() throws -> Contents {
@@ -97,8 +104,9 @@ public struct PracticeLog: Sendable {
     calendar.timeZone = zone
     return calendar
   }
-  private static func key(_ date: Date, _ calendar: Calendar) -> String {
-    let day = calendar.dateComponents([.year, .month, .day], from: date)
+  /// The local date, such as 2026-12-23.
+  public static func key(_ date: Date, in zone: TimeZone) -> String {
+    let day = calendar(zone).dateComponents([.year, .month, .day], from: date)
     return String(format: "%04d-%02d-%02d", day.year!, day.month!, day.day!)
   }
 }

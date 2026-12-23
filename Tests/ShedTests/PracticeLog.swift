@@ -24,6 +24,36 @@ private func playing(_ seconds: Int) -> [InputLevel] {
   [InputLevel(rest: 0)] + [InputLevel](repeating: .init(rest: 0.1), count: 50 * seconds - 1)
 }
 
+private func silence(_ levels: Int) -> [InputLevel] { .init(repeating: .init(rest: 0), count: levels) }
+private func sound(_ levels: Int) -> [InputLevel] { .init(repeating: .init(rest: 0.1), count: levels) }
+
+extension PracticeLog {
+  func add(_ time: Day, on date: Date = .now, in zone: TimeZone = .current) throws {
+    try add([Self.key(date, in: zone): time])
+  }
+}
+
+/// One song’s mic, fed 100 ms at a time as the app does.
+@MainActor private struct Practice {
+  let control: MicControl
+  let device = Mic()
+  init(_ ledger: PracticeLedger) {
+    control = MicControl(ledger: ledger)
+    control.idleMinutes = { 0 }
+  }
+  func start() async {
+    control.toggle(device, for: .timing) { true }
+    await control.pending?.value
+  }
+  func hear(_ levels: [InputLevel], then each: () -> Void = {}) {
+    for i in stride(from: 0, to: levels.count, by: 5) {
+      device.levels = Array(levels[i..<min(levels.count, i + 5)])
+      control.update()
+      each()
+    }
+  }
+}
+
 @Test func practiceDays() throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
@@ -49,6 +79,12 @@ private func playing(_ seconds: Int) -> [InputLevel] {
   try log.clear()
   #expect(try log.week(to: now, in: zone).total == .init())
   try log.clear()
+
+  // Already tomorrow where the time was saved. It still counts as history here.
+  try log.add(.init(elapsed: 5, playing: 5), on: now, in: zone)
+  let west = try log.week(to: now, in: try #require(TimeZone(identifier: "Pacific/Honolulu")))
+  #expect(west.total == .init() && !west.hasEarlier && west.hasAny)
+  #expect(PracticeHistory.time(45).contains("45") && !PracticeHistory.time(0).contains("s"))
 }
 
 @Test func damagedPracticeDays() throws {
@@ -68,6 +104,14 @@ private func playing(_ seconds: Int) -> [InputLevel] {
   try log.clear()
   try log.add(.init(elapsed: 1, playing: 1))
   #expect(try log.week().total.elapsed == 1)
+  try log.clear()
+
+  // Something else with that name is not ours to delete.
+  try FileManager.default.createDirectory(at: log.file, withIntermediateDirectories: false)
+  let notes = log.file.appending(path: "notes.txt")
+  try Data("Keep".utf8).write(to: notes)
+  #expect(throws: (any Error).self) { try log.clear() }
+  #expect(FileManager.default.fileExists(atPath: notes.path))
 }
 
 @Test @MainActor func sessionsAddToTheDay() async throws {
@@ -75,8 +119,9 @@ private func playing(_ seconds: Int) -> [InputLevel] {
   defer { try? FileManager.default.removeItem(at: dir) }
   let log = PracticeLog(folder: dir)
   func total() throws -> PracticeLog.Day { try log.week().total }
+  let ledger = PracticeLedger(log)
   let first = Mic(), second = Mic()
-  let control = MicControl(log: log)
+  let control = MicControl(ledger: ledger)
   control.idleMinutes = { 0 }
   control.toggle(first, for: .timing) { true }
   await control.pending?.value
@@ -89,7 +134,7 @@ private func playing(_ seconds: Int) -> [InputLevel] {
   first.levels = playing(9)
   control.update()
   // Another song: what was timed so far counts once.
-  let next = MicControl(log: log)
+  let next = MicControl(ledger: ledger)
   next.idleMinutes = { 0 }
   next.continueTiming(from: control, on: second)
   await next.pending?.value
@@ -113,23 +158,118 @@ private func playing(_ seconds: Int) -> [InputLevel] {
   #expect(try total().elapsed == 79)
 }
 
-@Test @MainActor func unsavedTimeIsAddedLater() async throws {
+/// A short rest adds its time to the playing once it ends, which can be right after a save.
+@Test @MainActor func restsDoNotStopTheSaving() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
   let log = PracticeLog(folder: dir)
-  try Data("{".utf8).write(to: log.file)
-  let device = Mic()
-  let control = MicControl(log: log)
-  control.idleMinutes = { 0 }
-  control.toggle(device, for: .timing) { true }
-  await control.pending?.value
-  device.levels = playing(70)
-  control.update()
-  #expect(control.logFailed)
-  control.clearLog()
-  #expect(!control.logFailed)
-  device.levels = playing(1)
-  control.update()
-  #expect(try log.week().total.elapsed == 71)
-  control.stop()
+  let practice = Practice(PracticeLedger(log))
+  await practice.start()
+  practice.hear(silence(50) + sound(57 * 50) + silence(100))
+  for _ in 0..<180 { practice.hear(silence(1) + sound(49)) }
+  // Levels that arrived since the last update count too.
+  practice.device.levels = sound(50)
+  practice.control.stop()
+  let summary = try #require(practice.control.summary)
+  #expect(summary.elapsed == 241 && summary.playing == 240)
+  #expect(try log.week().total == .init(elapsed: 241, playing: 240))
+}
+
+/// Every second counts toward the date it passed on, not the date it was saved on.
+@Test @MainActor func timeCountsWhereAndWhenItPassed() async throws {
+  let zone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+  let hawaii = try #require(TimeZone(identifier: "Pacific/Honolulu"))
+  // Midnight on 9 March 2026 in Los Angeles.
+  let midnight = Date(timeIntervalSince1970: 1_773_039_600)
+  let cases: [(name: String, start: Double, change: (inout Date, inout TimeZone) -> Void, days: [Int])] = [
+    ("midnight", -40, { _, _ in }, [40, 20]),
+    ("asleep over midnight", -3600, { now, _ in now += 8 * 3600 }, [30, 30]),
+    ("a flight west", 60, { _, here in here = hawaii }, [30, 30]),
+    ("the clock set back", 60, { now, _ in now -= 12 * 3600 }, [30, 30]),
+  ]
+  for (name, start, change, days) in cases {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let log = PracticeLog(folder: dir)
+    var now = midnight + start, here = zone
+    let practice = Practice(PracticeLedger(log) { (now, here) })
+    await practice.start()
+    practice.hear(silence(1) + sound(1499)) { now += 0.1 }
+    change(&now, &here)
+    practice.hear(sound(1500)) { now += 0.1 }
+    practice.control.stop()
+    let week = try log.week(to: midnight, in: zone)
+    #expect(week.days.suffix(2).map(\.time.elapsed) == days, "\(name)")
+    #expect(week.total.elapsed == 60, "\(name)")
+  }
+}
+
+/// A rest that ends just after midnight can’t give the new day more playing than time.
+@Test @MainActor func restOverMidnight() async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let log = PracticeLog(folder: dir)
+  let zone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+  let midnight = Date(timeIntervalSince1970: 1_773_039_600)
+  var now = midnight - 10
+  let practice = Practice(PracticeLedger(log) { (now, zone) })
+  await practice.start()
+  practice.hear(silence(1) + sound(399) + silence(125) + sound(75)) { now += 0.1 }
+  practice.control.stop()
+  let days = try log.week(to: midnight, in: zone).days.suffix(2).map(\.time)
+  #expect(days.map(\.elapsed) == [10, 2] && days[1].playing == 2 && days[0].playing >= 7)
+}
+
+/// Another copy of Shedcraft is saving at that moment.
+@Test(arguments: ["next session", "next song"])
+@MainActor func timeSurvivesABusyFolder(_ next: String) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let log = PracticeLog(folder: dir)
+  let ledger = PracticeLedger(log)
+  let first = Practice(ledger), second = Practice(ledger)
+  await first.start()
+  first.hear(silence(1) + sound(45 * 50 - 1))
+  let folder = open(dir.path, O_RDONLY | O_DIRECTORY)
+  try #require(flock(folder, LOCK_EX | LOCK_NB) == 0)
+  if next == "next song" {
+    second.control.continueTiming(from: first.control, on: second.device)
+    await second.control.pending?.value
+  } else {
+    first.control.stop()
+    await second.start()
+  }
+  #expect(ledger.failed)
+  #expect(try log.week().total == .init())
+  close(folder)
+  second.hear(silence(1) + sound(15 * 50 - 1))
+  second.control.stop()
+  #expect(!ledger.failed)
+  #expect(try log.week().total.elapsed == 60)
+}
+
+@Test @MainActor func clearingLeavesNothingBehind() async throws {
+  for damaged in [false, true] {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let log = PracticeLog(folder: dir)
+    if damaged { try Data("{".utf8).write(to: log.file) }
+    let ledger = PracticeLedger(log)
+    let practice = Practice(ledger)
+    await practice.start()
+    practice.hear(silence(1) + sound(80 * 50 - 1))
+    #expect(ledger.failed == damaged)
+    ledger.clear()
+    #expect(!ledger.failed)
+    #expect(!FileManager.default.fileExists(atPath: log.file.path))
+    if !damaged {
+      practice.control.stop()
+      #expect(!FileManager.default.fileExists(atPath: log.file.path))
+      await practice.start()
+    }
+    // Only what is practiced from here on.
+    practice.hear(silence(1) + sound(3 * 50 - 1))
+    practice.control.stop()
+    #expect(try log.week().total.elapsed == 3)
+  }
 }
