@@ -762,6 +762,44 @@ func staleLibraryRowCannotDeleteNewerEdits(changedPackage: Bool) async throws {
   }
 }
 
+/// Doubling and halving cancel out, and then the estimate counts, whenever it arrives.
+@Test(arguments: [[true, false], [false, true], [true, false, false, true]], [nil, Meter(3, 4)])
+@MainActor func estimateArrivesWhileScaling(_ steps: [Bool], meter: Meter?) async throws {
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "Song.wav")
+  try clicks(bpm: 97).write(file)
+  let estimate = TempoEstimate.Result(bpm: 97, barOne: 24000)
+  for arrival in 0...steps.count {
+    let session = Session(
+      try await Track.open(file), url: file, player: QuietPlayer(),
+      recovery: RecoverySnapshot(in: dir.appending(path: "Recovery")))
+    session.undo.groupsByEvent = false
+    func grouped(_ change: () -> Void) {
+      session.undo.beginUndoGrouping()
+      change()
+      session.undo.endUndoGrouping()
+    }
+    let start = session.p
+    if let meter { grouped { session.setMeter(meter) } }
+    var states = [Project]()
+    for (i, doubling) in steps.enumerated() {
+      if i == arrival { session.applyEstimate(estimate, startedWith: start) }
+      states.append(session.p)
+      grouped { session.scaleBeats(doubling: doubling) }
+    }
+    if arrival == steps.count { session.applyEstimate(estimate, startedWith: start) }
+    let end = session.p
+    #expect(end.bpm == 97 && end.grid == 24000 && end.resolvedGrid.meter == meter ?? .common)
+    #expect(session.chosen.isEmpty && session.dirty == (meter != nil), "\(steps), \(arrival)")
+    // The last step still has its own undo.
+    session.undo.undo()
+    if arrival < steps.count { #expect(session.p == states.last) }
+    session.undo.redo()
+    #expect(session.p == end && session.chosen.isEmpty)
+  }
+}
+
 /// Saving while the tempo is estimated doesn't make the provisional tempo final.
 @Test @MainActor func savingWhileEstimatingKeepsTheEstimate() async throws {
   let dir = try temporary()

@@ -301,7 +301,9 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   buttons then change only the BPM, as typing it would, and bars count from bar
   one without starting again at a section.
 - Detecting beats again keeps the choice, or keeps the old beats if a locked bar
-  or the tempo range rules it out. A manual tempo doesn't pass the choice on,
+  or the tempo range rules it out. A locked bar keeps its number. An earlier
+  version picked the detected bar closest to it, which could make bar one bar
+  two. A manual tempo doesn't pass the choice on,
   since it says nothing about what the model will find. If the meter was chosen
   after **÷2** in a song with bars of odd lengths, detecting again can place the
   beats after such a bar one beat later or earlier.
@@ -311,13 +313,18 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
 - While a new recording opens, the session records whether the player has set the
   tempo or bar one. The estimate fills in the rest, and beats are then not
   detected on their own. Comparing values could not tell: bar one can be marked
-  at the start of the recording, where it was anyway.
-- Both refuse a result outside 20 to 400 BPM, the range of a manual tempo.
+  at the start of the recording, where it was anyway. **×2** and **÷2** cancel
+  out here too, so the estimate counts again after both.
+- Both refuse a result outside 20 to 400 BPM, the range of a manual tempo, except
+  that **÷2** can always take back an earlier **×2**.
   Recents used to hide a song outside it, and now lists it without a tempo.
-- Three independent reviews (Codex, gpt-6.3-astra) found ten, twelve and ten
+- Four independent reviews (Codex, gpt-6.3-astra) found ten, twelve, ten and five
   defects, among them sections that moved, a locked bar that detecting again
-  dropped, and estimates that undo, the library or a saved file lost. Each one
-  that was fixed has a test. Claude kept two as designed: a manual tempo doesn't
-  pass on its scaling, and one without a stored grid ignores sections. One more
-  test applies random edits to 2,000 songs and checks that nothing the player
-  placed moves.
+  dropped or renumbered, and estimates that undo, the library or a saved file
+  lost. Each one that was fixed has a test. Claude kept four as they are. Two are
+  by design: a manual tempo doesn't pass on its scaling, and one without a stored
+  grid ignores sections. Two are rare and lose no edit: undoing a **÷2** made
+  while the tempo was estimated has no redo if the estimate is the same tempo,
+  and an estimate that a locked bar rules out is dropped without a message. One
+  more test applies random edits to 2,000 songs and checks that nothing the
+  player placed moves.

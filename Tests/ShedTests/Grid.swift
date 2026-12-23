@@ -434,7 +434,7 @@ func halvingUndoesDoubling(_ bars: [Int]) async throws {
         guard Int.random(in: 0..<3, using: &random) == 0 else { continue }
         let sections = p.sections
         try? p.lockBar(
-          bar.barNumber, at: bar.sourceFrame + Int64.random(in: -300...300, using: &random) * unit)
+          bar.barNumber, at: bar.sourceFrame + Int64.random(in: -3000...3000, using: &random) * unit)
         if p.manualSectionLayout == true { #expect(p.sections == sections) }
         try p.validate()
         continue
@@ -467,14 +467,17 @@ func halvingUndoesDoubling(_ bars: [Int]) async throws {
     }
     let before = p
     let old = p.resolvedGrid
-    let locks = old.beats.filter(\.isUserLocked).map(\.sourceFrame)
+    let locked = old.beats.filter(\.isUserLocked)
+    let locks = locked.map(\.sourceFrame)
     let moved = !Set(locks).isSubset(of: prediction.beats.map(\.sourceFrame))
     do { try p.replaceGrid(prediction) } catch {
       // Locked bars can conflict with new beats. Everything then stays.
       #expect(!locks.isEmpty && p == before)
       continue
     }
-    #expect(p.resolvedGrid.beats.filter(\.isUserLocked).map(\.sourceFrame) == locks)
+    let kept = p.resolvedGrid.beats.filter(\.isUserLocked)
+    #expect(kept.map(\.sourceFrame) == locks)
+    #expect(kept.map(\.barNumber) == locked.map(\.barNumber))
     if p.manualSectionLayout == true { #expect(p.sections == before.sections) }
     if moved {
       dragged += 1
@@ -638,18 +641,40 @@ private struct SplitMix: RandomNumberGenerator {
   #expect(p == halved)
 }
 
-@Test func detectingAgainNeverDropsALock() async throws {
+/// A locked bar keeps its number, however far the player dragged it from the detected one.
+@Test func detectingAgainKeepsLockedBars() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
-  var p = try await longSong(dir)
-  let grid = try detected([4, 4, 4, 4, 4, 4, 4, 4], source: p.primarySource)
+  let plain = try await longSong(dir)
+  let grid = try detected([4, 4, 4, 4, 4, 4, 4, 4], source: plain.primarySource)
+  // Bar one, or a later bar, half a bar late: where doubling the detected beats adds a barline.
+  for bar in 1...3 {
+    var p = plain
+    p.beatGrid = grid
+    try p.lockBar(bar, at: Int64(bar * 4 - 2) * 1000 * unit)
+    try p.scaleBeats(doubling: true)
+    let locked = p.resolvedGrid.beats.filter(\.isUserLocked)
+    #expect(locked.map(\.barNumber) == [bar * 2 - 1])
+    try p.replaceGrid(grid)
+    #expect(p.resolvedGrid.beats.filter(\.isUserLocked) == locked)
+  }
+  var p = plain
+  p.beatGrid = grid
+  try p.lockBar(1, at: 2000 * unit)
+  try p.scaleBeats(doubling: true)
+  let moved = p
+  #expect(barlines(p.resolvedGrid).prefix(4) == [2000, 3000, 4000, 6000])
+  try p.replaceGrid(grid)
+  #expect(p == moved)
+
+  // Both of these are closest to the same detected barline.
+  p = plain
   p.beatGrid = grid
   try p.scaleBeats(doubling: true)
-  // Both are closest to the same detected barline.
   try p.lockBar(2, at: 3900 * unit)
   try p.lockBar(3, at: 4100 * unit)
   let start = p
-  #expect(throws: Error.self) { try p.replaceGrid(grid) }
+  try p.replaceGrid(grid)
   #expect(p == start)
 }
 
@@ -683,7 +708,8 @@ private struct SplitMix: RandomNumberGenerator {
 @Test func scalingBackIsAlwaysOffered() async throws {
   let dir = try temporary()
   defer { try? FileManager.default.removeItem(at: dir) }
-  var p = try await longSong(dir)
+  let plain = try await longSong(dir)
+  var p = plain
   p.primarySource.frameCount = 18000 * unit
   p.beatGrid = try BeatGrid.detected(
     [0, 4375, 8875, 13500].map { $0 * unit }, downbeats: [0], generator: "test",
@@ -694,6 +720,17 @@ private struct SplitMix: RandomNumberGenerator {
   #expect(p.canScaleBeats(doubling: false))
   try p.scaleBeats(doubling: false)
   #expect(p == start)
+
+  // 20 BPM, but a locked bar makes the beats a little slower than that.
+  p = plain
+  p.primarySource.frameCount = 624_000
+  try p.useManualTempo(20, barOne: 0)
+  try p.lockBar(2, at: 590_400)
+  let slow = p
+  try p.scaleBeats(doubling: true)
+  #expect(p.canScaleBeats(doubling: false))
+  try p.scaleBeats(doubling: false)
+  #expect(p == slow)
 }
 
 /// Halving and doubling cancel out. A meter chosen after that counts the detected beats.

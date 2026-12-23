@@ -795,6 +795,10 @@ extension Player: Transport {
       do {
         try project.scaleBeats(doubling: doubling)
         chosen.octaves += doubling ? 1 : -1
+        // They cancel out, so the estimate counts again. It may have arrived in between.
+        if !chosen.tempo, let estimatedTempo, project.bpm != estimatedTempo.bpm {
+          Self.fill(&project, from: estimatedTempo, keeping: chosen)
+        }
       } catch { message = error.localizedDescription }
     }
   }

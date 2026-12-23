@@ -248,16 +248,6 @@ public struct BeatGrid: Codable, Equatable, Sendable {
     return result
   }
 
-  /// The bar that starts within a quarter of a beat of this frame.
-  func bar(near frame: SourceFrame) -> Int? {
-    let i = index(at: frame) ?? 0
-    guard i + 1 < beats.count else { return nil }
-    let gap = beats[i + 1].sourceFrame - beats[i].sourceFrame
-    return beats[i...(i + 1)].first {
-      $0.isDownbeat && $0.barNumber > 0 && abs($0.sourceFrame - frame) <= gap / 4
-    }?.barNumber
-  }
-
   private var barOne: SourceFrame {
     (beats.first { $0.barNumber == 1 } ?? beats[0]).sourceFrame
   }
@@ -480,16 +470,10 @@ extension Project {
       let scaled = result.generatorID != "manual" && old.generatorID != "manual"
         && (old.halvings != nil || old.doublings != nil)
       if scaled { result = try result.scaled(like: old, frameCount: primarySource.frameCount) }
-      let locks = old.beats.filter(\.isUserLocked)
-      for lock in locks {
-        // A locked bar can split a pair, so later bars may have had other numbers.
-        let bar = scaled ? result.bar(near: lock.sourceFrame) : nil
+      for lock in old.beats where lock.isUserLocked {
         try result.lock(
-          bar: bar ?? lock.barNumber, at: lock.sourceFrame, frameCount: primarySource.frameCount)
+          bar: lock.barNumber, at: lock.sourceFrame, frameCount: primarySource.frameCount)
       }
-      // Two locks can come out at the same bar.
-      guard result.beats.filter(\.isUserLocked).map(\.sourceFrame) == locks.map(\.sourceFrame)
-      else { throw CocoaError(.fileReadCorruptFile) }
       if scaled { try checkTempo(of: result) }
     }
     try snapSections(to: result)
@@ -508,7 +492,8 @@ extension Project {
       let grid = try doubling
         ? old.doubled(frameCount: primarySource.frameCount)
         : old.halved(sections: Set(sections.dropFirst().map(\.startFrame)))
-      try checkTempo(of: grid)
+      // Halving after doubling only goes back to beats that the song had before.
+      if doubling || old.doublings == nil { try checkTempo(of: grid) }
       try grid.validate(for: primarySource)
       next.beatGrid = grid
     }
