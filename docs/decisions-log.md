@@ -274,3 +274,22 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   dereverberation, and Claude found no model for that with a usable license.
 - Existing mixes keep their Other until **Separate Again**. If Other has edits,
   Shedcraft keeps the mix and says so.
+
+## Practice history · 2026-12-23
+
+- Tanner asked for practice history in this release. Claude chose everything
+  below.
+- It is a record of someone’s habits, so it holds as little as possible: the
+  seconds in sessions and the seconds playing for each local date. There are no
+  songs, times of day or audio. It is one file, `Practice.json` in the library
+  folder, not part of a project or of a feedback report. It is on without a
+  setting because only starting a session adds to it, and it can be cleared.
+- Time is added once a minute and when a session ends, a song changes or the app
+  quits, so a crash loses a minute at most and a session past midnight counts
+  for both days. Time that could not be saved is tried again with the next
+  second, for as long as the session lasts.
+- A file that is damaged or from a newer version is left as it is until the
+  player clears it.
+- The file is read and written on the main thread. With ten years of daily
+  practice that takes 11 ms (median of 20, slowest 21 ms, M4 Pro), one missed
+  frame a minute at 120 Hz. A year is a tenth of that.

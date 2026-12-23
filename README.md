@@ -136,8 +136,12 @@ Open the arrow beside the button to set an **Idle alert**. It plays a sound once
 when you haven’t played for 1 to 15 minutes, and again only after you’ve played
 some more. It starts turned off.
 
-A session carries on when you open another song. The result is gone when you
-start the next session or quit. A steady hum or fan is ignored.
+A session carries on when you open another song. A steady hum or fan is ignored.
+
+The arrow also shows how long you practiced on each of the last seven days and
+how much of that was playing. The small arrows go to earlier weeks. Shedcraft
+saves only each day’s total, in its library on your Mac, and never sends it
+anywhere. **Clear…** deletes it.
 
 You can play along with speakers. Shedcraft knows what it is playing and takes
 that out of what the mic hears. It learns your room in the first few seconds,

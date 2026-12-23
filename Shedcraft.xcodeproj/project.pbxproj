@@ -76,6 +76,7 @@
 		A227DB63E44B8D7B0AC09C4E /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */; };
 		A34C424E5534D671ED493C00 /* PackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF970F5CCCAF24391AE34772 /* PackageStore.swift */; };
 		A88662162E8B174BCB3414D0 /* Cache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B1CC717EC3A23F074C28D85 /* Cache.swift */; };
+		AA16FCCEFAC92E0762CA76BA /* PracticeLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5119D439B6ABD7C7534D98C /* PracticeLog.swift */; };
 		AB96667441BF98E8F4962EC2 /* NoteMIDI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DAE04AB2B0A584F7ED5DA2 /* NoteMIDI.swift */; };
 		ACAFCC251A6E54E670243E07 /* RoFormer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD1078A85753696BA20D6ED /* RoFormer.swift */; };
 		ACC0F009AF8F76DD6D43087B /* UpdateCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4536C7CBCB60D819E961515 /* UpdateCheck.swift */; };
@@ -297,6 +298,7 @@
 		F29CD859DBA9FAF9B7783B93 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
 		F3C99480914837521F3EDB42 /* LiveTimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTimer.swift; sourceTree = "<group>"; };
 		F4E3FF0FADD270F0C707B20F /* StemChoices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StemChoices.swift; sourceTree = "<group>"; };
+		F5119D439B6ABD7C7534D98C /* PracticeLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeLog.swift; sourceTree = "<group>"; };
 		F616C28815BEA835222281AE /* Snapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snapshot.swift; sourceTree = "<group>"; };
 		F7C668E97D7FD5BB48BA4528 /* BeatGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeatGrid.swift; sourceTree = "<group>"; };
 		F8DAE04AB2B0A584F7ED5DA2 /* NoteMIDI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteMIDI.swift; sourceTree = "<group>"; };
@@ -338,6 +340,7 @@
 				445F8F2415318F0517DD2ADE /* Pedals.swift */,
 				0A0C386806E5E126E2271DDE /* PlaybackClock.swift */,
 				5F241E3D4422BF6FCB3BAC6B /* Player.swift */,
+				F5119D439B6ABD7C7534D98C /* PracticeLog.swift */,
 				1D1731090753E6776C283DD7 /* Recovery.swift */,
 				DBB4C0B036B538F3E5899980 /* SpeakerEcho.swift */,
 				04CF17C2F43423D03DC5F7E9 /* Tempo.swift */,
@@ -841,6 +844,7 @@
 				039A627FD35A2DF138E08C68 /* Pedals.swift in Sources */,
 				1024FB48B5CD25928FC9D511 /* PlaybackClock.swift in Sources */,
 				57C7B230F6B86D046D14999E /* Player.swift in Sources */,
+				AA16FCCEFAC92E0762CA76BA /* PracticeLog.swift in Sources */,
 				FF8E07035700F17E64F79C3F /* Recovery.swift in Sources */,
 				640AC16BA053F17BD0B27294 /* SpeakerEcho.swift in Sources */,
 				C28BD9CFDFAC7B5CEF6CB668 /* Tempo.swift in Sources */,
