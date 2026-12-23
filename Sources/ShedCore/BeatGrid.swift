@@ -18,7 +18,22 @@ public struct BeatAnchor: Codable, Equatable, Sendable {
   public fileprivate(set) var sourceFrame: SourceFrame
   public fileprivate(set) var barNumber, beatInBar: Int
   public fileprivate(set) var isUserLocked = false
+  /// Set only where detection found no steady pulse, so most projects omit it.
+  private var unsteady: Bool?
+  /// False where the beat is a guess, too loose to click along to. Bars still
+  /// count through it to keep the chart and sections in place.
+  public fileprivate(set) var isSteady: Bool {
+    get { unsteady != true }
+    set { unsteady = newValue ? nil : true }
+  }
   public var isDownbeat: Bool { beatInBar == 1 }
+
+  init(sourceFrame: SourceFrame, barNumber: Int, beatInBar: Int, isSteady: Bool = true) {
+    self.sourceFrame = sourceFrame
+    self.barNumber = barNumber
+    self.beatInBar = beatInBar
+    self.isSteady = isSteady
+  }
 }
 
 public struct BeatGrid: Codable, Equatable, Sendable {
@@ -49,7 +64,7 @@ public struct BeatGrid: Codable, Equatable, Sendable {
   }
 
   public static func detected(
-    _ frames: [SourceFrame], downbeats: [SourceFrame],
+    _ frames: [SourceFrame], downbeats: [SourceFrame], unsteady: Set<SourceFrame> = [],
     generator: String, source: AudioSourceRef
   ) throws -> BeatGrid {
     let starts = Set(downbeats)
@@ -71,7 +86,8 @@ public struct BeatGrid: Codable, Equatable, Sendable {
       }
       beat += 1
       return BeatAnchor(
-        sourceFrame: frame, barNumber: bar, beatInBar: i < first ? meter.pickup(first - i) : beat)
+        sourceFrame: frame, barNumber: bar, beatInBar: i < first ? meter.pickup(first - i) : beat,
+        isSteady: !unsteady.contains(frame))
     }
     let result = BeatGrid(
       generatorID: generator, sourceSHA256: source.sha256,
@@ -129,6 +145,8 @@ public struct BeatGrid: Codable, Equatable, Sendable {
     beats[i].isUserLocked = true
     interpolate(left, i)
     interpolate(i, right)
+    // The beats around a lock are where the player put them.
+    for j in left...right { beats[j].isSteady = true }
   }
 
   private mutating func interpolate(_ a: Int, _ b: Int) {

@@ -146,6 +146,7 @@ private struct TempoControl: View {
   var body: some View {
     let manual = s.timing.generatorID == "manual"
     let bpm = manual ? s.p.bpm : s.timing.typicalBPM(rate: s.rate) ?? s.p.bpm
+    let steady = s.readout.beat?.isSteady ?? true
     HStack(spacing: 6) {
       // Changing a detected tempo would replace the detected bar lines, so
       // only a manual tempo is dragged and stepped here.
@@ -174,12 +175,16 @@ private struct TempoControl: View {
           if s.count > 0 {
             Text("\(s.count)").bold()
           } else {
-            Image(systemName: "metronome")
+            Image(systemName: "metronome").opacity(steady ? 1 : 0.35)
           }
         }.frame(width: 18)
       }
       .toggleStyle(DeckToggle(color: .signal)).accessibilityLabel("Click")
-      .tip("Metronome", "Clicks on every beat.", keys: ["K"])
+      .tip(
+        "Metronome",
+        steady
+          ? "Clicks on every beat." : "Silent here: no steady beat. Lock a bar to click around it.",
+        keys: ["K"])
     }
   }
 

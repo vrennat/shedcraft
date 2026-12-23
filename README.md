@@ -73,6 +73,7 @@ it and click **Save loop**. Click outside the loop to leave it.
 | `-` / `=` / `0` | Change speed by 5 percentage points (Option for 1) / reset to 100% |
 | `;` / `'` | Transpose by a semitone (Option for 5 cents) |
 | K / Shift-K | Toggle metronome / toggle two-beat count-in |
+| Command-Shift-P | Start or stop a practice session |
 | B / M / Shift-M | Tap tempo and add a beat marker / mark a bar / mark a section |
 
 Connect MIDI devices before opening a track. Choose an action in Settings → MIDI learn and
@@ -122,7 +123,22 @@ built-in mic or a USB interface.
    The manual count-in stays independent.
 
 Turn the mic off with the same shortcut. Projects remember your settings
-and always open with the mic off. Shedcraft neither saves nor sends mic audio.
+and open with Auto-Restart off. Shedcraft neither saves nor sends mic audio.
+
+## Practice sessions
+
+Click **Practice** above the waveform to see how much of your practice time you
+spend playing. Shedcraft listens through the mic, with or without the recording
+running, and shows the percentage in the button. Rests under three seconds count
+as playing. Click again to stop and see the total.
+
+Open the arrow beside the button to set an **Idle alert**. It plays a sound once
+when you haven’t played for 1 to 15 minutes, and again only after you’ve played
+some more. It starts turned off.
+
+A session carries on when you open another song. The result is gone when you
+start the next session or quit. Use headphones, because the mic can’t tell a
+loud recording or click from your playing. A steady hum or fan is ignored.
 
 ## Timeline
 
@@ -139,6 +155,11 @@ and always open with the mic off. Shedcraft neither saves nor sends mic audio.
 
 Set the meter, tap a tempo and place bar one, or choose **Analyze → Detect Beats** to run Beat This! again. Shift-drag a barline on the numbered ruler
 to lock it. Locked bars appear in orange. Use `[` and `]` to step by bar.
+
+Detection fills in beats that are hard to hear, so the metronome keeps going
+through a quiet bar. Where a longer passage has no steady beat, the metronome
+goes silent, its icon dims and the beat lines disappear. Bars there are a guess.
+Lock one to bring the metronome back around it.
 
 **Analyze → Analyze Chords & Sections** charts the song on the current grid.
 Run it again after editing the timing. It uses Bass and the accompanying

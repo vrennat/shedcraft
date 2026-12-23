@@ -230,14 +230,22 @@ public final class Player {
   public var inputRunning: Bool { microphone?.running == true }
   public func startInput() throws -> Bool {
     stopInput()
+    _ = inputLevels()
     let input = try Microphone(graph: graph)
     microphone = input
-    shedListen(graph, true)
     return input.bluetooth
   }
   public func stopInput() {
     microphone = nil
     shedListen(graph, false)
+  }
+  /// Restarts the loop when the playing stops.
+  public func restartOnDropout(_ enabled: Bool) { shedListen(graph, enabled) }
+  /// The input's level for each 20 ms since the last call. Never its samples.
+  public func inputLevels() -> [Float] {
+    var levels = [Float](repeating: 0, count: 1024)
+    let count = Int(shedInputLevels(graph, &levels, Int32(levels.count)))
+    return Array(levels.prefix(count))
   }
   private var stagedGrid: BeatGrid?
   private var loaded = [StemKind: UUID]()
@@ -267,7 +275,8 @@ public final class Player {
     let timing = p.resolvedGrid
     if timing != stagedGrid {
       let frames = timing.beats.map(\.sourceFrame)
-      guard shedStageBeats(graph, frames, Int64(frames.count)) else { return false }
+      let sounds = timing.beats.map(\.isSteady)
+      guard shedStageBeats(graph, frames, sounds, Int64(frames.count)) else { return false }
       stagedGrid = timing
     }
     // The device can change between plays.

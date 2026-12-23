@@ -166,6 +166,74 @@ struct SilentTransport: Transport {
   try await renderPanels(s, to: folder.appending(path: "practice-panels.png"))
 }
 
+private final class LevelProbe: PracticeInput {
+  var inputRunning = false
+  var levels = [Float]()
+  func startInput() throws -> Bool {
+    inputRunning = true
+    return false
+  }
+  func stopInput() { inputRunning = false }
+  func restartOnDropout(_ enabled: Bool) {}
+  func inputLevels() -> [Float] {
+    defer { levels = [] }
+    return levels
+  }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))
+@MainActor func practiceRender() async throws {
+  let environment = ProcessInfo.processInfo.environment
+  let folder = URL(filePath: try #require(environment["SHED_UI_RENDERS"]))
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let dir = try temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let file = dir.appending(path: "After Hours.wav")
+  try Data(repeating: 0, count: 64).write(to: file)
+  let s = try rehearsal(file)
+  // Bars 19 and 20 have no steady beat, and the playhead is in them.
+  let beats = (0..<400).map { Int64($0) * 8000 }
+  let grid = try BeatGrid.detected(
+    beats, downbeats: beats.indices.filter { $0 % 4 == 0 }.map { beats[$0] },
+    unsteady: Set(beats[72..<80]), generator: ModelID.beats.rawValue, source: s.p.primarySource)
+  s.edit { $0.beatGrid = grid }
+  try #require(s.timing == grid)
+  s.frame = beats[74] + 900
+  let probe = LevelProbe()
+  s.mic.toggle(probe, for: .timing) { true }
+  await s.mic.pending?.value
+  func panel(_ name: String, light: Bool) async throws {
+    let view = NSHostingView(
+      rootView: PracticeSummary(mic: s.mic, idle: .constant(3))
+        .background(Color(nsColor: .windowBackgroundColor)))
+    view.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+    view.frame = NSRect(origin: .zero, size: view.fittingSize)
+    let window = NSWindow(
+      contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.appearance = view.appearance
+    window.contentView = view
+    view.layoutSubtreeIfNeeded()
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(!window.isVisible)
+    let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    try #require(bitmap.representation(using: .png, properties: [:]))
+      .write(to: folder.appending(path: name))
+  }
+  try await panel("practice-start.png", light: false)
+  for _ in 0..<12 {
+    probe.levels = [Float](repeating: 0.001, count: 1000) + [Float](repeating: 0.2, count: 2150)
+    s.mic.update()
+  }
+  for light in [false, true] {
+    let style = light ? "light" : "dark"
+    try await render(s, 1000, 660, light: light, to: folder.appending(path: "practice-\(style).png"))
+    try await panel("practice-panel-\(style).png", light: light)
+  }
+  s.mic.stop()
+  try await panel("practice-done.png", light: false)
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SHED_UI_RENDERS"] != nil))
 @MainActor func instrumentRender() async throws {
   _ = NSApplication.shared

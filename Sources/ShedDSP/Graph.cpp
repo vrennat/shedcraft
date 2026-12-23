@@ -235,6 +235,7 @@ struct Bank {
 };
 struct BeatTable {
   std::vector<int64_t> frames;
+  std::vector<uint8_t> sounds;
   std::atomic<bool> retired{false};
 
   double interval(int64_t frame, double fallback) const {
@@ -268,6 +269,10 @@ struct AudioTransportGraph {
   static_assert(std::atomic<uint64_t>::is_always_lock_free);
   struct Window { uint64_t epoch; float rms; };
   Queue<Window, 16> windows;
+  // The same 20 ms levels for practice time, whatever the transport is doing.
+  Queue<float, 1024> levels;
+  double levelEnergy = 0;
+  int levelSamples = 0;
   std::atomic<uint64_t> epoch{0}, request{0};
   uint64_t inputEpoch = 0, applied = 0, restarts = 0;
   double energy = 0;
@@ -631,7 +636,7 @@ struct AudioTransportGraph {
           const double pos = frame + fraction + i * speed;
           while (next < grid->size() && (*grid)[next] <= pos)
             ++next;
-          if (next)
+          if (next && beats->sounds[next - 1])
             cue = click((pos - (*grid)[next - 1]) / speed);
         } else if (active && s.click) {
           double pos = fmod(frame - s.grid + fraction + i * speed, beat);
@@ -745,7 +750,8 @@ void shedUnstage(AudioTransportGraph *g, int slot) {
   g->activity[slot].reset();
   g->modified = true;
 }
-bool shedStageBeats(AudioTransportGraph *g, const int64_t *frames, int64_t count) {
+bool shedStageBeats(AudioTransportGraph *g, const int64_t *frames, const bool *sounds,
+                    int64_t count) {
   if (count < 0 || count > g->length || (count && !frames))
     return false;
   for (int64_t i = 0; i < count; ++i)
@@ -754,6 +760,9 @@ bool shedStageBeats(AudioTransportGraph *g, const int64_t *frames, int64_t count
   auto table = std::make_unique<BeatTable>();
   if (count)
     table->frames.assign(frames, frames + count);
+  table->sounds.assign(size_t(count), 1);
+  if (sounds)
+    std::copy_n(sounds, count, table->sounds.begin());
   g->staged = std::move(table);
   return true;
 }
@@ -765,15 +774,25 @@ __attribute__((nonblocking))
 #endif
 void shedInput(AudioTransportGraph *g, const float *l, const float *r,
                int n, double rate) {
+  if (!l || !r || !(rate >= 8000 && rate <= 384000))
+    return;
+  const int width = int(std::round(rate / 50));
+  for (int i = 0; i < n; ++i) {
+    g->levelEnergy += double(l[i]) * l[i] + double(r[i]) * r[i];
+    if (++g->levelSamples >= width) {
+      g->levels.push(float(std::sqrt(g->levelEnergy / (2 * width))));
+      g->levelSamples = 0;
+      g->levelEnergy = 0;
+    }
+  }
   auto pass = g->epoch.load();
-  if (!(pass & 1) || !l || !r || !(rate >= 8000 && rate <= 384000))
+  if (!(pass & 1))
     return;
   if (pass != g->inputEpoch) {
     g->inputEpoch = pass;
     g->samples = 0;
     g->energy = 0;
   }
-  int width = int(std::round(rate / 50));
   for (int i = 0; i < n; ++i) {
     g->energy += double(l[i]) * l[i] + double(r[i]) * r[i];
     if (++g->samples == width) {
@@ -783,6 +802,12 @@ void shedInput(AudioTransportGraph *g, const float *l, const float *r,
       g->energy = 0;
     }
   }
+}
+int shedInputLevels(AudioTransportGraph *g, float *levels, int capacity) {
+  int count = 0;
+  while (count < capacity && g->levels.pop(levels[count]))
+    ++count;
+  return count;
 }
 bool shedFailed(AudioTransportGraph *g) { return g->failed.exchange(false); }
 void shedDestroy(AudioTransportGraph *g) { delete g; }

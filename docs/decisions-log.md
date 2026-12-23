@@ -185,3 +185,28 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   already left or still being stopped. Switching writes the old song again after
   stopping it, and if that write fails it asks to save before leaving. The library has no size limit; stems make each analyzed song a few
   hundred megabytes until its row is removed.
+
+## Tester feedback: steady beats and practice sessions · 2026-12-23
+
+- The tester asked for three things: a metronome that infers weak beats and
+  stays quiet where there is no steady tempo, a measure of how much of a
+  practice session is spent playing, and an alert after a long pause. Tanner
+  approved all three. Claude chose everything below.
+- Beats come from the best steady path through the Beat This! activations
+  instead of every separate peak. Each change of tempo costs 30 times its log
+  ratio, and one song stays within one octave of tempo, so the pulse can’t flip
+  between half and double time. This replaces upstream’s peak picking. A wrong
+  choice of pulse now lasts for the song, where before it could come and go.
+- A beat is unsteady when the mean activation over nine beats is under 0.5, in
+  a run of at least eight. On annotated songs only about 14% of the 152 beats
+  under 0.5 were near a real beat, against 68–80% from 0.5 to 0.8. The tester’s
+  30% would have left most of those wrong beats clicking. Unsteady beats stay in
+  the grid so bars, chords and sections still count. Locking a bar marks its
+  beats steady. See [M3 verification](m3-verification.md).
+- Playing is judged from the mic level alone, 50 times a second: above
+  −42 dBFS and at least twice the quietest level of the last minute, which
+  leaves out a fan or hum. Rests under three seconds count as playing. Speakers
+  count too, so the panel recommends headphones.
+- The session is kept in memory only. No level or audio is written to disk or
+  sent. Auto-Restart and the session share one microphone, and either can run
+  alone. The idle alert is off by default and sounds once per pause.

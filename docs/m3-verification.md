@@ -154,3 +154,40 @@ for set in rwc schubert; do
   SHED_EVAL="/Volumes/thunderbay/datasets/mir/eval/$set" swift test -Xswiftc -O -Xcxx -O3 --scratch-path .build/eval-build --filter accuracy
 done
 ```
+
+## Steady beat path · 2026-12-23
+
+`BeatPath` replaces upstream's peak picking. Both pickers read the same Beat
+This! activations. F1 is at ±70 ms. CMLt is the share of beats in correct
+unbroken runs at the annotated tempo. A gap is a missing beat, per 100 beats.
+Values are the mean ± sample SD per song.
+
+| Dataset | n | Picker | F1 | CMLt | Gaps |
+|---|---|---|---|---|---|
+| RWC Pop | 100 | Peaks | 0.993 ± 0.010 | 0.985 | 0.18 ± 0.46 |
+| | | Path | 0.993 ± 0.015 | 0.985 | 0.00 ± 0.00 |
+| Ballroom | 137 | Peaks | 0.984 ± 0.027 | 0.960 | 0.27 ± 1.35 |
+| | | Path | 0.985 ± 0.029 | 0.962 | 0.00 ± 0.00 |
+
+The path closes the gaps without a measurable change in accuracy. F1 fell by
+more than 0.02 on six songs and rose by as much on six. The largest fall was
+0.08 on RWC P034, where the path keeps the faster pulse through a passage
+annotated at half of it. The path was tuned on these songs, so they are not an
+independent test.
+
+The seven PyTorch reference clips were not used for tuning. PyTorch's own picks
+on them have gaps of up to 9.6 times the median beat. The path's widest is 1.06
+times. They have no human annotations, so this shows continuity, not accuracy.
+
+The clip that prompted the change, a live jazz recording at about 280 BPM,
+went from 10.8 gaps per 100 beats to none (n = 1, no annotations). The path
+settles on its half-note pulse.
+
+The metronome goes silent for 20 of 43,999 beats on RWC (two songs), none of
+9,017 on Ballroom, and 577 of 9,998 on Schubert songs with free tempo (21 of 48
+songs). Ten of the 20 RWC beats were right. Schubert has no beat annotations,
+so its silent passages are unverified.
+
+`modelReference` had failed since 2026-12-14, when the app began averaging a
+second pass and choosing barlines for a whole song. It now compares one pass,
+read with upstream's peak picker, so it checks the Core ML port alone.

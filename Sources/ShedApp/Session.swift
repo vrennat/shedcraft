@@ -36,6 +36,7 @@ enum Action: String, CaseIterable {
   case end = "Set B"
   case loop = "Loop"
   case microphone = "Mic Auto-Restart"
+  case practice = "Practice session"
   case restart = "Restart"
   case click = "Metronome"
   case count = "Count-in"
@@ -334,7 +335,7 @@ extension Player: Transport {
     // where pedals still work, and the chores that need no particular rate.
     timer = liveTimer(every: 0.1) { [weak self] in
       guard let self else { return }
-      self.mic.checkInput()
+      self.mic.update()
       self.flushCheckpoint()
       let now = CACurrentMediaTime()
       if now - self.displayedAt > 0.2 { self.refresh(at: now) }
@@ -786,8 +787,10 @@ extension Player: Transport {
         send(playing: 1)
       }
       playing.toggle()
-    case .microphone:
-      if !suspended, let input = player as? any PracticeInput { mic.toggle(input) }
+    case .microphone, .practice:
+      if !suspended, let input = player as? any PracticeInput {
+        mic.toggle(input, for: action == .practice ? .timing : .restart)
+      }
     case .restart:
       timeline.resume(p.loop ? p.a : p.anchor)
       send(frame: p.loop ? p.a : p.anchor, playing: 1)

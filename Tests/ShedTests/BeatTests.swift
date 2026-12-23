@@ -43,9 +43,10 @@ struct BeatTests {
       let pcm = try PCM.read(
         file.deletingPathExtension().deletingPathExtension().appendingPathExtension("wav"))
       try #require(pcm.rate == ref.sampleRate && pcm.left.count == ref.frames)
-      let p = try await tracker.track(pcm) { _ in }
-      let b = Score(p.beats, ref.beats, pcm.rate)
-      let d = Score(p.downbeats, ref.downbeats, pcm.rate)
+      // This checks the network, so it runs and is read the way upstream does.
+      let p = upstreamPicks(try tracker.logits(pcm, once: true) { _ in })
+      let b = Score(p.beats, ref.beats, 50)
+      let d = Score(p.downbeats, ref.downbeats, 50)
       print(file.lastPathComponent, b, d)
       #expect(b.f1 >= 0.99)
       #expect(d.f1 >= 0.99)
@@ -58,16 +59,45 @@ struct BeatTests {
   }
 }
 
+/// The peak picking in CPJKU/beat_this postprocessor.py, in frames of evidence.
+private func upstreamPicks(_ logits: BeatThis.Logits) -> (beats: [Double], downbeats: [Double]) {
+  func peaks(_ values: [Float]) -> [Double] {
+    var result = [Double]()
+    var n = 0
+    for i in values.indices where values[i] > 0 {
+      guard values[i] == values[max(i - 3, 0)...min(i + 3, values.count - 1)].max() else {
+        continue
+      }
+      // Upstream compares against the running mean, not the last index.
+      if let last = result.last, Double(i) - last <= 1 {
+        n += 1
+        result[result.count - 1] += (Double(i) - last) / Double(n)
+      } else {
+        n = 1
+        result.append(Double(i))
+      }
+    }
+    return result
+  }
+  let beats = peaks(logits.0)
+  var downbeats = [Double]()
+  for time in peaks(logits.1) {
+    let beat = beats.min { abs($0 - time) < abs($1 - time) } ?? time
+    if downbeats.last != beat { downbeats.append(beat) }
+  }
+  return (beats, downbeats)
+}
+
 private struct Score {
   var matched = 0, predicted = 0, expected = 0
   var f1: Double { 2 * Double(matched) / Double(predicted + expected) }
   init() {}
-  init(_ actual: [Int64], _ reference: [Double], _ rate: Double) {
+  init(_ actual: [Double], _ reference: [Double], _ rate: Double) {
     predicted = actual.count
     expected = reference.count
     var j = 0
     for frame in actual {
-      let t = Double(frame) / rate
+      let t = frame / rate
       while j < expected && reference[j] < t - 0.07000001 { j += 1 }
       if j < expected && reference[j] <= t + 0.07000001 {
         j += 1
@@ -136,34 +166,85 @@ extension BeatTests {
     }
   }
 
-  @Test func minimalPeaks() {
-    var beats = [Float](repeating: -1, count: 30)
-    var down = beats
-    beats[0] = 0
-    beats[2] = 1
-    beats[5] = 2
-    beats[6] = 2
-    beats[7] = 2
-    beats[29] = 1
-    down[2] = 1
-    down[10] = 1
-    down[28] = 1
-    let prediction = BeatThis.pick((beats, down), rate: 48000, length: 30000)
-    #expect(prediction.beats == [5280, 6720, 27840])
-    #expect(prediction.downbeats == [5280, 6720, 27840])
-    beats[7] = -1
-    #expect(BeatThis.pick((beats, down), rate: 48000, length: 30000).downbeats == [5280, 27840])
+  /// Evidence with a clear beat at each of `beats` and none elsewhere.
+  private func evidence(_ beats: some Sequence<Int>, count: Int) -> [Float] {
+    var values = [Float](repeating: -6, count: count)
+    for i in beats { values[i] = 5 }
+    return values
   }
 
-  @Test func barPhaseFollowsTheDownbeatLogits() {
+  @Test func weakBeatsAreInferred() throws {
+    let all = (0..<40).map { 10 + 25 * $0 }
+    var values = evidence(all, count: 1000)
+    #expect(try BeatPath().decode(values) == all)
+    for i in [5, 12, 13, 14, 30] { values[all[i]] = -2 }
+    #expect(try BeatPath().decode(values) == all)
+    // Nothing at all to hear for three beats.
+    for i in 20..<23 { values[all[i]] = -6 }
+    let found = try BeatPath().decode(values)
+    #expect(found.count == all.count)
+    #expect(zip(found, all).allSatisfy { abs($0 - $1) <= 1 })
+    #expect(BeatPath.unsteady(found, in: values).isEmpty)
+  }
+
+  @Test func weakLastBeatIsKept() throws {
+    var all = (0..<20).map { 10 + 25 * $0 }
+    all[19] += 1
+    var values = evidence(all, count: 600)
+    values[all[19]] = 0.5
+    #expect(try BeatPath().decode(values) == all)
+  }
+
+  @Test func pulseKeepsItsLevel() throws {
+    // The second half marks every other beat, then only the beats between.
+    let all = (0..<80).map { 5 + 25 * $0 }
+    let heard = all.indices.filter { $0 < 40 || ($0 < 60 ? $0 % 2 == 0 : $0 % 2 == 1) }
+    let found = try BeatPath().decode(evidence(heard.map { all[$0] }, count: 2000))
+    #expect(found == all)
+  }
+
+  @Test func pulseFollowsTempoChanges() throws {
+    var all = [10]
+    while all.last! < 1900 { all.append(all.last! + 20 + all.count / 8) }
+    let found = try BeatPath().decode(evidence(all, count: 2000))
+    #expect(found == all)
+  }
+
+  @Test func silenceGetsNoBeats() throws {
+    let all = (0..<20).map { 500 + 25 * $0 }
+    #expect(try BeatPath().decode(evidence(all, count: 2000)) == all)
+    #expect(try BeatPath().decode(evidence([], count: 2000)).isEmpty)
+    for count in [0, 1, 5] { #expect(try BeatPath().decode(evidence([], count: count)).isEmpty) }
+    #expect(try BeatPath().decode([5]) == [0])
+    let none = try BeatThis.pick((evidence([], count: 9), evidence([3], count: 9)), rate: 50, length: 9)
+    #expect(none.beats.isEmpty && none.downbeats.isEmpty && none.unsteady.isEmpty)
+  }
+
+  @Test func longWeakPassagesAreUnsteady() throws {
+    let all = (0..<60).map { 10 + 25 * $0 }
+    var values = evidence(all, count: 1600)
+    for i in 20..<40 { values[all[i]] = -3 }
+    let prediction = try BeatThis.pick((values, evidence([], count: 1600)), rate: 50, length: 1600)
+    // Every beat stays in the grid, so bars keep counting.
+    #expect(prediction.beats.count == all.count)
+    let lost = prediction.beats.indices.filter { prediction.unsteady.contains(prediction.beats[$0]) }
+    #expect(lost == Array(lost.first!...lost.last!))
+    #expect((18...21).contains(lost.first!) && (38...41).contains(lost.last!))
+  }
+
+  @Test func downbeatsLandOnBeats() throws {
+    let beats = evidence((0..<8).map { 10 + 25 * $0 }, count: 220)
+    let down = evidence([12, 14, 108], count: 220)
+    let prediction = try BeatThis.pick((beats, down), rate: 48000, length: 211_200)
+    #expect(prediction.beats.first == 9600 && prediction.beats.count == 8)
+    #expect(prediction.downbeats == [9600, 105_600])
+  }
+
+  @Test func barPhaseFollowsTheDownbeatLogits() throws {
     // 40 beats half a second apart; bars start on the third beat.
-    var beats = [Float](repeating: -1, count: 1000)
-    var down = beats
-    for i in 0..<40 {
-      beats[10 + 25 * i] = 2
-      if i % 4 == 2 { down[10 + 25 * i] = 2 }
-    }
-    let found = BeatThis.pick((beats, down), rate: 50, length: 1000).downbeats
+    let beats = evidence((0..<40).map { 10 + 25 * $0 }, count: 1000)
+    let down = evidence((0..<10).map { 60 + 100 * $0 }, count: 1000)
+    let found = try BeatThis.pick((beats, down), rate: 50, length: 1000).downbeats
     let expected: [Int64] = (0..<10).map { index in Int64(60 + 100 * index) }
     #expect(found == expected)
   }

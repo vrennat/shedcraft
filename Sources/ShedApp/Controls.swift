@@ -227,6 +227,7 @@ private struct LoopBar: View {
         .tip("Stop alternating", "Restore the stem mix. Mute or solo also ends alternating.")
       }
       PracticeControls(s: s)
+      PracticeTimer(s: s)
       markers
       TimelineControls(s: s)
     }

@@ -75,10 +75,15 @@ bool shedStage(AudioTransportGraph *, int slot, const float *l, const float *r, 
 // Drop a producer-side slot. Banks already playing retain their own references.
 void shedUnstage(AudioTransportGraph *, int slot);
 // On the producer, stage strictly increasing source positions for the next
-// successful send. An empty table restores the constant tempo fallback.
-bool shedStageBeats(AudioTransportGraph *, const int64_t *frames, int64_t count);
+// successful send. An empty table restores the constant tempo fallback. The
+// metronome is silent on beats marked false. Null sounds them all.
+bool shedStageBeats(AudioTransportGraph *, const int64_t *frames, const bool *sounds,
+                    int64_t count);
 // Stop the input producer before disabling or destroying the graph.
 void shedListen(AudioTransportGraph *, bool enabled);
+// Take the input's RMS level for every 20 ms since the last call, oldest first.
+// One consumer thread. About 20 seconds are kept.
+int shedInputLevels(AudioTransportGraph *, float *levels, int capacity);
 void shedInput(AudioTransportGraph *, const float *left, const float *right,
                int frames, double inputRate);
 bool shedFailed(AudioTransportGraph *);

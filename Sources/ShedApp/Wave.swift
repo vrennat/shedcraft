@@ -202,7 +202,7 @@ final class WaveView: MTKView, PlayheadFollower {
     if let grid = geometry.grid {
       let beats = page.beats(in: grid)
       for beat in beats {
-        if !beat.isDownbeat && beats.count >= w / 8 { continue }
+        if !beat.isSteady || !beat.isDownbeat && beats.count >= w / 8 { continue }
         line(x(beat.sourceFrame), beat.isDownbeat ? 1 : 0.45, [0.31, 0.44, 0.52, 1])
       }
     }
@@ -258,7 +258,7 @@ struct BarRuler: View {
         var right: CGFloat = -1
         for bar in bars where bar != moving?.bar {
           let x = page.x(bar.sourceFrame, width)
-          let color = bar.isUserLocked ? Color.cue : .ink
+          let color = bar.isUserLocked ? Color.cue : .ink.opacity(bar.isSteady ? 1 : 0.45)
           context.fill(Path(CGRect(x: x, y: 2, width: 1, height: 18)), with: .color(color))
           if x > right {
             let label = Text(String(bar.barNumber)).font(.caption.monospacedDigit())

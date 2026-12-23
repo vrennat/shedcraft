@@ -162,7 +162,7 @@ void practice() {
     t.s.speed = fast ? 2 : .5;
     t.s.restartBeats = 3;
     int64_t grid[] = {4800, 19200, 48000, 76800};
-    assert(shedStageBeats(t.graph, grid, 4));
+    assert(shedStageBeats(t.graph, grid, nullptr, 4));
     t.start();
     t.phrase();
     t.play(0, (fast ? 23 : 60) - 1);
