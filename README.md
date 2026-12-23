@@ -33,8 +33,8 @@ use **Analyze → Detect Beats** or **Separate Stems** to retry, or press P
 and choose **Download Basic Pitch…** for notes.
 
 Shedcraft is early. Project formats and settings may change between versions.
-Keep your original recordings. If you also use 0.1.0, choose **Save a Copy…**
-before editing an older project. That version may not recognize new instruments.
+Keep your original recordings. If you also use an older version, choose
+**Save a Copy…** before editing a project from it.
 
 ## Opening a song
 
@@ -87,13 +87,14 @@ crash, choose **Recover** on launch and save the recovered copy as a new
 project. If Shedcraft loses access to the recording, select the original
 file again. Shedcraft verifies its contents and audio format.
 
-**Upgrading from 0.1.0** · Shedcraft 0.1.1 reads your existing projects.
-The first save or autosave in place writes format 3 and keeps the old metadata
-as `project-v2.json` inside the package. To use that snapshot in 0.1.0,
-duplicate the project in Finder, choose **Show Package Contents** on the copy
-and replace `project.json` there with `project-v2.json`. Avoid switching
-between app versions on the same library. The older app can move upgraded
-songs to `Set aside` and start a fresh mix.
+**Upgrading from 0.1.1 or 0.1.0** · Shedcraft reads your existing projects.
+The first save or autosave in place writes format 4 and keeps the old metadata
+inside the package, as `project-v3.json` from 0.1.1 or `project-v2.json` from
+0.1.0. To use that snapshot in the older version, duplicate the project in
+Finder, choose **Show Package Contents** on the copy and replace `project.json`
+there with the snapshot. Avoid switching between app versions on the same
+library. 0.1.1 leaves upgraded songs alone and asks you to update. 0.1.0 can
+move them to `Set aside` and start a fresh mix.
 
 Command-E offers audio, chart and detected-note formats. Export audio to a
 new WAV or M4A file. The click, count-in and reference tone are monitor-only.
@@ -162,6 +163,10 @@ misses a stop now and then rather than restarting while you play.
 
 Set the meter, tap a tempo and place bar one, or choose **Analyze → Detect Beats** to run Beat This! again. Shift-drag a barline on the numbered ruler
 to lock it. Locked bars appear in orange. Use `[` and `]` to step by bar.
+
+If the click runs at half or twice the speed of the song, click **BPM** and
+choose **×2** or **÷2**. Sections and locked bars stay where they are, and
+detecting beats again keeps your choice.
 
 Detection fills in beats that are hard to hear, so the metronome keeps going
 through a quiet bar. Where a longer passage has no steady beat, the metronome
@@ -257,8 +262,9 @@ you have the right to download under YouTube’s terms.
 
 A newly opened recording gets a tempo and a first downbeat estimated without a
 model. The estimate assumes a steady tempo and can be off by half or double,
-or place the downbeat on the wrong beat. Drag or click the BPM value, use manual
-tempo, or run Detect Beats for a grid that follows tempo changes.
+or place the downbeat on the wrong beat. Click **BPM** for **×2** and **÷2**, drag
+the value, use manual tempo, or run Detect Beats for a grid that follows tempo
+changes.
 
 ## Stems and pitch
 

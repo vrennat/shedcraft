@@ -274,3 +274,23 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
   dereverberation, and Claude found no model for that with a usable license.
 - Existing mixes keep their Other until **Separate Again**. If Other has edits,
   Shedcraft keeps the mix and says so.
+
+## Format 4, and beats at double or half speed · 2026-12-23
+
+- Tanner approved both after Claude found the first gap and suggested the
+  second. Claude chose the details below.
+- Since 0.1.1, an Auto mix can have no Other and a beat can be marked as not
+  steady. 0.1.1 reads the first as damage, moves the song to `Set aside` and
+  starts a new mix, and drops the second on save. Decision 13 rules that out,
+  so the format is now 4. 0.1.1 leaves a format 4 song in place and asks for an
+  update.
+- **×2** and **÷2** correct a pulse detected at the wrong speed. The main
+  objection is that a wrong pulse doesn't say where the new barlines go. A
+  detected 2/4 becomes 4/4 with the same barlines. In any other meter each bar
+  turns into two, or two bars into one, and sections and locked bars always
+  start a bar.
+- **÷2** after **×2** gives the earlier beats and bars back exactly. Doubled
+  barlines carry a mark for this, because one bar of an odd length would
+  otherwise leave every later barline half a bar out.
+- Detecting beats again keeps the choice. A manual tempo doesn't pass it on,
+  since its estimate says nothing about what the model will find.

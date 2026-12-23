@@ -34,9 +34,10 @@ private struct ProjectDocument: Decodable {
     switch version {
     case Project.currentSchemaVersion:
       project = try Project(from: decoder)
-    case 2:
-      // 0.1.0 used fixed layouts. The new section, loop and Auto fields are optional.
-      // Keep any of these fields already present in pre-release projects.
+    case 2, 3:
+      // 0.1.0 (2) used fixed layouts. 0.1.1 (3) always had Other in an Auto mix and took every
+      // beat for a steady one. The fields added since are optional. Keep any of them already
+      // present in pre-release projects.
       var upgraded = try Project(from: decoder)
       upgraded.schemaVersion = Project.currentSchemaVersion
       project = upgraded

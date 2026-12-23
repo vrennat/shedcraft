@@ -15,10 +15,60 @@ struct ProjectFormatTests {
     return root
   }
 
-  // Written with v0.1.0's ShedCore, a synthetic source and a three-byte bookmark.
-  private func original() throws -> Data {
+  // Written with the ShedCore of v0.1.0 (2) and v0.1.1 (3), a synthetic source and a three-byte
+  // bookmark.
+  private func original(_ version: Int = 2) throws -> Data {
     try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().appending(path: "Fixtures/project-v2.json"))
+      .deletingLastPathComponent().appending(path: "Fixtures/project-v\(version).json"))
+  }
+
+  private func version(_ data: Data) throws -> Int? {
+    (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["schemaVersion"] as? Int
+  }
+
+  @Test func upgradeFormatThreeOnSave() throws {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let data = try original(3)
+    let root = try package(dir, data)
+    let json = root.appending(path: "project.json")
+    let p = try PackageStore.read(root)
+    #expect(p.schemaVersion == 4)
+    #expect(p.automaticParts == [.bass, .other, .horns] && p.stems[2].gainDB == -4)
+    #expect(p.sections.map(\.startFrame) == [0, 24000, 48000] && p.savedLoops.count == 2)
+    let grid = try #require(p.beatGrid)
+    #expect(grid.beats.count == 8 && grid.beats.allSatisfy(\.isSteady))
+    #expect(try Data(contentsOf: json) == data)
+    var edited = p
+    try edited.scaleBeats(doubling: true)
+    try PackageStore.save(edited, to: root, replacing: p)
+    #expect(try PackageStore.read(root) == edited)
+    #expect(try Data(contentsOf: root.appending(path: "project-v3.json")) == data)
+  }
+
+  // 0.1.1 takes both for damage, sets the song aside and starts a new mix. Format 4 makes it
+  // ask for an update instead.
+  @Test func whatVersion011CannotReadIsFormatFour() throws {
+    let dir = try temporary()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var p = try PackageStore.read(package(dir, original(3)))
+    p.stems.removeAll { $0.kind == .other }
+    p.automaticParts = p.stems.map(\.kind)
+    let source = p.primarySource
+    let frames = (0..<8).map { Int64($0) * 12000 }
+    p.beatGrid = try BeatGrid.detected(
+      frames, downbeats: [0, 48000], unsteady: [12000], generator: "test", source: source)
+    let root = dir.appending(path: "New.shed")
+    try PackageStore.save(p, to: root)
+    let data = try Data(contentsOf: root.appending(path: "project.json"))
+    #expect(try version(data) == 4)
+    #expect(try PackageStore.read(root) == p)
+    // Builds between 0.1.1 and this one saved the same content as format 3.
+    var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    object["schemaVersion"] = 3
+    let interim = try package(
+      dir, JSONSerialization.data(withJSONObject: object), name: "Interim")
+    #expect(try PackageStore.read(interim) == p)
   }
 
   @Test func upgradeOnSave() throws {
@@ -29,7 +79,7 @@ struct ProjectFormatTests {
     let json = root.appending(path: "project.json")
     let backup = root.appending(path: "project-v2.json")
     let p = try PackageStore.read(root)
-    #expect(p.schemaVersion == 3)
+    #expect(p.schemaVersion == 4)
     #expect(p.separationModel == .four && p.stems.count == 4)
     #expect(p.stems[1].gainDB == -3 && p.practice?.target == .bass)
     #expect(p.noteParts[.bass]?.first?.key == 33 && p.sections.first?.isUserEdited == true)
@@ -40,7 +90,7 @@ struct ProjectFormatTests {
     edited.speedRatio = 0.7
     try PackageStore.save(edited, to: root, replacing: p)
     #expect(try PackageStore.read(root) == edited)
-    #expect(try JSONDecoder().decode(Project.self, from: Data(contentsOf: json)).schemaVersion == 3)
+    #expect(try JSONDecoder().decode(Project.self, from: Data(contentsOf: json)).schemaVersion == 4)
     try PackageStore.save(p, to: root, replacing: edited)
     #expect(try PackageStore.read(root) == p)
     #expect(try Data(contentsOf: backup) == data)
@@ -165,7 +215,7 @@ struct ProjectFormatTests {
     var recovered = try #require(pending.first)
     #expect(recovered.url.lastPathComponent == supported.lastPathComponent)
     var p = try #require(recovered.state)
-    #expect(p.schemaVersion == 3 && p.loop)
+    #expect(p.schemaVersion == 4 && p.loop)
     p.speedRatio = 0.8
     try recovered.update(p, assets: [:])
     #expect(try PackageStore.read(supported) == p)
