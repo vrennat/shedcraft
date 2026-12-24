@@ -1,6 +1,6 @@
 cask "shedcraft" do
-  version "0.1.1"
-  sha256 "7befb3ffb068d6fc237f69408ec584f4bdd7cffcc13ac3ee341b910869b28713"
+  version "0.2.0"
+  sha256 "805f426022b4c1fb0f98a110def2c9474b14a1c88b241c1ef46d05cd6028e892"
 
   url "https://github.com/vrennat/shedcraft/releases/download/v#{version}/Shedcraft-#{version}.dmg"
   name "Shedcraft"
