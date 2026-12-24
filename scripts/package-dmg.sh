@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-: "${SHED_MEGA_PACKAGE:?Set SHED_MEGA_PACKAGE to the Mega.mlpackage from scripts/convert-mega.py}"
+: "${SHED_MEGA_PACKAGE:?Set SHED_MEGA_PACKAGE to the Mega.mlpackage from scripts/convert-mega.py or the Mega.mlmodelc from Shedcraft 0.1.1}"
 scripts/check-licenses.sh
 out="$PWD/.build/distribution"
 mkdir -p "$out"

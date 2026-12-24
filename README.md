@@ -384,7 +384,7 @@ forbid commercial use or redistribution.
 
 The [release guide](docs/RELEASING.md) covers `scripts/release.sh`.
 
-Set `SHED_MEGA_PACKAGE` to the converted Mega.mlpackage as described in the
+Set `SHED_MEGA_PACKAGE` to the Mega model as described in the
 [release guide](docs/RELEASING.md). Run `scripts/package-dmg.sh` without
 signing variables for a local image in .build/distribution. It is signed with
 your Developer ID if this Mac has one, so macOS asks for the microphone once and

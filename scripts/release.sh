@@ -31,7 +31,7 @@ security find-identity -v -p codesigning | grep -q "$IDENTITY" || die "no signin
 xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 || die "no notary profile $PROFILE"
 [[ -f "$CASK" ]] || die "$CASK is missing"
 
-[[ -d "${SHED_MEGA_PACKAGE:-}" ]] || die "Set SHED_MEGA_PACKAGE to the converted Mega.mlpackage"
+[[ -d "${SHED_MEGA_PACKAGE:-}" ]] || die "Set SHED_MEGA_PACKAGE to the converted Mega.mlpackage or the Mega.mlmodelc from Shedcraft 0.1.1"
 notes=(--generate-notes)
 if [[ -f "docs/releases/$WANT.md" ]]; then
     notes=(--notes-file "docs/releases/$WANT.md")

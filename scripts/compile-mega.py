@@ -1,4 +1,8 @@
-"""Stage the verified eleven-head Mega conversion for a local release build."""
+"""Stage the verified eleven-head Mega model for a local release build.
+
+Takes the Mega.mlpackage from convert-mega.py and compiles it, or takes the
+Mega.mlmodelc that shipped in Shedcraft 0.1.1 as it is.
+"""
 import hashlib
 import json
 import re
@@ -12,6 +16,16 @@ WEIGHTS = Path("Data/com.apple.CoreML/weights/weight.bin")
 WEIGHT_SHA = "ba37ef4fb115d475b6a394a25c5eeb679a0c04b2e6cd6e15c0e6afd09c49d492"
 GRAPH_SHA = "784037b1360130f7b3aca846990f8dec5e1a9a9411ede9cc046df8a9f0136368"
 WEIGHT_SIZE = 324979536
+# The compiled model in the notarized Shedcraft 0.1.1. Another version of Core ML's
+# compiler can write other bytes from the same package.
+COMPILED = {
+    "analytics/coremldata.bin":
+        (243, "94bf75b6e4825f8a18bdd8ec7c241fa5625e118a6f676cb32913aa1b0f3e0633"),
+    "coremldata.bin": (629, "00b72a6b807a2fea3f841fb185243e572e37eaaf640baa18cea66fff089658ca"),
+    "metadata.json": (5195, "21321a48dfae5ff7b12f0e05b5435eabb4c9f89ff6945fabce91252aa39e7a22"),
+    "model.mil": (2620041, "40740b982a135bd26cd26a8ed57e69509c512392748e9e55ba24b63d170674de"),
+    "weights/weight.bin": (WEIGHT_SIZE, WEIGHT_SHA),
+}
 
 
 def verify(path, size, digest):
@@ -69,5 +83,25 @@ def compile_mega(source, stage):
         compiled.rename(stage / compiled.name)
 
 
+def copy_compiled(source, stage):
+    expected = {Path(p) for p in COMPILED} | {Path(p).parent for p in COMPILED}
+    if source.is_symlink() or not source.is_dir():
+        sys.exit("SHED_MEGA_PACKAGE must point to a local Mega.mlmodelc")
+    for item in source.rglob("*"):
+        if item.is_symlink() or item.relative_to(source) not in expected:
+            sys.exit(f"Unexpected Mega entry: {item.name}")
+    with tempfile.TemporaryDirectory(dir=stage) as temp:
+        compiled = Path(temp) / "Mega.mlmodelc"
+        for path, (size, digest) in COMPILED.items():
+            item = source / path
+            if not item.is_file() or item.stat().st_size != size:
+                sys.exit(f"Missing or wrong-sized Mega artifact: {path}")
+            (compiled / path).parent.mkdir(parents=True, exist_ok=True)
+            (compiled / path).write_bytes(item.read_bytes())
+            verify(compiled / path, size, digest)
+        compiled.rename(stage / compiled.name)
+
+
 if __name__ == "__main__":
-    compile_mega(Path(sys.argv[1]), Path(sys.argv[2]))
+    source, stage = Path(sys.argv[1]), Path(sys.argv[2])
+    (copy_compiled if source.suffix == ".mlmodelc" else compile_mega)(source, stage)

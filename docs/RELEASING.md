@@ -24,6 +24,14 @@ export SHED_MEGA_PACKAGE=/absolute/path/to/empty-directory/Mega.mlpackage
 env -u SHED_DEVELOPER_ID -u SHED_NOTARY_PROFILE scripts/package-dmg.sh
 ```
 
+If the model hasn't changed since the last release, you can skip the conversion
+and use the compiled model from a released app. The package script accepts only
+the exact files that shipped in 0.1.1.
+
+```sh
+export SHED_MEGA_PACKAGE=/Applications/Shedcraft.app/Contents/Resources/Mega.mlmodelc
+```
+
 Verify the local image before publication. On a test Mac with the Standard
 archive cached, mount the image and set `SHED_RELEASE_APP` to the mounted
 Shedcraft.app and `SHED_RELEASE_AUDIO` to an instrument mix in WAV format.
