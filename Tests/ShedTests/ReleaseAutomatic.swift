@@ -14,8 +14,8 @@ import Testing
   let app = try #require(env["SHED_RELEASE_APP"])
   let bundle = try #require(Bundle(path: app))
   try #require(bundle.bundleIdentifier == "org.shedcraft.macos")
-  try #require(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.1.1")
-  try #require(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "2")
+  try #require(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.2.0")
+  try #require(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "3")
   let package = try #require(bundle.url(forResource: "Mega", withExtension: "mlmodelc"))
   let registry = try #require(bundle.url(forResource: "registry", withExtension: "json"))
   // Simulate an upgrade from a Mac with only the original six-part model cached.
@@ -70,7 +70,7 @@ import Testing
   let reopened = try await Track.open(copy)
   try #require(reopened.project == s.p && reopened.project.automaticParts == layout)
   let json = try Data(contentsOf: copy.appending(path: "project.json"))
-  try #require(try JSONDecoder().decode(Project.self, from: json).schemaVersion == 3)
+  try #require(try JSONDecoder().decode(Project.self, from: json).schemaVersion == Project.currentSchemaVersion)
   let audio = reopened.assets.mapValues { $0.pcm }
   try #require(audio.count == layout.count)
   let rendered = try Bounce.render(reopened.pcm, reopened.project, loop: true, audio: audio)

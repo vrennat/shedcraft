@@ -169,8 +169,8 @@ Set the meter, tap a tempo and place bar one, or choose **Analyze → Detect Bea
 to lock it. Locked bars appear in orange. Use `[` and `]` to step by bar.
 
 If the click runs at half or twice the speed of the song, click **BPM** and
-choose **×2** or **÷2**. Sections and locked bars stay where they are, and
-detecting beats again keeps your choice.
+choose **×2** or **÷2**. Sections and locked bars stay where they are. If the
+beats were detected, detecting them again keeps your choice.
 
 Detection fills in beats that are hard to hear, so the metronome keeps going
 through a quiet bar. Where a longer passage has no steady beat, the metronome
@@ -274,10 +274,11 @@ changes.
 
 New songs use **Auto**. Open **Mix** (or **Original**) at the bottom of the
 window to hear the original, switch channels, or choose a part. Auto keeps
-parts that sound active. **Other** appears when there is an instrument Auto
-has no fader for. If all that's left is room sound and leakage, Auto gives it
-back to the parts it came from and leaves Other out. Either way, with all
-faders at 0 dB and flat EQ, generated parts add back up to the recording.
+parts that sound active. It adds **Other** if what's left sounds like an
+instrument without a fader, or if it found just one part. If what's left sounds
+like room sound and leakage, Auto gives it back to the parts it came from. It
+can judge this wrong. Either way, with all faders at 0 dB and flat EQ, generated
+parts add back up to the recording.
 
 - **Isolate Instrument** solos an existing part or extracts a new one from
   Other. Without Other, it splits the recording again to look for the part.
@@ -384,7 +385,7 @@ forbid commercial use or redistribution.
 
 The [release guide](docs/RELEASING.md) covers `scripts/release.sh`.
 
-Set `SHED_MEGA_PACKAGE` to the converted Mega.mlpackage as described in the
+Set `SHED_MEGA_PACKAGE` to the Mega model as described in the
 [release guide](docs/RELEASING.md). Run `scripts/package-dmg.sh` without
 signing variables for a local image in .build/distribution. It is signed with
 your Developer ID if this Mac has one, so macOS asks for the microphone once and

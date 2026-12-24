@@ -377,3 +377,15 @@ dependencies was the deciding factor. See [amendment 11](DECISIONS.md).
 - The file is read and written on the main thread. With ten years of daily
   practice that takes 11 ms (median of 20, slowest 21 ms, M4 Pro), one missed
   frame a minute at 120 Hz. A year is a tenth of that.
+
+## Release 0.2.0 · 2026-12-23
+
+- Tanner asked for the release. Claude chose the number: it adds features, and
+  0.1.1 can’t open the projects it saves.
+- The package script now also takes the compiled Mega model from a released app.
+  The converted package was no longer on either Mac, and making it again means
+  downloading the source model. All five files must match the ones in the
+  notarized 0.1.1 image by size and SHA-256, so the app ships the same model as
+  before. A new or changed model still has to go through the conversion.
+- Open when it was released: nobody had measured Auto-Restart or the practice
+  timer in a real room, and Auto without Other had been tried on one real song.
