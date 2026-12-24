@@ -21,7 +21,6 @@ The other weights are separate downloads.
 ```sh
 python3 -I scripts/convert-mega.py /absolute/path/to/empty-directory
 export SHED_MEGA_PACKAGE=/absolute/path/to/empty-directory/Mega.mlpackage
-env -u SHED_DEVELOPER_ID -u SHED_NOTARY_PROFILE scripts/package-dmg.sh
 ```
 
 If the model hasn't changed since the last release, you can skip the conversion
@@ -30,6 +29,12 @@ the exact files that shipped in 0.1.1.
 
 ```sh
 export SHED_MEGA_PACKAGE=/Applications/Shedcraft.app/Contents/Resources/Mega.mlmodelc
+```
+
+Then build a local image.
+
+```sh
+env -u SHED_DEVELOPER_ID -u SHED_NOTARY_PROFILE scripts/package-dmg.sh
 ```
 
 Verify the local image before publication. On a test Mac with the Standard
